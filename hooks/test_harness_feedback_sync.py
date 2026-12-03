@@ -358,6 +358,38 @@ class TestCommands(FeedbackCase):
         self.assertEqual(row["lane_reasons"], ["[레인] 보호 경로를 고치려 합니다: docs/<파일>"])
         self.assertEqual(row["lane_approvals"], [{"prompts_after": 0, "verdict": False, "phase": False}])
 
+    def test_lane_ledger_summaries_go_in_the_meta_and_reach_the_report(self):
+        """FEEDBACK-DETAIL-1-b — 카드 원장 요약은 첫 줄(_meta)에 수만 싣는다. 행의 작업 폴더(전체 경로)는 보내지 않는다."""
+        sys.path.insert(0, HERE)
+        from test_harness_report import ledger_repo
+
+        repo = ledger_repo(self.root, [{"card_id": "S-1@x", "ts": "2026-11-20T10:00:00+09:00", "files": ["고객_a.py"]}],
+                           [("S-1@x", "승인")], [("2026-11-20T11:00:00+09:00", "feat: 회차", "고객_a.py")])
+        self.session("s1", [{"type": "user", "timestamp": now_ts(), "cwd": repo, "message": {"content": "일"}}])
+        self.configured()
+        self.assertEqual(self.run_script("send")[0], 0)
+        with open(os.path.join(self.remote, "harness-inbox", self.received()[0]), encoding="utf-8") as f:
+            text = f.read()
+        meta, row = (json.loads(x) for x in text.splitlines()[:2])
+        ledgers = meta["_meta"]["lane_ledgers"]
+        self.assertEqual([(s["project"], s["cards"], s["verdicts"]) for s in ledgers], [("repo", 1, {"승인": 1})])
+        self.assertNotIn("cwd", row)
+        self.assertNotIn(self.root, text)
+        self.assertNotIn("고객", text)                                   # 파일 이름·카드 ID 는 싣지 않는다
+        out = os.path.join(self.root, "out")
+        rc, printed = self.run_script("receive", "--inbox", os.path.join(self.remote, "harness-inbox"), "--out", out)
+        self.assertEqual(rc, 0, printed)
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertRegex(md, r"\| [\w.-]+ \| repo \| 1\(0\) \| 1 \| 0 \| 0 \| 0 \|")
+        self.write("config.json", {"address": "me@server:harness-inbox", "exclude": ["repo"]})
+        self.session("s1", [{"type": "user", "timestamp": now_ts(), "cwd": repo, "message": {"content": "일 더"}}],
+                     project="-w-other")
+        self.assertEqual(self.run_script("send")[0], 0)
+        newest = sorted(os.listdir(os.path.join(self.remote, "harness-inbox")))[-1]
+        with open(os.path.join(self.remote, "harness-inbox", newest), encoding="utf-8") as f:
+            self.assertEqual(json.loads(f.readline())["_meta"]["lane_ledgers"], [])
+
     def test_excluded_projects_are_neither_counted_nor_sent(self):
         """다른 일의 고객 프로젝트 세션이 하네스를 쓰는 프로젝트의 훅을 타고 같이 나갔다(2026-11-13) — 설정에서 뺀 프로젝트는
         판정에서도 전송에서도 빠진다."""

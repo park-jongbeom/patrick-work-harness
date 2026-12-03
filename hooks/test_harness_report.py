@@ -1043,6 +1043,85 @@ class TestHookTexts(ReportCase):
         self.assertEqual([hr._place(p, c) for p, c, _ in cases], [want for _, _, want in cases])
 
 
+def ledger_repo(base, cards, verdicts, commits):
+    """카드 원장과 날짜를 정한 커밋이 있는 저장소 — commits: (날짜, 제목, 파일)."""
+    repo = os.path.join(base, "repo")
+    os.makedirs(os.path.join(repo, ".claude"))
+    env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+    git = lambda *a, **kw: subprocess.run(["git", "-C", repo, *a], check=True, capture_output=True, env={**env, **kw})
+    git("init", "-q")
+    with open(os.path.join(repo, ".claude", "harness-answers.yml"), "w", encoding="utf-8") as f:
+        f.write("archive_path: docs/archive  # 아카이브\n")
+    git("add", "-A")
+    git("commit", "-qm", "chore: 시작", GIT_AUTHOR_DATE="2026-10-01T10:00:00+09:00",
+        GIT_COMMITTER_DATE="2026-10-01T10:00:00+09:00")
+    for when, subject, name in commits:
+        with open(os.path.join(repo, name), "a", encoding="utf-8") as f:
+            f.write(subject + "\n")
+        git("add", name)
+        git("commit", "-qm", subject, GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when)
+    os.makedirs(os.path.join(repo, "docs", "archive"))
+    with open(os.path.join(repo, "docs", "archive", "lane-ledger.jsonl"), "w", encoding="utf-8") as f:
+        for card in cards:
+            f.write(json.dumps({"kind": "card", **card}, ensure_ascii=False) + "\n")
+        for cid, verdict in verdicts:
+            f.write(json.dumps({"kind": "verdict", "card_id": cid, "verdict": verdict}, ensure_ascii=False) + "\n")
+    return repo
+
+
+class TestLaneLedgers(ReportCase):
+    """FEEDBACK-DETAIL-1-b (2026-12-03) — 사전 등록(2026-10-22)의 지표가 각 PC 의 원장과 git 에만 있었다. 원장 요약을 수로 싣는다."""
+
+    NOW = __import__("datetime").datetime(2026, 12, 3, tzinfo=__import__("datetime").timezone.utc)
+    CARDS = [{"card_id": "c1", "ts": "2026-11-01T10:00:00+09:00", "files": ["a.py"], "target": None},
+             {"card_id": "c2", "ts": "2026-11-05T10:00:00+09:00", "files": ["b.py"], "target": 2},
+             {"card_id": "c3", "ts": "2026-11-30T10:00:00+09:00", "files": ["a.py"], "target": None},
+             {"card_id": "c4", "ts": "2026-11-10T10:00:00+09:00", "files": [], "target": None}]
+    COMMITS = [("2026-11-01T11:00:00+09:00", "feat: 회차 커밋", "a.py"),           # c1 자신의 커밋 — 빼고 센다
+               ("2026-11-03T10:00:00+09:00", "fix(a): 다시 고침", "a.py"),         # c1 후속 수정
+               ("2026-11-05T11:00:00+09:00", "feat: 회차 커밋", "b.py"),           # c2 자신의 커밋
+               ("2026-11-06T10:00:00+09:00", "revert: 되돌림", "b.py"),            # c2 후속 수정
+               ("2026-11-20T10:00:00+09:00", "fix: 늦은 수정", "a.py"),            # c1 의 14일 밖, c3 보다 앞
+               ("2026-11-30T11:00:00+09:00", "fix: 회차 커밋", "a.py")]            # c3 자신의 커밋
+
+    def repo(self):
+        return ledger_repo(tempfile.mkdtemp(dir=self.root), self.CARDS, [("c1", "승인"), ("c2", "심각")], self.COMMITS)
+
+    def test_summary_counts_cards_verdicts_and_follow_ups_within_fourteen_days(self):
+        s = hr.lane_ledger_summary(self.repo(), now=self.NOW)
+        self.assertEqual(s, {"project": "repo", "cards": 4, "loop_cards": 1,
+                             "verdicts": {"승인": 1, "심각": 1, "미판정": 2}, "follow_ups": {"fix": 1, "revert": 1},
+                             "cards_with_follow_up": 2, "window_open": 1, "unread": 1,
+                             "first": "2026-11-01", "last": "2026-11-30"})
+
+    def test_summaries_follow_the_sessions_working_folders_once_per_repository(self):
+        repo = self.repo()
+        os.makedirs(os.path.join(repo, "sub"))
+        rows = [{"cwd": repo}, {"cwd": os.path.join(repo, "sub")}, {"cwd": "/없는/폴더"}, {"cwd": ""}, {}]
+        self.assertEqual([s["project"] for s in hr.lane_ledger_summaries(rows, now=self.NOW)], ["repo"])
+        self.assertEqual(hr.lane_ledger_summaries([{"cwd": self.root}]), [])          # 원장이 없는 폴더
+
+    def test_lane_predictions_count_cards_and_are_uncountable_without_summaries(self):
+        log = os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
+        summary = hr.lane_ledger_summary(self.repo(), now=self.NOW)
+        title = lambda progress: next(p for p in progress if p["title"].startswith("사전 등록 — 자율 레인의"))
+        with_cards = title(hr.prediction_progress(log, [], ledgers=[summary, {**summary, "cards": 3}]))
+        self.assertEqual((with_cards["countable"], with_cards["count"], with_cards["target"]), (True, 7, 20))
+        self.assertEqual(title(hr.prediction_progress(log, []))["countable"], False)   # 옛 판의 받은 요약
+
+    def test_local_report_reads_the_ledger_of_its_own_sessions(self):
+        repo = self.repo()
+        self.session([user("자율 레인 승인", cwd=repo)])
+        out = os.path.join(self.root, "out")
+        hr.main(["--projects-dir", self.root, "--out", out])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("## 자율 레인 카드 (프로젝트 원장 요약)", md)
+        self.assertRegex(md, r"\| 이 PC \| repo \| 4\(1\) \| 1 \| 0 \| 1 \| 2 \| 1·1\(2\) \| \d \| 1 \| 2026-11-01~2026-11-30 \|")
+        self.assertIn("합계 카드 4 · 「심각」 1 · 후속 수정이 있던 카드 2", md)
+
+
 class TestVersionSegments(ReportCase):
     """갱신 전에 연 대화를 갱신 뒤에도 이어 쓰면, 갱신 뒤 부분만 따로 센 행을 만든다 (2026-11-12 — 받은 자료의 하네스 대화 둘이
     11-09 에 열려 11-12 까지 이어져, 세션 시작 버전으로 거르는 예측표가 갱신 뒤 사건을 모두 0 으로 셌다)."""

@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import statistics
+import subprocess
 import sys
 import tempfile
 
@@ -881,6 +882,8 @@ def read_session(path):
                           for name, e in hook_errors.items()}
     row["lane_reasons"] = [h for h, _ in lane_reasons.most_common(TEXT_KEEP)]
     row["lane_approvals"] = lane_approvals
+    # 카드 원장을 찾을 작업 폴더(FEEDBACK-DETAIL-1-b) — 이 PC 에서만 쓴다. 보낼 때는 지운다(PC 의 전체 경로)
+    row["cwd"] = cwd
     row["cc_versions"] = sorted(versions, key=lambda v: (_version_key(v) or (), v))
     row["edits"] = _edit_timing(gate_events, approvals, code_edits)
     in_window = _date_window(row["first"], row["last"])
@@ -1149,6 +1152,14 @@ def load_sessions(paths, since=None):
 # 제목 앞부분 → (세는 방법, 확인 시점의 목표, 설명). 세는 방법이 None 이면 이 스크립트로 셀 수 없고,
 # 설명이 자료 출처다. 새 결정을 기록하면 여기에 한 줄을 더한다 — 줄이 없거나 제목이 바뀌어 빗나가면
 # 시험(`TestMetricsCoverDecisionLog`)이 실패한다(REPORT-METRICS-COVER-1: 대기 66건 중 18건이 「미등록」이었다).
+def _cards():
+    """카드 원장 요약의 카드 수 — 예측표가 세션 행 대신 원장 요약을 넘긴다."""
+    def count(ledgers):
+        return sum(s.get("cards", 0) for s in ledgers)
+    count.ledger = True
+    return count
+
+
 def _sum(key):
     return lambda rows: sum(r.get(key, 0) for r in rows)
 
@@ -1211,10 +1222,11 @@ METRICS = [
     ("/init 세션 문서 틀", _skill("init"), 1, "/init 실행 수"),
     ("Gate A 가 레인을 판정하되", None, None, "아카이브의 레인 판정 절, 재생 측정"),
     ("레인 범위 가드는 쓰기 전에", _guard("lane-scope-guard.py", "ask"), 10, "레인 가드 확인 창 수"),
-    ("자율 레인은 일괄 실행에", _sum("autonomous_approvals"), 10, "「자율 레인 승인」 수 — 판정은 카드 원장"),
+    ("자율 레인은 일괄 실행에", _cards(), 10, "자율 레인 카드 수(원장 요약) — 미판정은 「자율 레인 카드」 표"),
     ("레인 가드는 플러그인과 install.sh", _guard("lane-scope-guard.py", "fired"), None, "레인 가드 발동 수와 소요 시간(세션 표)"),
-    ("레인 가드가 Gate D 기록을", _sum("autonomous_approvals"), 10, "「자율 레인 승인」 수"),
-    ("사전 등록 — 자율 레인의", _sum("autonomous_approvals"), 20, "「자율 레인 승인」 수 — 판정은 카드 원장"),
+    ("레인 가드가 Gate D 기록을", _cards(), 10, "자율 레인 카드 수(원장 요약) — Gate D 건너뜀은 Gate 순서 표"),
+    ("사전 등록 — 자율 레인의", _cards(), 20,
+     "자율 레인 카드 수(원장 요약) — 심각·14일 안 후속 수정은 「자율 레인 카드」 표, 사람 입력은 가드 표 아래 줄"),
     ("자율 레인을 「목표 Phase 까지 반복」으로", _sum("lane_cycles"), 20,
      "반복 사이클 수(`lane_card.py card --target`) — 반복 5회가 먼저면 그때. 판정은 카드 원장"),
     ("자율 레인 반복의 사이클 판정을", _sum("lane_loops"), 5,
@@ -1320,6 +1332,8 @@ METRICS = [
     ("사용 요약이 엔진 훅 오류 글·레인 가드 사유", lambda rows: sum(1 for a in (x for r in rows for x in r.get("lane_approvals") or [])
                                               if a.get("verdict")), 5,
      "카드 판정까지 간 승인 수 — 오류 글은 가드 표 아래 「엔진 훅 오류 글」, 명령 꼴은 「새 문맥 검토」 표 아래 줄"),
+    ("사용 요약의 첫 줄에 자율 레인 카드 원장 요약을", _cards(), 20,
+     "자율 레인 카드 수(원장 요약) — 판정·후속 수정은 「자율 레인 카드」 표, 승인 수와의 차이는 가드 표 아래 줄"),
 ]
 
 
@@ -1426,7 +1440,90 @@ def _rows_after(sessions, shipped, date, releases):
     return out
 
 
-def prediction_progress(decision_log, sessions, changelog=None):
+#: 자율 레인 카드 원장 요약(FEEDBACK-DETAIL-1-b, 2026-12-03) — 사전 등록(2026-10-22)의 지표(카드 판정, 14일 안의 되돌림·후속
+#: 수정)가 각 PC 의 원장과 git 에만 있어 받는 서버가 판정하지 못했다. 수만 싣는다 — 카드 ID·파일·커밋 제목은 싣지 않는다.
+FOLLOW_UP = re.compile(r"^\s*(fix|revert)\b", re.I)
+FOLLOW_DAYS = 14
+
+
+def _git(repo, *args):
+    try:
+        p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=60, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def _card_time(card):
+    try:
+        t = datetime.datetime.fromisoformat(str(card.get("ts") or ""))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def lane_ledger_summary(repo, now=None):
+    """한 저장소의 카드 원장 → 요약(없으면 None). 후속 수정 = 카드 뒤 14일 안에 그 카드의 파일을 다시 고친 `fix`·`revert` 커밋.
+    카드 뒤 첫 커밋은 그 회차 자신의 커밋(Gate E 끝)이라 뺀다 — 추정이다(회차가 커밋하지 않고 끝나면 첫 후속 수정이 빠진다)."""
+    import lane_card
+
+    path = lane_card.ledger_path(repo)
+    if not path or not os.path.isfile(path):
+        return None
+    entries = lane_card.read_ledger(path)
+    cards = [e for e in entries if isinstance(e, dict) and e.get("kind") == "card"]
+    if not cards:
+        return None
+    verdict_of = {e.get("card_id"): e.get("verdict") for e in entries if isinstance(e, dict) and e.get("kind") == "verdict"}
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    follow, with_follow, window_open, unread = collections.Counter(), 0, 0, 0
+    for card in cards:
+        start, files = _card_time(card), [f for f in card.get("files") or [] if isinstance(f, str) and f]
+        if start is None or not files:
+            unread += 1
+            continue
+        until = start + datetime.timedelta(days=FOLLOW_DAYS)
+        window_open += now < until
+        log = _git(repo, "log", "--reverse", f"--since={start.isoformat()}", f"--until={until.isoformat()}",
+                   "--format=%s", "--", *files)
+        if log is None:
+            unread += 1
+            continue
+        kinds = [m.group(1).lower() for m in (FOLLOW_UP.match(s) for s in log.splitlines()[1:]) if m]
+        follow.update(kinds)
+        with_follow += bool(kinds)
+    times = sorted(str(c.get("ts") or "") for c in cards)
+    return {"project": os.path.basename(os.path.normpath(repo)), "cards": len(cards),
+            "loop_cards": sum(1 for c in cards if c.get("target") is not None),
+            "verdicts": dict(collections.Counter(verdict_of.get(c.get("card_id")) or "미판정" for c in cards)),
+            "follow_ups": dict(follow), "cards_with_follow_up": with_follow, "window_open": window_open,
+            "unread": unread, "first": times[0][:10], "last": times[-1][:10]}
+
+
+def lane_ledger_summaries(rows, now=None):
+    """세션 행의 작업 폴더마다 그 저장소의 카드 원장 요약. 폴더가 없거나 원장이 없으면 건너뛴다."""
+    repos, seen = {}, set()
+    for r in rows:
+        cwd = r.get("cwd") or ""
+        if not cwd or cwd in seen or not os.path.isdir(cwd):
+            continue
+        seen.add(cwd)
+        top = (_git(cwd, "rev-parse", "--show-toplevel") or "").strip()
+        repo = os.path.normpath(top or cwd)
+        repos.setdefault(os.path.normcase(repo), repo)
+    out = []
+    for repo in repos.values():
+        try:
+            summary = lane_ledger_summary(repo, now)
+        except Exception:  # 낯선 원장 하나가 보고서·전송을 멈추면 안 된다
+            summary = None
+        if summary:
+            out.append(summary)
+    return sorted(out, key=lambda s: s["project"])
+
+
+def prediction_progress(decision_log, sessions, changelog=None, ledgers=None):
     """대기 예측마다 지금까지의 수. 갱신 시각이 기록된 PC 의 행(`engine_at_start` 칸이 있다)은 그 결정이 든 릴리스 뒤의
     부분만 센다 — 결정일로 세면 갱신 전 세션이 섞였고(2026-11-10), 세션 시작으로 세면 갱신 전에 열어 이어 쓴 대화가 통째로
     빠졌다(2026-11-12). 그래서 버전별 부분 행(`segment`)을 쓴다."""
@@ -1444,6 +1541,10 @@ def prediction_progress(decision_log, sessions, changelog=None):
                              "source": "미등록 — harness_report.py METRICS 에 한 줄 추가"})
             continue
         prefix, fn, target, source = metric
+        if getattr(fn, "ledger", False):        # 카드 원장 요약으로 세는 예측 — 요약이 없으면(옛 판) 셀 수 없다
+            progress.append({"date": date, "title": title, "countable": ledgers is not None,
+                             "count": fn(ledgers) if ledgers is not None else None, "target": target, "source": source})
+            continue
         progress.append({"date": date, "title": title, "countable": fn is not None,
                          "count": fn(rows) if fn else None, "target": target, "source": source})
     return progress
@@ -1472,6 +1573,28 @@ def _hook_text_lines(sessions):
     return out
 
 
+def _ledger_lines(ledgers):
+    """자율 레인 카드 원장 요약 (FEEDBACK-DETAIL-1-b) — 받은 요약이면 PC 별 마지막 전송의 것."""
+    if not ledgers:
+        return []
+    out = ["", "## 자율 레인 카드 (프로젝트 원장 요약)", "",
+           f"- 후속 수정 = 카드 뒤 {FOLLOW_DAYS}일 안에 그 카드의 파일을 다시 고친 fix·revert 커밋(카드 뒤 첫 커밋은 그 회차의 것으로 "
+           "보고 뺀다 — 추정). 창 열림 = 아직 14일이 지나지 않은 카드. 못 읽음 = 시각·파일이 없거나 git 을 못 읽은 카드.", "",
+           "| PC | 프로젝트 | 카드(반복) | 승인 | 경미 | 심각 | 미판정 | 후속 수정 fix·revert(카드 수) | 창 열림 | 못 읽음 | 기간 |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
+    total = collections.Counter()
+    for s in ledgers:
+        v, f = s.get("verdicts") or {}, s.get("follow_ups") or {}
+        out.append(f"| {s.get('pc', '이 PC')} | {s.get('project')} | {s.get('cards', 0)}({s.get('loop_cards', 0)}) | "
+                   f"{v.get('승인', 0)} | {v.get('경미', 0)} | {v.get('심각', 0)} | {v.get('미판정', 0)} | "
+                   f"{f.get('fix', 0)}·{f.get('revert', 0)}({s.get('cards_with_follow_up', 0)}) | {s.get('window_open', 0)} | "
+                   f"{s.get('unread', 0)} | {s.get('first')}~{s.get('last')} |")
+        total.update({"cards": s.get("cards", 0), "serious": v.get("심각", 0), "follow": s.get("cards_with_follow_up", 0)})
+    out += ["", f"- 합계 카드 {total['cards']} · 「심각」 {total['serious']} · 후속 수정이 있던 카드 {total['follow']} — 사전 등록 "
+                f"중단 규칙(처음 20건 안에서 둘을 합쳐 3건 이상이면 멈춤)의 재료. 후속 수정이 그 카드의 잘못을 고친 것인지는 사람이 본다."]
+    return out
+
+
 def _top_sources(sources, n=5):
     total = sum(sources.values())
     if not total:
@@ -1479,7 +1602,7 @@ def _top_sources(sources, n=5):
     return ", ".join(f"{k} {100 * v / total:.0f}%" for k, v in collections.Counter(sources).most_common(n))
 
 
-def render(data, progress, projects_dir, since):
+def render(data, progress, projects_dir, since, ledgers=None):
     sessions = [r for r in data["sessions"] if not r.get("segment")]   # 버전별 부분 행은 예측에만 쓴다
     hook_events = sum(len(r["guards"]) for r in sessions)   # 실행 기록이든 발동이든 훅 흔적이 있는 가드 수
     lines = [f"# 하네스 사용 보고서 — {datetime.date.today().isoformat()}", "",
@@ -1529,6 +1652,7 @@ def render(data, progress, projects_dir, since):
     lines += ["", f"- auto 모드 분류기 거부 {sum(r['auto_mode_denials'] for r in sessions)}회 · "
                   f"내장 안전 검사 거부 {sum(r['safety_check_denials'] for r in sessions)}회"]
     lines += _hook_text_lines(sessions)
+    lines += _ledger_lines(ledgers)
     repeats = sorted((r for r in sessions if r["max_repeat_notice"]["count"] >= 3),
                      key=lambda r: -r["max_repeat_notice"]["count"])
     lines += ["", "## 반복된 알림 (한 세션에서 같은 알림 3회 이상 — 경고 피로 후보)", ""]
@@ -1716,24 +1840,30 @@ def main(argv=None):
     parser.add_argument("--decision-log", default="", help="대기 예측 진행표를 만들 DECISION_LOG.md")
     parser.add_argument("--sessions", action="append", default=[],
                         help="다른 컴퓨터에서 만든 sessions.jsonl 을 대화 기록 대신 읽는다(여러 번 줄 수 있다)")
+    parser.add_argument("--ledgers", default="", help="받은 카드 원장 요약(JSON 목록) — --sessions 와 함께")
     args = parser.parse_args(argv)
     out = args.out or os.path.join(os.path.expanduser("~/.claude/harness-reports"), datetime.date.today().isoformat())
     if args.sessions:
         data = load_sessions(args.sessions, since=args.since or None)
         source = "받은 세션 기록: " + ", ".join(args.sessions)
+        ledgers = None                          # 원장 요약을 실은 판이 보낸 적이 없으면 셀 수 없다
+        if args.ledgers:
+            with open(args.ledgers, encoding="utf-8") as f:
+                ledgers = json.load(f)
     else:
         data = collect(args.projects_dir, since=args.since or None, include_tmp=args.include_tmp)
         source = args.projects_dir
+        ledgers = lane_ledger_summaries(data["sessions"])
     decision_log = args.decision_log or os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
     changelog = os.path.join(os.path.dirname(os.path.abspath(decision_log)), "CHANGELOG.md")
-    progress = (prediction_progress(decision_log, data["sessions"], changelog=changelog)
+    progress = (prediction_progress(decision_log, data["sessions"], changelog=changelog, ledgers=ledgers)
                 if os.path.isfile(decision_log) else None)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "sessions.jsonl"), "w", encoding="utf-8") as f:
         for row in data["sessions"]:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
-        f.write(render(data, progress, source, args.since))
+        f.write(render(data, progress, source, args.since, ledgers=ledgers))
     print(f"보고서: {os.path.join(out, 'report.md')} (세션 {len(data['sessions'])}개)")
     return 0
 

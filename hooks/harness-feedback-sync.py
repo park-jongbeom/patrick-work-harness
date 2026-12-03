@@ -226,6 +226,7 @@ def shareable(row):
     import harness_report as hr
 
     out = {**row, "folder": ""}
+    out.pop("cwd", None)                            # 카드 원장을 찾는 데만 쓰는 이 PC 의 전체 경로(FEEDBACK-DETAIL-1-b)
     notice = dict(row.get("max_repeat_notice") or {})
     if notice.get("text"):
         engine = notice.get("owner") in hr.ENGINE_HOOKS
@@ -241,6 +242,19 @@ def shareable(row):
     if row.get("lane_reasons"):
         out["lane_reasons"] = [redact(h) for h in row["lane_reasons"]]
     return out
+
+
+def lane_ledgers(rows):
+    """보낼 세션들의 저장소마다 자율 레인 카드 원장 요약(수만 — harness_report.lane_ledger_summary). 제외 목록의 프로젝트는
+    빼고, 실패하면 빈 목록으로 보낸다(전송은 계속한다)."""
+    import harness_report as hr
+
+    patterns = _load("config.json").get("exclude") or []
+    try:
+        return [s for s in hr.lane_ledger_summaries(rows) if not excluded(s, patterns)]
+    except Exception as e:  # 원장 하나가 전송 전체를 멈추면 안 된다
+        _log(f"카드 원장 요약 실패: {type(e).__name__}")
+        return []
 
 
 def segment_rows(rows, seen):
@@ -272,9 +286,10 @@ def send(rows, reason, address, dry_run=False, now=None):
     probe = _load("state.json")
     note_version(probe, now)                        # 훅이 아직 한 번도 안 돈 수동 전송에서도 지금 버전이 들어간다
     seen = probe["versions_seen"]
+    ledgers = lane_ledgers(rows)                    # 행의 작업 폴더로 찾으므로 행을 지우기 전에
     rows = [{**shareable(r), "engine_at_start": engine_at(r.get("first"), seen)} for r in rows] + segment_rows(rows, seen)
     meta = {"_meta": {"pc": pc, "sent_at": _iso(now), "reason": reason, "engine_version": _engine_version(),
-                      "versions_seen": seen, "sessions": len(rows), "keep_days": KEEP_DAYS}}
+                      "versions_seen": seen, "sessions": len(rows), "keep_days": KEEP_DAYS, "lane_ledgers": ledgers}}
     summary = f"{reason} · 세션 {len(rows)}개 → {host}:{folder}/{name}"
     if dry_run:
         return True, "보낼 예정(--dry-run): " + summary
@@ -455,7 +470,7 @@ def cmd_receive(inbox=INBOX_DIR, out=""):
         return 1
     tmp = tempfile.mkdtemp(prefix="harness-inbox-")
     try:
-        cleaned, metas = [], {}
+        cleaned, metas, ledger_file = [], {}, ""
         for path in files:                         # 첫 줄의 보낸 정보는 세션 행이 아니다 — 떼어 내고 읽힌다
             with open(path, encoding="utf-8") as f:
                 lines = [ln for ln in f if ln.strip()]
@@ -474,6 +489,13 @@ def cmd_receive(inbox=INBOX_DIR, out=""):
             print(f"{pc}: 마지막 전송 {m.get('sent_at')} · {m.get('reason')} · 엔진 {m.get('engine_version')}"
                   + (f" · 처음 본 시각 {seen}" if seen else ""))
         args = [a for p in cleaned for a in ("--sessions", p)]
+        # 카드 원장 요약은 PC 마다 마지막 전송의 것 — 요약을 실은 판이 보낸 적이 없으면 넘기지 않는다(예측표가 「셀 수 없음」)
+        if any("lane_ledgers" in m for m in metas.values()):
+            ledger_file = os.path.join(tmp, "lane-ledgers.json")
+            with open(ledger_file, "w", encoding="utf-8") as f:
+                json.dump([{**s, "pc": pc} for pc, m in sorted(metas.items()) for s in m.get("lane_ledgers") or []],
+                          f, ensure_ascii=False)
+            args += ["--ledgers", ledger_file]
         return hr.main(args + (["--out", out] if out else []))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

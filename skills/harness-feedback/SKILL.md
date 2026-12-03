@@ -19,7 +19,9 @@ effort: low
   the folder name (the PC's full path) is emptied. Engine hooks' own error text (last line) and lane-guard reasons go with
   their paths and file names removed; for an unreadable fresh-review run only the output line count and the command's
   shape (program names, no arguments or quoted text) go — never the command or its output. One file per send, first line = PC name,
-  time, reason, engine version, and when each engine version was first seen on this PC.
+  time, reason, engine version, when each engine version was first seen on this PC, and per project an autonomous-lane card
+  ledger summary — counts only (cards, verdicts, unjudged, `fix`·`revert` commits on a card's files within 14 days); no card
+  IDs, file names or commit subjects. The working folder used to find each ledger is not sent.
 - **Every project on this PC, not only the one with the hook**: the hook reads all of `~/.claude/projects`. A project whose
   sessions must not leave this PC (another line of work, customer data) goes on the exclude list —
   `python3 "$S" exclude '<pattern>'`, a glob matched case-insensitively against the `~/.claude/projects` folder name or
