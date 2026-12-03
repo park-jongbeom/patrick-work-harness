@@ -956,6 +956,93 @@ class TestFreshReviewHeads(ReportCase):
             self.assertIn("없음(건너뜀?)", f.read())
 
 
+class TestHookTexts(ReportCase):
+    """FEEDBACK-DETAIL-1-a (2026-12-03) — 받은 요약에 수만 있어 원인을 못 본 것들: 엔진 훅 오류 21건의 글, 레인 가드 사유,
+    「알 수 없음」 검토의 앞 줄·명령, 자율 승인마다 카드 판정까지 사람 입력 수."""
+
+    WIN = "C:\\w\\proj-a"
+
+    def error(self, command, stderr, tid=None):
+        att = hook("hook_non_blocking_error", "PreToolUse:Edit", command=command, tid=tid)
+        att["attachment"]["stderr"] = stderr
+        return att
+
+    def test_engine_hook_error_keeps_its_last_line_and_where_the_edited_file_was(self):
+        trace = ("Traceback (most recent call last):\n  File \"C:\\Users\\someone\\lane-scope-guard.py\", line 296\n"
+                 "ValueError: path is on mount 'D:', start on mount 'C:'")
+        self.session([
+            user("자율 레인 승인", cwd=self.WIN),
+            assistant(tools=[("e1", "Edit", {"file_path": "D:\\notes\\memory\\a.md"})]), self.error(GUARD, trace, "e1"),
+            assistant(tools=[("e2", "Edit", {"file_path": self.WIN + "\\src\\b.py"})]), self.error(GUARD, trace, "e2"),
+            self.error('python "$CLAUDE_PROJECT_DIR/.claude/hooks/own_hook.py"', "secret client text")])
+        r = self.rows()["s1"]
+        self.assertEqual(r["hook_errors"], {"lane-scope-guard.py": {
+            "heads": ["ValueError: path is on mount 'D:', start on mount 'C:'"], "places": {"다른 드라이브": 1, "안": 1}}})
+        self.assertEqual(r["guards"]["own_hook.py"]["error"], 1)      # 다른 훅은 수만 — 글은 그 프로젝트의 것이다
+        out = os.path.join(self.root, "out")
+        hr.main(["--projects-dir", self.root, "--out", out])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("### 엔진 훅 오류 글", md)
+        self.assertIn("lane-scope-guard.py 2회 · 다른 드라이브 1, 안 1 — ValueError", md)
+        self.assertNotIn("secret client text", md)
+
+    def test_lane_guard_reasons_keep_the_problem_lines(self):
+        stop = json.dumps({"continue": False, "stopReason": "[레인] 자율 레인 범위를 벗어나 Gate E 기록을 멈춥니다.\n"
+                           "  - 계획 밖 파일 1개: src/x.py\n  - Gate D 기록 없음", "hookSpecificOutput": {
+                               "hookEventName": "PreToolUse", "permissionDecision": "deny",
+                               "permissionDecisionReason": "[레인] 자율 레인 범위를 벗어나 Gate E 기록을 멈춥니다.\n"
+                               "  - 계획 밖 파일 1개: src/x.py\n  - Gate D 기록 없음"}}, ensure_ascii=False)
+        self.session([user("자율 레인 승인"), hook("hook_success", "PreToolUse:Skill", command=GUARD, stdout=stop)])
+        self.assertEqual(self.rows()["s1"]["lane_reasons"],
+                         ["[레인] 자율 레인 범위를 벗어나 Gate E 기록을 멈춥니다. / - 계획 밖 파일 1개: src/x.py / - Gate D 기록 없음"])
+
+    def test_prompts_between_an_approval_and_its_card_verdict(self):
+        verdict = 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane_card.py" verdict --repo . 승인'
+        self.session([user("자율 레인 승인"), user("카드 보여줘"), user("승인"),
+                      assistant(tools=[("v1", "Bash", {"command": verdict})]), tool_result("v1"),
+                      user("다음은 자율 레인 승인 phase 2"), user("잠깐 멈춰")])
+        self.assertEqual(self.rows()["s1"]["lane_approvals"], [
+            {"prompts_after": 2, "verdict": True, "phase": False},
+            {"prompts_after": 1, "verdict": False, "phase": True}])
+        out = os.path.join(self.root, "out")
+        hr.main(["--projects-dir", self.root, "--out", out])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("자율 레인 승인 2회(사람 입력 수를 센 판) · 카드 판정까지 간 승인 1회 — 그 사이 사람 입력 중앙 2 · "
+                      "3개 이상 1회(승인 줄 포함) · 판정 호출 없이 끝난 승인 1회", md)
+
+    def test_unknown_review_keeps_line_count_and_command_shape_not_text(self):
+        """명령·출력의 글은 싣지 않는다 — 이 서버 기록의 「알 수 없음」 하나는 sed 치환 문구에 스크립트 이름이 든 명령이었고, 출력은
+        제품 코드 줄이었다(2026-12-03). 꼴로도 「실제로 불렀나, 이름만 들었나」는 가린다."""
+        run = TestFreshReviewTraces.RUN + " | wc -l"
+        mention = 'cd /w/proj-a && grep -n "fresh_review" x.md; sed -i "s/old/python3 hooks/fresh_review.py 고객명/" y.md'
+        heredoc = "python3 - <<'EOF'\n고객명 = 1\nprint('python3 hooks/fresh_review.py')\nEOF\necho done"   # 본문 줄은 명령이 아니다
+        self.session([assistant(tools=[("f1", "Bash", {"command": run})]), tool_result("f1", "18 /w/proj-a/x.md\n3\n4\n5"),
+                      assistant(tools=[("f2", "Bash", {"command": mention})]), tool_result("f2", "82: 제품 코드 줄"),
+                      assistant(tools=[("f3", "Bash", {"command": heredoc})]), tool_result("f3", "done")])
+        f = self.rows()["s1"]["fresh_review"]
+        self.assertEqual(f["unknown_more"], [
+            {"lines": 4, "command": "python→fresh_review ; wc"},
+            {"lines": 1, "command": "cd ; grep(fresh_review 언급) ; sed(fresh_review 언급)"},
+            {"lines": 1, "command": "python3(fresh_review 언급) ; echo"}])
+        self.assertNotIn("고객명", json.dumps(f["unknown_more"], ensure_ascii=False))
+
+    def test_rows_without_the_new_fields_still_render(self):
+        """옛 판이 보낸 행에는 칸이 없다 — 보고서가 깨지지 않는다."""
+        self.session([user("일")])
+        row = self.rows()["s1"]
+        for key in ("hook_errors", "lane_reasons", "lane_approvals"):
+            row.pop(key)
+        self.assertEqual(hr._hook_text_lines([row]), [])
+
+    def test_place_of_the_target_file(self):
+        cases = [("/w/proj-a/x.py", "/w/proj-a", "안"), ("/etc/x", "/w/proj-a", "밖"), ("", "/w/p", "없음"),
+                 ("D:\\a\\b.md", "C:\\w", "다른 드라이브"), ("C:\\w\\p\\a.md", "C:\\w\\p", "안"),
+                 ("c:\\w\\p\\a.md", "C:\\w\\p", "안"), ("C:\\Users\\u\\.claude\\m.md", "C:\\w\\p", "밖"), ("a.py", "C:\\w", "안")]
+        self.assertEqual([hr._place(p, c) for p, c, _ in cases], [want for _, _, want in cases])
+
+
 class TestVersionSegments(ReportCase):
     """갱신 전에 연 대화를 갱신 뒤에도 이어 쓰면, 갱신 뒤 부분만 따로 센 행을 만든다 (2026-11-12 — 받은 자료의 하네스 대화 둘이
     11-09 에 열려 11-12 까지 이어져, 세션 시작 버전으로 거르는 예측표가 갱신 뒤 사건을 모두 0 으로 셌다)."""

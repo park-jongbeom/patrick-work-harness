@@ -135,6 +135,13 @@ LESSON_HEADING = re.compile(r"^#{2,4}[ \t]+\[(\d{4}-\d{2}-\d{2})\][ \t]*(.*)$", 
 _LANE_CALL = r"""(?:^|[;&|(])[ \t]*(?:\S*python[0-9.]*(?:\.exe)?["']?[ \t]+(?:-\S+[ \t]+)*)?["']?[^\s"';&|]*lane_card\.py["']?[ \t]+"""
 LANE_CARD_RUN = re.compile(_LANE_CALL + r"card\b[^\n]*--target[ \t]+\d+", re.M)
 LANE_NEXT_RUN = re.compile(_LANE_CALL + r"next\b", re.M)
+#: 승인마다 카드 판정(`verdict`)까지 사람 입력 수 — 사전 등록(2026-10-22) 예측 ①「과제당 사람 입력 2개 이하」를 받은 요약으로
+#: 재려고 싣는다(FEEDBACK-DETAIL-1-a, 2026-12-03). 그때까지는 각 PC 의 대화 기록에만 있었다.
+LANE_VERDICT_RUN = re.compile(_LANE_CALL + r"verdict\b", re.M)
+LANE_GUARD = "lane-scope-guard.py"
+#: 받는 서버가 원인을 보려면 수만으로 모자랐다 — 엔진 훅 오류 21건(2026-12-03)의 글이 노트북에만 있었다. 글은 몇 줄만, 보낼 때
+#: 경로·파일 이름을 지운다(harness-feedback-sync `shareable`).
+TEXT_KEEP = 3
 LANE_VERDICT = re.compile(r"반복 판정: (계속|목표 도달|상한 도달|멈춤)")
 #: 세션 원장(REPORT-LEDGER-FINDINGS-1, 2026-11-25) — Gate E 의 원장 호출과 그 출력 한 줄(`session_ledger.py` 의 print, 처음 판부터
 #: 같은 꼴). 원장 파일은 작업(세션 ID) 단위라 대화 단위인 이 행과 잇는 열쇠가 없다 — 같은 대화에 남는 출력에서 읽는다.
@@ -482,6 +489,10 @@ def read_session(path):
     open_d, d_no_ledger, ledger_seen = False, 0, False     # 원장을 한 번도 쓰지 않은 대화(옛 설정의 프로젝트)는 세지 않는다
     tally, ledger_calls = _LedgerTally(), set()     # 원장 출력의 사람 지적 수 — 그 호출의 결과에서만 읽는다
     written_gates = []                              # 세션 문서에 써 넣은 「현재 상태」의 순서 — 같은 값이 이어지면 한 번
+    # FEEDBACK-DETAIL-1-a(2026-12-03): 도구 호출 → 대상 파일, 엔진 훅 오류 글, 레인 가드 사유, 「알 수 없음」 검토의 앞 줄·명령,
+    # 자율 승인마다 카드 판정까지 사람 입력 수(마지막 승인이 아직 열려 있으면 open)
+    tool_targets, hook_errors, lane_reasons, fresh_cmds, fresh_more = {}, {}, collections.Counter(), {}, []
+    lane_approvals, lane_open = [], [False]
 
     def count_prompt(text):
         """사용자가 친 글 하나를 센다 — 직접 친 글과 작업 도중 친 사람 글(`queued_command`)이 함께 쓴다(LANE-LOOP-1-d).
@@ -496,6 +507,10 @@ def read_session(path):
         if AUTONOMOUS_APPROVAL in visible:
             row["autonomous_approvals"] += 1
             row["lane_loops"] += bool(_PHASE_TARGET.search(visible))    # 목표 Phase 가 붙은 승인 = 반복
+            lane_approvals.append({"prompts_after": 0, "verdict": False, "phase": bool(_PHASE_TARGET.search(visible))})
+            lane_open[0] = True
+        elif lane_open[0]:
+            lane_approvals[-1]["prompts_after"] += 1
         for name in COMMAND_NAME.findall(text):
             row["skills"][name] += 1
 
@@ -558,6 +573,7 @@ def read_session(path):
                     name, tid = block.get("name"), block.get("id")
                     inp = block.get("input") if isinstance(block.get("input"), dict) else {}
                     names[tid] = name
+                    tool_targets[tid] = inp.get("file_path") or inp.get("notebook_path") or ""
                     items.append((len(calls), seq, "model:tool_input", len(json.dumps(inp, ensure_ascii=False))))
                     target = inp.get("file_path") or inp.get("notebook_path") or ".md"
                     if name in CODE_EDIT_TOOLS and _is_code(target):
@@ -574,6 +590,9 @@ def read_session(path):
                             lane_card_calls.add(tid)
                         if LANE_NEXT_RUN.search(command):
                             lane_next_calls.add(tid)
+                        if LANE_VERDICT_RUN.search(command) and lane_open[0]:
+                            lane_approvals[-1]["verdict"] = True
+                            lane_open[0] = False
                     if name == "Skill":
                         skill = str(inp.get("skill", ""))
                         row["skills"][skill.split(":")[-1]] += 1
@@ -584,6 +603,7 @@ def read_session(path):
                             gate_calls.add(tid)
                     elif name in ("Bash", "PowerShell") and FRESH_RUN.search(str(inp.get("command", ""))):
                         fresh_calls[tid] = "--force" in str(inp.get("command", ""))
+                        fresh_cmds[tid] = str(inp.get("command", ""))
                     elif name in ("Agent", "Task") and str(inp.get("prompt", "")).lstrip().startswith(FRESH_MARKER):
                         review_calls.add(tid)
                     if name in WRITE_TOOLS or name == "Bash":      # 셸로 쓴 기록도 센다 — 읽기만 한 명령은 빈 목록이다
@@ -707,6 +727,10 @@ def read_session(path):
                                 fresh_rounds.append(current_round)
                             if key == "unknown":                # 하네스 스크립트가 낸 첫 줄이라 제품 내용이 아니다
                                 fresh_heads.append(("목록 " if parts else "") + first[:80])
+                                # 첫 줄만으로는 원인을 못 갈랐다(2026-12-03: 「18 <경로>」「3」) — 출력 줄 수와 명령 꼴도.
+                                # 글은 싣지 않는다: 모델이 친 명령·출력이라 제품 내용(코드 줄, sed 치환 문구)이 실린다
+                                fresh_more.append({"lines": len(plain.strip().splitlines()),
+                                                   "command": _command_shape(fresh_cmds.get(tid, ""))})
                         if tid in review_calls:
                             res = event.get("toolUseResult")
                             if isinstance(res, dict) and isinstance(res.get("totalTokens"), int):
@@ -723,6 +747,8 @@ def read_session(path):
                             owner = NOTICE_OWNERS.get(tagged.group(1), tagged.group(1))
                             guards[owner]["deny"] += 1
                             guards[owner]["fired"] += 1
+                            if owner == LANE_GUARD:
+                                lane_reasons[_reason_head(text[tagged.start(1) - 1:])] += 1
                         if m:
                             guards[guard_name(m.group(1))]["deny"] += 1
                             guards[guard_name(m.group(1))]["fired"] += 1
@@ -778,8 +804,15 @@ def read_session(path):
                 elif atype == "hook_blocking_error":
                     g["block"] += 1
                     g["fired"] += 1
+                    if name == LANE_GUARD:
+                        lane_reasons[_reason_head(text)] += 1
                 elif atype == "hook_non_blocking_error":
                     g["error"] += 1
+                    if name in ENGINE_HOOKS:        # 다른 훅의 글은 싣지 않는다 — 그 프로젝트의 것이다
+                        err = hook_errors.setdefault(name, {"heads": collections.Counter(),
+                                                            "places": collections.Counter()})
+                        err["heads"][_error_head(as_text(att.get("stderr")) or as_text(att.get("content")))] += 1
+                        err["places"][_place(tool_targets.get(att.get("toolUseID"), ""), cwd)] += 1
                 elif atype == "hook_success":
                     out = parse_output(as_text(att.get("stdout")))
                     spec = out.get("hookSpecificOutput") or {}
@@ -799,6 +832,9 @@ def read_session(path):
                         fired = True
                     if fired:
                         g["fired"] += 1
+                        if name == LANE_GUARD:
+                            lane_reasons[_reason_head(spec.get("permissionDecisionReason") or out.get("stopReason")
+                                                      or out.get("reason"))] += 1
             elif kind == "system" and event.get("subtype") == "compact_boundary" and not side:
                 meta = event.get("compactMetadata") or {}
                 boundaries.append((len(calls), seq, "manual" if meta.get("trigger") == "manual" else "auto",
@@ -839,6 +875,12 @@ def read_session(path):
                                "recorded": sum(1 for key, rec in fresh_rounds if key == "fired" and rec)}
         if fresh_heads:
             row["fresh_review"]["unknown_heads"] = fresh_heads[:5]
+            row["fresh_review"]["unknown_more"] = fresh_more[:5]
+    # 비어도 둔다(칸이 있으면 이 판 이후의 행이다). 글은 서로 다른 것 몇 개만, 보낼 때 경로·파일 이름을 지운다
+    row["hook_errors"] = {name: {"heads": [h for h, _ in e["heads"].most_common(TEXT_KEEP)], "places": dict(e["places"])}
+                          for name, e in hook_errors.items()}
+    row["lane_reasons"] = [h for h, _ in lane_reasons.most_common(TEXT_KEEP)]
+    row["lane_approvals"] = lane_approvals
     row["cc_versions"] = sorted(versions, key=lambda v: (_version_key(v) or (), v))
     row["edits"] = _edit_timing(gate_events, approvals, code_edits)
     in_window = _date_window(row["first"], row["last"])
@@ -890,6 +932,62 @@ def _in_project(path, cwd):
         return True
     root = str(cwd or "").replace("\\", "/").rstrip("/")
     return bool(root) and p.lower().startswith(root.lower() + "/")
+
+
+def _place(path, cwd):
+    """훅을 부른 도구의 대상 파일 자리 — 경로 대신 「안」「밖」「다른 드라이브」「없음」만 남긴다. 윈도에서 작업 폴더와 다른
+    드라이브의 파일은 `os.path.relpath` 가 ValueError 를 낸다(2026-12-03 레인 가드 오류의 원인 후보)."""
+    if not path:
+        return "없음"
+    drives = [re.match(r"([A-Za-z]):[\\/]", str(p)) for p in (path, cwd or "")]
+    if all(drives) and drives[0].group(1).lower() != drives[1].group(1).lower():
+        return "다른 드라이브"
+    return "안" if _in_project(path, cwd) else "밖"
+
+
+def _error_head(stderr):
+    """훅 오류 글의 마지막 줄 — 파이썬 Traceback 이면 예외 줄이다."""
+    lines = [ln.strip() for ln in str(stderr or "").splitlines() if ln.strip()]
+    return lines[-1][:200] if lines else "(글 없음)"
+
+
+_HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n.*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|\Z)", re.S)
+_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", re.S)
+_SHAPE_RUN = re.compile(r"(?:\w+=\S*\s+)*\S*python[0-9.]*(?:\.exe)?\s+(?:-\S+\s+)*\S*fresh_review\.py\b")
+
+
+def _command_shape(command):
+    """명령의 꼴 — 이어 붙은 명령마다 프로그램 이름만, 검토 스크립트를 실제로 부른 자리는 「python→fresh_review」, 이름만
+    든 자리(grep·sed 의 글, heredoc)는 「이름(fresh_review 언급)」. 인자·따옴표 글·heredoc 본문은 버린다(제품 내용이 실린다) —
+    먼저 걷어 내야 본문 줄의 첫 낱말이 프로그램 이름으로 잡히지 않는다. 이름은 영문·숫자만 남긴다."""
+    def body(m):
+        return " <<H" + (" @언급" if "fresh_review" in m.group(0) else "") + "\n"
+
+    def quoted(m):
+        inner = m.group(0)[1:-1]
+        return ("fresh_review.py" if re.fullmatch(r"\S*fresh_review\.py", inner)
+                else "@언급" if "fresh_review" in inner else "Q")
+
+    text = _QUOTED.sub(quoted, _HEREDOC.sub(body, str(command or "")))
+    out = []
+    for piece in re.split(r"\s*(?:;|&&|\|\||\||\n|\$\(|`)\s*", text):
+        piece = piece.strip().lstrip("({").strip()
+        if not piece:
+            continue
+        if _SHAPE_RUN.match(piece):
+            out.append("python→fresh_review")
+            continue
+        words = [w for w in piece.split() if not re.fullmatch(r"\w+=\S*", w)]
+        prog = re.split(r"[\\/]", words[0])[-1] if words else "(변수)"
+        prog = prog if re.fullmatch(r"[A-Za-z0-9_.+-]{1,20}", prog) else "?"
+        out.append(prog + ("(fresh_review 언급)" if "fresh_review" in piece or "@언급" in piece else ""))
+    return " ; ".join(out[:8]) + (" …" if len(out) > 8 else "")
+
+
+def _reason_head(text):
+    """거부·멈춤 사유의 앞 줄들 — 레인 가드는 첫 줄이 늘 같고 문제 목록이 다음 줄에 온다."""
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    return " / ".join(lines[:TEXT_KEEP])[:300]
 
 
 def _edit_timing(gate_events, approvals, code_edits):
@@ -1219,6 +1317,9 @@ METRICS = [
      "Gate C 회차 수 — 수동 압축은 「문맥 비용」 표의 압축 칸, 줄을 되살릴지는 사용자 지적"),
     ("error-topics-guard 가 기존 항목의 「재발」 줄도", lambda rows: sum(1 for r in rows if (r.get("lessons") or {}).get("recur")), 10,
      "재발 줄을 쓴 세션 수 — 그중 새 교훈도 함께 쓴 세션은 「교훈 조회·재발」 표(결정 때 13/14), 이 가드 차단은 가드 표"),
+    ("사용 요약이 엔진 훅 오류 글·레인 가드 사유", lambda rows: sum(1 for a in (x for r in rows for x in r.get("lane_approvals") or [])
+                                              if a.get("verdict")), 5,
+     "카드 판정까지 간 승인 수 — 오류 글은 가드 표 아래 「엔진 훅 오류 글」, 명령 꼴은 「새 문맥 검토」 표 아래 줄"),
 ]
 
 
@@ -1349,6 +1450,28 @@ def prediction_progress(decision_log, sessions, changelog=None):
 
 
 # ── 출력 ───────────────────────────────────────────────────────────────
+def _hook_text_lines(sessions):
+    """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a) — 이 칸이 있는 행(2026-12-03 이후 판)만."""
+    out = []
+    errs = [(r, name, e) for r in sessions for name, e in (r.get("hook_errors") or {}).items()]
+    if errs:
+        out += ["", "### 엔진 훅 오류 글 (마지막 줄 · 대상 파일 자리)", ""]
+        out += [f"- {r['project']} `{r['session'][:8]}` {name} {r['guards'].get(name, {}).get('error', 0)}회 · "
+                + ", ".join(f"{k} {v}" for k, v in sorted(e.get("places", {}).items())) + " — "
+                + " | ".join(e.get("heads") or []) for r, name, e in errs]
+    reasons = [(r, h) for r in sessions for h in r.get("lane_reasons") or []]
+    if reasons:
+        out += ["", "### 레인 가드 거부·확인·멈춤 사유", ""]
+        out += [f"- {r['project']} `{r['session'][:8]}` — {h}" for r, h in reasons]
+    approved = [a for r in sessions for a in r.get("lane_approvals") or []]
+    if approved:
+        after = [a["prompts_after"] for a in approved if a.get("verdict")]
+        out += ["", f"- 자율 레인 승인 {len(approved)}회(사람 입력 수를 센 판) · 카드 판정까지 간 승인 {len(after)}회 — 그 사이 "
+                    f"사람 입력 중앙 {statistics.median(after) if after else '—'} · 3개 이상 {sum(1 for n in after if n >= 2)}회"
+                    f"(승인 줄 포함) · 판정 호출 없이 끝난 승인 {len(approved) - len(after)}회"]
+    return out
+
+
 def _top_sources(sources, n=5):
     total = sum(sources.values())
     if not total:
@@ -1405,6 +1528,7 @@ def render(data, progress, projects_dir, since):
                      f"{max(times[name]) if times[name] else '—'} |")
     lines += ["", f"- auto 모드 분류기 거부 {sum(r['auto_mode_denials'] for r in sessions)}회 · "
                   f"내장 안전 검사 거부 {sum(r['safety_check_denials'] for r in sessions)}회"]
+    lines += _hook_text_lines(sessions)
     repeats = sorted((r for r in sessions if r["max_repeat_notice"]["count"] >= 3),
                      key=lambda r: -r["max_repeat_notice"]["count"])
     lines += ["", "## 반복된 알림 (한 세션에서 같은 알림 3회 이상 — 경고 피로 후보)", ""]
@@ -1543,7 +1667,10 @@ def render(data, progress, projects_dir, since):
             lines.append(f"| {r['project']} | `{r['session'][:8]}` | {f.get('fired', 0)} | {f.get('forced', 0)} | "
                          f"{f.get('not_run', 0)} | {f.get('failed', 0)} | {f.get('unknown', 0)} | {f.get('reviews', 0)} | "
                          f"{tokens} | {secs} | {rec} |")
-            heads += [f"- `{r['session'][:8]}` 알 수 없음 첫 줄: {h}" for h in f.get("unknown_heads") or []]
+            more = f.get("unknown_more") or []
+            heads += [f"- `{r['session'][:8]}` 알 수 없음 첫 줄: {h}"
+                      + (f" — 출력 {more[i]['lines']}줄 — 명령 꼴: `{more[i]['command']}`" if i < len(more) else "")
+                      for i, h in enumerate(f.get("unknown_heads") or [])]
         lines += ([""] + heads) if heads else []
     traced = [r for r in sessions if any((r.get("lessons") or {}).get(k) for k in ("lookups", "shown", "new", "recur"))]
     if traced:

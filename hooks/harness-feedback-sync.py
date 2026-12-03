@@ -234,6 +234,12 @@ def shareable(row):
     fresh = row.get("fresh_review")
     if fresh and fresh.get("unknown_heads"):
         out["fresh_review"] = {**fresh, "unknown_heads": [redact(h) for h in fresh["unknown_heads"]]}
+    # 엔진 훅 오류 글·레인 가드 사유(FEEDBACK-DETAIL-1-a) — 엔진 훅의 글만 행에 실리고, 경로·파일 이름은 여기서 지운다
+    if row.get("hook_errors"):
+        out["hook_errors"] = {name: {**e, "heads": [redact(h) for h in e.get("heads") or []]}
+                              for name, e in row["hook_errors"].items()}
+    if row.get("lane_reasons"):
+        out["lane_reasons"] = [redact(h) for h in row["lane_reasons"]]
     return out
 
 

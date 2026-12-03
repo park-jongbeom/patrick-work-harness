@@ -330,6 +330,34 @@ class TestCommands(FeedbackCase):
         self.assertEqual(rows["s2"]["max_repeat_notice"]["text"], "[TAMPER] <경로> · CURRENT_SESSION.md 확인")
         self.assertEqual(rows["s2"]["project"], "proj")                      # 프로젝트 이름(폴더 끝 이름)은 남긴다
 
+    def test_hook_error_texts_and_lane_reasons_leave_without_paths(self):
+        """FEEDBACK-DETAIL-1-a(2026-12-03) — 엔진 훅 오류 글과 레인 가드 사유도 보낸다. 경로·파일 이름은 지운다."""
+        lane = 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane-scope-guard.py"'
+        reason = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                    "permissionDecisionReason": "[레인] 보호 경로를 고치려 합니다: "
+                                                    "docs/고객_계약.md"}}, ensure_ascii=False)
+        events = [{"type": "user", "timestamp": now_ts(), "cwd": "D:\\work\\proj", "message": {"content": "자율 레인 승인"}},
+                  {"type": "assistant", "timestamp": now_ts(), "message": {"content": [
+                      {"type": "tool_use", "id": "e1", "name": "Edit", "input": {"file_path": "C:\\Users\\someone\\a.md"}}]}},
+                  {"type": "attachment", "timestamp": now_ts(), "attachment": {
+                      "type": "hook_non_blocking_error", "hookName": "PreToolUse:Edit", "command": lane, "toolUseID": "e1",
+                      "stderr": "Traceback\nValueError: C:\\Users\\someone\\고객_보고서.md is on mount 'C:'"}},
+                  {"type": "attachment", "timestamp": now_ts(), "attachment": {
+                      "type": "hook_success", "hookName": "PreToolUse:Edit", "command": lane, "toolUseID": "e1",
+                      "stdout": reason}}]
+        self.session("s1", events)
+        self.configured()
+        self.assertEqual(self.run_script("send")[0], 0)
+        with open(os.path.join(self.remote, "harness-inbox", self.received()[0]), encoding="utf-8") as f:
+            text = f.read()
+        row = json.loads(text.splitlines()[1])
+        self.assertNotIn("고객", text)
+        self.assertNotIn("someone", text)
+        self.assertEqual(row["hook_errors"], {"lane-scope-guard.py": {
+            "heads": ["ValueError: <경로> is on mount 'C:'"], "places": {"다른 드라이브": 1}}})
+        self.assertEqual(row["lane_reasons"], ["[레인] 보호 경로를 고치려 합니다: docs/<파일>"])
+        self.assertEqual(row["lane_approvals"], [{"prompts_after": 0, "verdict": False, "phase": False}])
+
     def test_excluded_projects_are_neither_counted_nor_sent(self):
         """다른 일의 고객 프로젝트 세션이 하네스를 쓰는 프로젝트의 훅을 타고 같이 나갔다(2026-11-13) — 설정에서 뺀 프로젝트는
         판정에서도 전송에서도 빠진다."""
