@@ -142,13 +142,20 @@ If sentinels are absent: output "⚠️ HARNESS sentinel 없음 — `/init`을 �
 
 ### Axis B — Hook wiring (check, then fix)
 
-Same check as `/init` Step 6: `ls "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py"`.
+Same three checks as `/init` Step 6 — a script on disk alone does not mean the guards are wired:
 
-- **The file exists (plugin or `install.sh` install).** The guards are already wired outside the project. In the project's
+```bash
+ls "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py"
+ls "${CLAUDE_PLUGIN_ROOT}/hooks/../skills/init/SKILL.md"
+grep -h "session-dashboard-sync.py" ~/.claude/settings.json .claude/settings.json .claude/settings.local.json 2>/dev/null | grep -vc 'CLAUDE_PLUGIN_ROOT'
+```
+
+- **The second `ls` finds the file (the plugin), or the count is 1 or more (the guards are wired).** In the project's
   `.claude/settings.json`, **remove** every hook entry whose command contains `${CLAUDE_PLUGIN_ROOT}` — an earlier `/init` added them,
   and Claude Code refuses that variable in `settings.json`, so they never ran and logged a failed hook at every response. List the
   entries you will remove in the Step 4 approval. Leave every other entry untouched.
-- **The file is missing (a source copy).** Make sure the 3 Stop guards are wired with the **absolute path** of that copy's
+- **Otherwise nothing wires them** (a source copy, or scripts left unregistered by `install.sh --no-hooks` or a hand copy). Make sure
+  the 3 Stop guards are wired with the **absolute path** of the folder that holds the scripts — the one `ls` found, else that copy's
   `hooks/` folder (`/init` Step 6 JSON shape), `session-dashboard-sync.py` first; prepend only the missing ones and keep existing
   entries.
 

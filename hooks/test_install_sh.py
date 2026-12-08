@@ -75,7 +75,13 @@ class TestInstallFromLocalSource(unittest.TestCase):
             referenced.update(re.findall(re.escape(self.hooks_dir) + r"/([\w.-]+)", t))
         for name in ("lane_card.py", "session_ledger.py", "report_facts.py", "plugin.json"):
             self.assertIn(name, referenced, f"스킬이 {name} 를 설치 폴더 경로로 부르지 않음")
-        missing = [n for n in referenced if not os.path.isfile(os.path.join(self.hooks_dir, n))]
+        # `..` 는 설치 폴더 밖 — /init·/harness-update 의 플러그인 판별 줄(`<훅 폴더>/../skills/init/SKILL.md`)이다.
+        # 플러그인에서는 지금 도는 스킬 자신이고, 설치본에서는 없는 곳을 가리켜야 둘이 갈린다(2026-12-08).
+        outside = set(re.findall(re.escape(self.hooks_dir) + r"/\.\./([\w./-]+)", "\n".join(texts.values())))
+        self.assertTrue(outside, "설치본에 플러그인 판별 줄(`<훅 폴더>/../skills/…`)이 없음")
+        found = [rel for rel in outside if os.path.exists(os.path.join(self.hooks_dir, "..", rel))]
+        self.assertEqual(found, [], "플러그인 판별 줄이 설치본에서 있는 곳을 가리킴 — 설치본을 플러그인으로 읽는다")
+        missing = [n for n in referenced - {".."} if not os.path.isfile(os.path.join(self.hooks_dir, n))]
         self.assertEqual(missing, [], "스킬이 부르는 파일이 설치 폴더에 없음")
 
     def test_installed_plugin_manifest_carries_the_version(self):

@@ -79,6 +79,9 @@
      둘이 11-09~11-12 를 이어 써 회차 시작 때 이미 36만~46만 토큰이 실려 있었다).
  38. `next_action` 을 쓰는 스킬(gate-e·commit-up)은 값을 통째로 바꾸고 끝난 항목을 빼라고 말한다 — 지시가 없어 끝난 항목이 이어 붙어
      실제 인덱스에서 1,000 바이트를 넘었고 대시보드 머리 칸이 화면 높이를 넘었다 (2026-11-11).
+ 39. /init 이 만드는 Layer 2 골격의 `<!-- Gate X에서 채워짐 -->` 표지는 Step 9 표의 「Updated by」 Gate 와 맞는다 (2026-12-08 —
+     API_SPEC 골격이 옛 체계(B = 구현)의 「Gate B」로 남아 노트북 프로젝트 적용 때 다시 짚였다. 같은 템플릿의 Gate 표가 옛 체계였던
+     이슈 #4 에 이은 둘째다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -548,6 +551,33 @@ class EngineLint(unittest.TestCase):
                 if "`" in line or "$(" in line:
                     found.append(f"install.sh:{start + i}: {line.strip()}")
         self.assertEqual(found, [], "따옴표 없는 heredoc 안의 셸 치환 — bash 가 실행한다:\n" + "\n".join(found))
+
+    def test_init_skeleton_markers_match_doc_table(self):
+        lines = lines_of(ROOT / "skills" / "init" / "SKILL.md")
+        head = next((i for i, ln in enumerate(lines) if re.match(r"\|\s*Document\s*\|\s*Updated by\s*\|\s*Purpose\s*\|", ln)), None)
+        self.assertIsNotNone(head, "init Step 9 의 `| Document | Updated by | Purpose |` 표를 못 찾음")
+        allowed = {}
+        for ln in lines[head + 2:]:
+            m = re.match(r"\|\s*(\w+\.md)\s*\|\s*([^|]+)\|", ln)
+            if not m:
+                break
+            span = re.search(r"Gate ([A-E])(?:\s*[–-]\s*([A-E]))?", m.group(2))
+            allowed[m.group(1)] = (None if span is None else
+                                   {chr(c) for c in range(ord(span.group(1)), ord(span.group(2) or span.group(1)) + 1)})
+        self.assertIn("API_SPEC.md", allowed, "init Step 9 표에 API_SPEC.md 줄이 없음")
+        bad, seen, doc = [], 0, None
+        for i, ln in enumerate(lines, 1):
+            m = re.match(r"\*\*(\w+\.md)\*\*", ln)
+            if m:
+                doc = m.group(1)
+                continue
+            marker = re.search(r"<!-- Gate ([A-E])에서 채워짐 -->", ln)
+            if marker and allowed.get(doc):
+                seen += 1
+                if marker.group(1) not in allowed[doc]:
+                    bad.append(f"skills/init/SKILL.md:{i}: {doc} 표지 Gate {marker.group(1)} — 표는 {''.join(sorted(allowed[doc]))}")
+        self.assertGreater(seen, 0, "init 골격의 Gate 표지를 하나도 못 읽음 — 문서 머리(`**X.md**`) 꼴이 바뀌었는지 본다")
+        self.assertEqual(bad, [], "Layer 2 골격의 Gate 표지가 Step 9 표와 다름:\n" + "\n".join(bad))
 
 
 if __name__ == "__main__":

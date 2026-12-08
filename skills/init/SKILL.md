@@ -276,21 +276,27 @@ priority_note: ""
 
 **Stub creation must be verified (do not silently skip)**: after writing each stub, confirm the file exists (`[ -f <repo>/${SESSION_INDEX_FILE} ]` / `[ -f <repo>/${CURRENT_SESSION_FILE} ]`). If either is absent, the Write step failed — retry it before proceeding. (Recurrence guard: a prior `/init` left a repo with `harness-answers.yml` present but both session stubs missing — `session_docs: true` was set yet Step 5 did not produce the files.)
 
-### Step 6 — Hook wiring: check first, wire only a source copy
+### Step 6 — Hook wiring: check first, wire only what nothing else wires
 
-The guards are usually wired already. Check before adding anything to the project's `.claude/settings.json`:
+The guards are usually wired already, but a hook script on disk does not prove it — `install.sh --no-hooks` or a hand-copied hooks
+folder leaves the scripts with nothing registered (two projects ran with no guards this way, 2026-11). Check three things before
+adding anything to the project's `.claude/settings.json`:
 
 ```bash
-ls "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py"
+ls "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py"     # install.sh rewrites this path to its hook folder
+ls "${CLAUDE_PLUGIN_ROOT}/hooks/../skills/init/SKILL.md"       # this skill's own file — found only when it runs from the plugin
+grep -h "session-dashboard-sync.py" ~/.claude/settings.json .claude/settings.json .claude/settings.local.json 2>/dev/null | grep -vc 'CLAUDE_PLUGIN_ROOT'
 ```
 
-- **The file exists → skip this step.** The harness came from the plugin (its `hooks/hooks.json` wires every guard) or from
-  `install.sh` (which registered them in `~/.claude/settings.json`). Adding them to the project settings again either never runs —
-  Claude Code refuses `${CLAUDE_PLUGIN_ROOT}` in `settings.json` ("only available in hooks defined in a plugin's hooks/hooks.json
-  file"; verified on 2.1.307, the hook is logged as a failed hook at every response) — or runs every guard twice.
-- **The file is missing → a source copy** (skills copied by hand, neither plugin nor `install.sh`). Wire the 3 guards into the
-  target repo's `.claude/settings.json` with the **absolute path** of that copy's `hooks/` folder (create the file if absent; merge
-  into an existing `hooks` object — do not clobber other events):
+- **The second `ls` finds the file, or the count is 1 or more → skip this step.** The plugin's `hooks/hooks.json` wires every guard,
+  `install.sh` registered them in `~/.claude/settings.json`, or this project already wires them. Adding them again either never
+  runs — Claude Code refuses `${CLAUDE_PLUGIN_ROOT}` in `settings.json` ("only available in hooks defined in a plugin's
+  hooks/hooks.json file"; verified on 2.1.307, the hook is logged as a failed hook at every response) — or runs every guard twice.
+- **Otherwise nothing wires them** — a source copy (skills copied by hand), or scripts left unregistered (`install.sh --no-hooks`,
+  a hand-copied hooks folder). Wire the 3 guards into the target repo's `.claude/settings.json` with the **absolute path** of the
+  folder that holds the scripts — the one `ls` found, else the source copy's `hooks/` folder (create the file if absent; merge
+  into an existing `hooks` object — do not clobber other events). For every guard instead of these 3, run `install.sh` without
+  `--no-hooks`:
 
 ```json
 {
@@ -521,13 +527,13 @@ File names are fixed (`FEATURE_SPEC.md`, etc.). Replace `<session_id>` placehold
 # API_SPEC — <session_id>
 
 ## Endpoints
-<!-- Gate B에서 채워짐 -->
+<!-- Gate C에서 채워짐 -->
 
 ## Request / Response Shapes
-<!-- Gate B에서 채워짐 -->
+<!-- Gate C에서 채워짐 -->
 
 ## Error Codes
-<!-- Gate B에서 채워짐 -->
+<!-- Gate C에서 채워짐 -->
 ```
 
 **TEST_PLAN.md**:
@@ -600,7 +606,7 @@ Same pattern as Step 9: if the Layer 2 file already exists with user content (no
 **API_SPEC.md** (Gate C fills):
 ```markdown
 ## Endpoints Changed
-<!-- Gate B에서 채워짐 -->
+<!-- Gate C에서 채워짐 -->
 ### <METHOD> <path>
 - Request: `<body or params>`
 - Response 200: `<shape>`
@@ -669,7 +675,7 @@ Update DOC_INDEX.md Layer 2 row `Status` as each section is filled:
 - [ ] C3: `CLAUDE.md` contains `<!-- HARNESS:START -->` and `<!-- HARNESS:END -->` and `<!-- PROJECT-OWNED below -->`
 - [ ] C4: `archive_path` / `worklog_path` appear only in `harness-answers.yml`, not duplicated as hardcoded prose in `CLAUDE.md`
 - [ ] C5: `${SESSION_INDEX_FILE}` and `${CURRENT_SESSION_FILE}` stubs exist (if `session_docs: true`)
-- [ ] C6: hooks are wired exactly once — plugin or `install.sh` install: the project's `.claude/settings.json` has no harness entries (Step 6 skipped); source copy: the 3 Stop guards with absolute paths, `session-dashboard-sync.py` first. No settings file contains `${CLAUDE_PLUGIN_ROOT}`
+- [ ] C6: hooks are wired exactly once — plugin, or the guards already registered in a settings file: Step 6 added nothing; otherwise: the 3 Stop guards with absolute paths, `session-dashboard-sync.py` first. No settings file contains `${CLAUDE_PLUGIN_ROOT}`
 - [ ] C7: `session-dashboard.html` exists at the repo root (generated by Step 7)
 - [ ] C8: `--docs=full` run → PROJECT_MAP.md · ARCHITECTURE.md · DATA_FLOW.md · DOC_INDEX.md all present at repo root
 - [ ] C9: Brownfield conflict → `_harness` suffix file written, original file untouched
@@ -693,4 +699,4 @@ Update DOC_INDEX.md Layer 2 row `Status` as each section is filled:
 - `/harness-update` reads `_engine_version` from `harness-answers.yml` and reconciles the HARNESS zone in `CLAUDE.md` (Axis A) when the engine version bumps.
 - Re-running `/init` on an existing repo: warn the user if `CLAUDE.md` already has a HARNESS zone to avoid overwriting customizations in that zone.
 - `archive_path` and `worklog_path` in `harness-answers.yml` replace the hardcoded prose values that previously lived in `CLAUDE.md §Archive Canonical Paths` — this resolves the SSOT-in-prose violation.
-- Step 6/7 (hook wiring check + dashboard generation): plugin and `install.sh` installs already wire the guards, so Step 6 only wires a source copy, with absolute paths. Before 2026-10-22 it wired `${CLAUDE_PLUGIN_ROOT}` paths into the project settings, which Claude Code never runs.
+- Step 6/7 (hook wiring check + dashboard generation): Step 6 wires the 3 Stop guards, with absolute paths, only when neither the plugin nor a settings file registers them — a script on disk is not enough (2026-12-08: scripts without registration left two projects unwired). Before 2026-10-22 it wired `${CLAUDE_PLUGIN_ROOT}` paths into the project settings, which Claude Code never runs.
