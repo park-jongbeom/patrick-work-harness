@@ -6,6 +6,9 @@ toolUseID·command·stdout·durationMs), 훅의 exit 2 거부는 도구 결과�
 Stop 훅은 `stop_hook_summary`.
 """
 
+import contextlib
+import copy
+import io
 import json
 import os
 import re
@@ -1633,3 +1636,128 @@ class TestMetricsCoverDecisionLog(unittest.TestCase):
         twice = [t for t in titles if sum(t.startswith(m[0]) for m in hr.METRICS) > 1]
         self.assertEqual(dead, [], "어느 결정 제목에도 맞지 않는 줄 — 제목이 바뀌었으면 줄의 앞부분을 맞춘다")
         self.assertEqual(twice, [], "두 줄이 맞는 제목 — 앞부분을 길게")
+
+
+class TestWeeklyTrend(ReportCase):
+    """보고서 맨 위 주간 추이 — 마지막 활동 주로 묶어 직전 4주 중앙값보다 크게 뛰면 알린다(DRIFT-WATCH-1: 하네스가 모델의
+    실수를 걸러 내 사람은 변화를 못 느꼈지만 회차당 응답·가드 차단이 몇 배로 늘었는데, 보고서가 주끼리 비교하지 않았다)."""
+
+    MONDAY = {44: "2026-10-26", 45: "2026-11-02", 46: "2026-11-09", 47: "2026-11-16", 48: "2026-11-23", 49: "2026-11-30"}
+
+    def setUp(self):
+        super().setUp()
+        self.session([user("시작")])
+        self.base = self.rows()["s1"]
+        self.made = 0
+
+    def row(self, week, e=10, calls=1000, guards=None, recur=0, ledger=None, comp=0, project="p",
+            cc="2.1.300", model="claude-opus-5-5", day=None, **extra):
+        self.made += 1
+        r = copy.deepcopy(self.base)
+        context = dict(r.get("context") or {})
+        context.update({"calls": calls, "compactions": {"auto": comp, "manual": 0, "pre_tokens": []}})
+        r.update({"session": f"t{self.made}", "project": project, "last": (day or self.MONDAY[week]) + "T10:00:00Z",
+                  "gates": " ".join(["a b c d e"] * e) or "a b c d", "context": context, "lessons": {"recur": recur},
+                  "guards": {name: {"fired": max(n, 1), "block": n} for name, n in (guards or {}).items()},
+                  "cc_versions": [cc], "models": {model: calls}, **extra})
+        if ledger:
+            r["ledger"] = {"lines": ledger[0], "findings": ledger[1]}
+        return r
+
+    def week(self, trend, label, project=None):
+        series = trend["projects"][project] if project else trend["total"]
+        return next(w for w in series if w["week"] == label)
+
+    def test_groups_by_the_week_of_the_last_activity(self):
+        rows = [self.row(48, day="2026-11-29"), self.row(49, day="2026-11-30"),
+                self.row(49, segment="2.1.330"), self.row(49, gates="")]           # 부분 행 · Gate 없는 행은 뺀다
+        total = hr.weekly_trend(rows)["total"]
+        self.assertEqual([(w["week"], w["cycles"]) for w in total], [("2026-W48", 10), ("2026-W49", 10)])
+
+    def test_no_verdict_without_two_base_weeks(self):
+        rows = [self.row(45), self.row(46, calls=3000)]
+        w = self.week(hr.weekly_trend(rows), "2026-W46")
+        self.assertEqual((w["values"]["calls"], w["base"]["calls"], w["flags"]), (300, None, []))
+        rows.append(self.row(44))
+        self.assertEqual(self.week(hr.weekly_trend(rows), "2026-W46")["flags"], ["calls"])
+
+    def test_week_with_fewer_than_ten_cycles_is_not_judged(self):
+        rows = [self.row(45), self.row(46), self.row(47, e=9, calls=2700)]
+        w = self.week(hr.weekly_trend(rows), "2026-W47")
+        self.assertEqual((w["values"]["calls"], w["base"]["calls"], w["flags"]), (300, 100, []))
+
+    def test_ratio_needs_the_floor_too(self):
+        base = [self.row(45, calls=200), self.row(46, calls=200)]
+        self.assertEqual(self.week(hr.weekly_trend(base + [self.row(47, calls=400)]), "2026-W47")["flags"], [])
+        self.assertEqual(self.week(hr.weekly_trend(base + [self.row(47, calls=600)]), "2026-W47")["flags"], ["calls"])
+
+    def test_blocks_of_a_guard_unseen_in_base_weeks_are_left_out(self):
+        rows = [self.row(45, guards={"a.py": 1}), self.row(46, guards={"a.py": 1}),
+                self.row(47, guards={"a.py": 1, "new.py": 30})]
+        w = self.week(hr.weekly_trend(rows), "2026-W47")
+        self.assertEqual((w["values"]["blocks"], w["flags"]), (0.1, []))
+        rows.append(self.row(47, e=0, calls=0, guards={"a.py": 10}))
+        self.assertEqual(self.week(hr.weekly_trend(rows), "2026-W47")["flags"], ["blocks"])
+
+    def test_findings_need_five_ledger_lines(self):
+        rows = [self.row(45, ledger=(10, 1)), self.row(46, ledger=(10, 1)), self.row(47, ledger=(4, 4))]
+        self.assertIsNone(self.week(hr.weekly_trend(rows), "2026-W47")["values"]["findings"])
+        rows.append(self.row(47, e=0, calls=0, ledger=(6, 0)))
+        w = self.week(hr.weekly_trend(rows), "2026-W47")
+        self.assertEqual((w["values"]["findings"], w["flags"]), (0.4, ["findings"]))
+
+    def test_alert_points_at_claude_code_when_compactions_rise_too(self):
+        base = [self.row(47, comp=1), self.row(48, comp=1)]
+        alerts = hr.trend_alerts(hr.weekly_trend(base + [self.row(49, calls=2000, comp=10, cc="2.1.334")]))
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("2026-W49", alerts[0])
+        self.assertIn("Claude Code", alerts[0])
+        self.assertIn("2.1.334", alerts[0])
+        alerts = hr.trend_alerts(hr.weekly_trend(base + [self.row(49, calls=2000, comp=2)]))
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("모델 쪽", alerts[0])
+
+    def test_each_project_is_judged_on_its_own(self):
+        rows = [self.row(w, project=p) for w in (46, 47) for p in ("p1", "p2")]
+        rows += [self.row(48, project="p1", calls=3000), self.row(48, project="p2")]
+        alerts = hr.trend_alerts(hr.weekly_trend(rows))
+        self.assertTrue(any("p1" in a for a in alerts))
+        self.assertFalse(any("p2" in a for a in alerts))
+
+    def test_a_row_dated_in_the_future_goes_to_the_week_it_started(self):
+        """시각이 틀린 줄 하나로 마지막 활동이 2126년인 행이 「가장 새 주」를 차지해 최근 알림이 비었다(2026-12-08 받은 기록)."""
+        rows = [self.row(47), self.row(48), self.row(49, calls=3000),
+                self.row(48, day="2126-11-26", first="2026-11-26T06:00:00Z"),
+                self.row(49, day="2126-12-01", first="2126-12-01T06:00:00Z")]             # 둘 다 틀리면 뺀다
+        trend = hr.weekly_trend(rows)
+        self.assertEqual([(w["week"], w["cycles"]) for w in trend["total"]],
+                         [("2026-W47", 10), ("2026-W48", 20), ("2026-W49", 10)])
+        self.assertTrue(any("2026-W49" in a for a in hr.trend_alerts(trend)))
+
+    def test_section_sits_above_projects_and_old_rows_still_render(self):
+        old = {"session": "old", "project": "p", "last": "2026-11-30T00:00:00Z", "first": "", "guards": {},
+               "models": {}, "skills": {}, "special": {}, "gates": "a b c d e", "engine_source": [], "user_prompts": 0,
+               "cross_check_requests": 0, "auto_mode_denials": 0, "safety_check_denials": 0, "context": {},
+               "max_repeat_notice": {"count": 0, "text": "", "owner": ""}, "c_to_e": 0}   # 받은 행 2736/2736 이 가진 칸
+        text = self.report([self.row(47), self.row(48), self.row(49, calls=3000), old])[1]
+        self.assertIn("## 주간 추이", text)
+        self.assertLess(text.index("## 주간 추이"), text.index("## 프로젝트"))
+        self.assertIn("2026-W49", text[:text.index("## 프로젝트")])
+
+    def test_main_prints_the_alerts(self):
+        printed = self.report([self.row(47), self.row(48), self.row(49, calls=3000)])[0]
+        self.assertIn("주간 추이 알림", printed)
+        self.assertIn("2026-W49", printed)
+        self.assertNotIn("주간 추이 알림 없음", printed)
+        printed = self.report([self.row(47), self.row(48), self.row(49)])[0]
+        self.assertIn("주간 추이 알림 없음", printed)
+
+    def report(self, rows):
+        path, out = os.path.join(self.root, "rows.jsonl"), os.path.join(self.root, "out")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            hr.main(["--sessions", path, "--out", out])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            return buf.getvalue(), f.read()

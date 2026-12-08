@@ -1336,6 +1336,8 @@ METRICS = [
      "자율 레인 카드 수(원장 요약) — 판정·후속 수정은 「자율 레인 카드」 표, 승인 수와의 차이는 가드 표 아래 줄"),
     ("/init 훅 연결은 파일이 아니라 등록을 보고", None, None,
      "노트북 프로젝트 하네스 적용·갱신 기록(Step 6 과 다르게 손으로 연결했는지) — 그 프로젝트 설정 파일의 하네스 가드 등록 수, 사용자 확인"),
+    ("사용 보고서 맨 위에 주간 추이를", lambda rows: sum(1 for w in weekly_trend(rows)["total"] if w["cycles"] >= TREND_MIN_CYCLES), 8,
+     "판정한 주(회차 10 이상) 수 — 알림이 뜬 주와 그 주에 실제 모델·Claude Code·설정 변화가 있었는지는 보고서 맨 위 「주간 추이」와 사람 확인"),
 ]
 
 
@@ -1604,6 +1606,162 @@ def _top_sources(sources, n=5):
     return ", ".join(f"{k} {100 * v / total:.0f}%" for k, v in collections.Counter(sources).most_common(n))
 
 
+# ── 주간 추이 (DRIFT-WATCH-1) ──────────────────────────────────────────
+# 하네스가 모델의 실수를 가드·시험에서 걸러 내면 사람은 모델·Claude Code 가 바뀐 것을 못 느끼고 대가(회차당 응답·가드 차단)만
+# 는다 — 2026-11 에 그랬다. 세션 행을 마지막 활동 주로 묶어 직전 주들과 비교한다. 문턱은 받은 기록(2026-12-08)으로 미리 돌려
+# 정했다: 1.5배만으로는 가드 차단이 매주 떴다(DECISION_LOG).
+TREND_WEEKS = 8                 # 보고서 표에 보일 주
+TREND_BASE_WEEKS = 4            # 기준을 잡는 직전 주
+TREND_MIN_CYCLES = 10           # 판정하는 주 · 기준이 되는 주의 최소 회차(Gate E 수)
+TREND_MIN_BASE = 2              # 기준이 되는 주가 이만큼 있어야 판정한다
+TREND_MIN_LEDGER = 5            # 사람 지적은 원장 줄이 이만큼 있는 주만 값을 낸다
+TREND_RATIO = 1.5
+TREND_FLOOR = {"calls": 30, "blocks": 0.3, "recur": 0.1, "findings": 0.1, "compactions": 1.0}
+TREND_LABELS = {"calls": "회차당 응답", "blocks": "회차당 가드 차단", "recur": "회차당 재발",
+                "findings": "사람 지적(원장 줄당)", "compactions": "응답 1000번당 압축"}
+
+
+def _num(x):
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
+
+
+def _trend_tally(rows):
+    """행 → {그 주 월요일: 합계}. 여러 주에 걸친 세션은 마지막 활동 주에 들어간다(행에 날짜별 분해가 없다).
+    마지막 활동이 내일보다 늦으면 시작 날짜를 쓴다 — 시각이 틀린 줄 하나로 마지막 활동이 2126년인 행이 「가장 새 주」를 차지해
+    최근 알림이 비었다(2026-12-08 받은 기록)."""
+    weeks, latest = {}, datetime.date.today() + datetime.timedelta(days=1)
+    for r in rows:
+        day = None
+        for key in ("last", "first"):
+            try:
+                day = datetime.date.fromisoformat((r.get(key) or "")[:10])
+            except ValueError:
+                continue
+            if day <= latest:
+                break
+            day = None
+        if day is None:
+            continue
+        w = weeks.setdefault(day - datetime.timedelta(days=day.weekday()), {
+            "n": collections.Counter(), "blocks": collections.Counter(), "seen": set(), "cc": set(),
+            "models": collections.Counter()})
+        c, led = r.get("context") or {}, r.get("ledger") or {}
+        comp = c.get("compactions")
+        w["n"].update({"cycles": (r.get("gates") or "").split().count("e"), "calls": _num(c.get("calls")),
+                       "recur": _num((r.get("lessons") or {}).get("recur")),
+                       "ledger": _num(led.get("lines")), "findings": _num(led.get("findings")),
+                       "compactions": _num(comp.get("auto")) + _num(comp.get("manual")) if isinstance(comp, dict) else 0})
+        for name, g in (r.get("guards") or {}).items():
+            if isinstance(g, dict):
+                w["blocks"][name] += _num(g.get("block")) + _num(g.get("deny"))
+                if any(_num(g.get(k)) for k in ("fired", "block", "deny", "notice", "context")):
+                    w["seen"].add(name)
+        w["cc"].update(v for v in r.get("cc_versions") or [] if _version_key(v))
+        w["models"].update({m: _num(n) for m, n in (r.get("models") or {}).items()})
+    return weeks
+
+
+def _trend_values(w, guards=None):
+    """그 주의 지표 — 가드 차단은 `guards` 에 든 가드만(None 이면 모두)."""
+    n = w["n"]
+    if not n["cycles"]:
+        return dict.fromkeys(TREND_LABELS)
+    blocks = sum(v for name, v in w["blocks"].items() if guards is None or name in guards)
+    return {"calls": n["calls"] / n["cycles"], "blocks": blocks / n["cycles"], "recur": n["recur"] / n["cycles"],
+            "findings": n["findings"] / n["ledger"] if n["ledger"] >= TREND_MIN_LEDGER else None,
+            "compactions": 1000 * n["compactions"] / n["calls"] if n["calls"] else None}
+
+
+def _trend_series(rows):
+    weeks = _trend_tally(rows)
+    series = []
+    for monday in sorted(weeks):
+        w = weeks[monday]
+        before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
+        base = [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
+        known = set().union(*(b["seen"] for b in base)) if base else None   # 기준 주에 없던 가드는 비교에서 뺀다
+        values, base_values = _trend_values(w, known), {}
+        for key in TREND_LABELS:
+            got = [v for v in (_trend_values(b, known)[key] for b in base) if v is not None]
+            base_values[key] = statistics.median(got) if len(got) >= TREND_MIN_BASE else None
+        flags = [k for k in TREND_LABELS if w["n"]["cycles"] >= TREND_MIN_CYCLES and values[k] is not None
+                 and base_values[k] is not None and values[k] >= TREND_RATIO * base_values[k]
+                 and values[k] - base_values[k] >= TREND_FLOOR[k]]
+        year, week, _ = monday.isocalendar()
+        model = (w["models"].most_common(1) or [("", 0)])[0][0]
+        series.append({"week": f"{year}-W{week:02d}", "monday": monday.isoformat(), "cycles": w["n"]["cycles"],
+                       "values": values, "base": base_values, "flags": flags,
+                       "cc": max(w["cc"], key=_version_key, default=""), "model": model.replace("claude-", "", 1)})
+    return series
+
+
+def weekly_trend(sessions):
+    """Gate 가 있는 세션 행(버전별 부분 행 제외)을 마지막 활동 주로 묶은 추이 — 전체, 그리고 프로젝트가 둘 이상이면 프로젝트별."""
+    rows = [r for r in sessions if not r.get("segment") and (r.get("gates") or "").strip()]
+    by_project = collections.defaultdict(list)
+    for r in rows:
+        by_project[r.get("project") or r.get("folder") or "?"].append(r)
+    return {"total": _trend_series(rows),
+            "projects": {p: _trend_series(rs) for p, rs in sorted(by_project.items())} if len(by_project) > 1 else {}}
+
+
+def _trend_fmt(key, v):
+    return ("{:.0f}" if key == "calls" else "{:.2f}").format(v)
+
+
+def _trend_alert(w, who):
+    flags = w["flags"]
+    if "compactions" not in flags:
+        why = "압축은 그대로다 — 모델 쪽 변화 의심"
+    elif flags == ["compactions"]:
+        why = "압축만 늘었다 — Claude Code 판·설정(자동 압축 문턱 등) 변화부터 본다"
+    else:
+        why = "압축도 늘었다 — Claude Code 판·설정 변화부터 본다"
+    what = " · ".join(f"{TREND_LABELS[k]} {_trend_fmt(k, w['values'][k])} (기준 {_trend_fmt(k, w['base'][k])})"
+                      for k in flags)
+    return (f"- ⚠ {w['week']}({w['monday'][5:]}~) {who}: {what} — {why} "
+            f"(그 주 Claude Code {w['cc'] or '?'} · 주 모델 {w['model'] or '?'})")
+
+
+def trend_alerts(trend, start=0, weeks=2):
+    """가장 새 주에서 `start` 주 앞부터 `weeks` 주 동안의 알림 줄 — 새 주 먼저, 같은 주는 전체 다음 프로젝트."""
+    if not trend["total"]:
+        return []
+    last = datetime.date.fromisoformat(trend["total"][-1]["monday"])
+    span = {(last - datetime.timedelta(weeks=k)).isoformat() for k in range(start, start + weeks)}
+    found = []
+    for i, (who, series) in enumerate([("전체", trend["total"])] + sorted(trend["projects"].items())):
+        found += [(w["monday"], -i, _trend_alert(w, who)) for w in series if w["flags"] and w["monday"] in span]
+    return [line for _, _, line in sorted(found, reverse=True)]
+
+
+def _trend_lines(sessions):
+    trend = weekly_trend(sessions)
+    if not trend["total"]:
+        return []
+    out = ["", "## 주간 추이 — 모델·Claude Code 변화 감시", "",
+           f"- Gate 가 있는 세션을 마지막 활동 주로 묶었다(여러 주에 걸친 세션은 마지막 주에 든다). 회차 = Gate E 수. ⚠ = 직전 "
+           f"{TREND_BASE_WEEKS}주 가운데 회차 {TREND_MIN_CYCLES} 이상인 주들의 중앙값(괄호)보다 {TREND_RATIO}배 이상이면서 "
+           f"최소 폭도 넘었다 — 그 주 회차가 {TREND_MIN_CYCLES} 미만이거나 기준이 되는 주가 {TREND_MIN_BASE}개 미만이면 판정하지 않는다.",
+           "- 하네스가 모델의 실수를 걸러 내면 사람은 변화를 못 느끼고 회차당 응답·가드 차단만 는다. 압축도 함께 늘었으면 Claude Code "
+           "판·설정부터, 그대로면 모델 쪽을 의심한다. 가드 차단은 기준 주에 흔적이 있는 가드만 센다(새로 넣은 가드는 비교에서 뺀다).",
+           "", "| 주 | 회차 | " + " | ".join(TREND_LABELS.values()) + " | Claude Code | 주 모델 |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    for w in trend["total"][-TREND_WEEKS:]:
+        cells = []
+        for k in TREND_LABELS:
+            v = w["values"][k]
+            cells.append("—" if v is None else _trend_fmt(k, v)
+                         + (f" ⚠ ({_trend_fmt(k, w['base'][k])})" if k in w["flags"] else ""))
+        out.append(f"| {w['week']} ({w['monday'][5:]}~) | {w['cycles']} | " + " | ".join(cells)
+                   + f" | {w['cc'] or '—'} | {w['model'] or '—'} |")
+    out += ["", "**최근 두 주 알림**", ""] + (trend_alerts(trend) or ["- 없음"])
+    before = trend_alerts(trend, start=2, weeks=TREND_WEEKS - 2)
+    if before:
+        out += ["", "지난 8주 알림 기록 (최근 두 주 제외, 최대 10줄)", ""] + before[:10]
+    return out
+
+
 def render(data, progress, projects_dir, since, ledgers=None):
     sessions = [r for r in data["sessions"] if not r.get("segment")]   # 버전별 부분 행은 예측에만 쓴다
     hook_events = sum(len(r["guards"]) for r in sessions)   # 실행 기록이든 발동이든 훅 흔적이 있는 가드 수
@@ -1620,6 +1778,7 @@ def render(data, progress, projects_dir, since, ledgers=None):
                      + " · ".join(f"{v} {verdicts.get(v, 0)}" for v in ("계속", "목표 도달", "상한 도달", "멈춤")))
     if not sessions or hook_events == 0:
         lines.append("- ⚠️ **형식 확인 필요** — 세션이나 훅 기록이 하나도 없다. 대화 기록 형식이 바뀌었거나 경로가 틀렸을 수 있다.")
+    lines += _trend_lines(sessions)
     by_project = collections.defaultdict(list)
     for r in sessions:
         by_project[r.get("project") or r.get("folder") or "?"].append(r)
@@ -1867,6 +2026,8 @@ def main(argv=None):
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
         f.write(render(data, progress, source, args.since, ledgers=ledgers))
     print(f"보고서: {os.path.join(out, 'report.md')} (세션 {len(data['sessions'])}개)")
+    alerts = trend_alerts(weekly_trend(data["sessions"]))       # 받은 기록으로 보고서를 만들 때 바로 보이게
+    print("\n".join(["주간 추이 알림:"] + alerts) if alerts else "주간 추이 알림 없음")
     return 0
 
 

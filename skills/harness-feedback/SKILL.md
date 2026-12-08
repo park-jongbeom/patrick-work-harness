@@ -56,3 +56,5 @@ one project instead, use `exclude`; `exclude --remove '<pattern>'` takes it back
 
 `python3 hooks/harness-feedback-sync.py receive [--inbox ~/harness-inbox] [--out <folder>]` builds the usage report from
 every received file and checks it against `DECISION_LOG.md`. A session sent several times is counted once (latest row).
+Read the `## 주간 추이` section at the top of the report first: its alert lines (also printed on screen) flag weeks
+whose per-cycle responses, guard blocks, recurrences, findings or compactions jumped against the previous 4 weeks.
