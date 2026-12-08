@@ -408,6 +408,11 @@ NEW_HOOKS = {
             "matcher": "Skill",
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/lane-scope-guard.py"}]
         },
+        # 새 회차는 새 대화에서 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 한 줄로 알린다(막지 않는다, 2026-12-08)
+        {
+            "matcher": "Skill",
+            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
+        },
     ],
     # 같은 차단의 다른 경로 — 사용자가 /gate-c 를 직접 입력하면 PreToolUse 를 거치지 않는다
     "UserPromptExpansion": [
@@ -416,6 +421,9 @@ NEW_HOOKS = {
         },
         {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/lane-scope-guard.py"}]
+        },
+        {
+            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
         },
     ],
     "PostToolUse": [

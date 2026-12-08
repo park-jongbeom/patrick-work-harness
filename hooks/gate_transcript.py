@@ -23,7 +23,7 @@
 `wrote_to` 는 본 대화의 쓰기 도구(Edit·Write·MultiEdit)와 Bash 명령이 어떤 파일에 어떤 글자를 써 넣었는지 본다(2026-10-28).
 
 쓰는 곳: test-write-guard.py(S1), comprehension-pending-guard.py(S3a), lane-scope-guard.py(S7), gate-e-sync-guard.py(Gate D 기록),
-harness_report.py(사용 보고서의 Gate 순서).
+harness_report.py(사용 보고서의 Gate 순서), fresh-cycle-notice.py(앞 회차 여부·`context_tokens` 로 문맥 크기).
 """
 
 import json
@@ -274,3 +274,40 @@ def invoked(transcript_path, skill):
     except OSError:
         return None
     return any(tid not in failed for tid in calls)
+
+
+def context_tokens(transcript_path, tail_bytes=4 * 1024 * 1024):
+    """본 대화의 마지막 응답이 실은 문맥(토큰) — 입력·캐시 생성·캐시 읽기의 합. 사용 보고서의 「문맥」과 같은 셈이다.
+
+    기록 끝 `tail_bytes` 만 읽는다(큰 기록에서도 빠르게 — 응답 줄은 끝 가까이에 있다). 하위 에이전트 줄과 합성 응답은 뺀다.
+    못 읽거나 끝부분에 응답이 없으면 None.
+    """
+    if not transcript_path:
+        return None
+    try:
+        with open(transcript_path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - tail_bytes))
+            data = f.read()
+    except OSError:
+        return None
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if size > tail_bytes and lines:
+        lines = lines[1:]            # 잘린 첫 줄
+    for line in reversed(lines):
+        if '"assistant"' not in line or '"usage"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except Exception:
+            continue
+        if not isinstance(event, dict) or event.get("type") != "assistant" or event.get("isSidechain"):
+            continue
+        message = event.get("message") or {}
+        usage = message.get("usage")
+        if message.get("model") == "<synthetic>" or not isinstance(usage, dict):
+            continue
+        return sum(usage.get(k) or 0 for k in
+                   ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    return None

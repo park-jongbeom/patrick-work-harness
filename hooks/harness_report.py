@@ -1168,6 +1168,11 @@ def _guard(name, field):
     return lambda rows: sum(r["guards"].get(name, {}).get(field, 0) for r in rows)
 
 
+def _later_cycles(rows):
+    """2회차 이상 사이클 수 — 대화 하나에서 이어 간 회차(문맥의 `carry` 둘째부터, FRESH-CYCLE-1)."""
+    return sum(len(((r.get("context") or {}).get("carry") or [])[1:]) for r in rows)
+
+
 def _a_to_c(rows):
     """Gate A 다음 Gate B 없이 Gate C 로 간 세션 수 — skill_usage_aggregator 의 「이해도 생략(a→c)」과 같은 기준.
     Gate 순서는 스킬 호출만 센다 — 일괄 중 스킬을 부르지 않고 진행한 Gate 는 보이지 않는다(하한)."""
@@ -1346,6 +1351,8 @@ METRICS = [
      "레인 가드 실행 오류 수 — 갱신한 PC 에서 0 이어야 한다(결정 때 9세션 33회, 모두 다른 드라이브). 쓰기 전 `ask` 수는 갱신 전과 비교"),
     ("자율 레인의 Bash 쓰기를 미리 막는 가드는", _cards(), 20,
      "자율 레인 카드 수(원장 요약) — Bash 로 고친 계획 밖 파일은 카드 원장의 `scope_problems` 와 사용자 작업 일지, Gate E 대조를 지나간 일은 사람 확인"),
+    ("새 회차를 앞 회차의 큰 대화에서 열면", _later_cycles, 30,
+     "2회차 이상 사이클 수 — 그중 이월 100K 이상 비율(보고서 문맥 표의 회차 이월)과 알림 수(`fresh-cycle-notice.py` notice), 결정 때 27/36"),
 ]
 
 

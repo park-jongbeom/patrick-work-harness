@@ -1,0 +1,163 @@
+"""fresh-cycle-notice.py 시험 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 새 대화를 한 줄로 권하고, 막지 않는다 (FRESH-CYCLE-1)."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPT = os.path.join(HERE, "fresh-cycle-notice.py")
+sys.path.insert(0, HERE)
+
+import gate_transcript  # noqa: E402
+
+MODEL = "claude-opus-5-5"
+
+
+def typed(text):
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
+def skill_call(skill, tid):
+    return {"type": "assistant", "message": {"model": MODEL, "content": [
+        {"type": "tool_use", "id": tid, "name": "Skill", "input": {"skill": skill}}]}}
+
+
+def tool_ok(tid):
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}
+
+
+def reply(tokens, model=MODEL, sidechain=False):
+    event = {"type": "assistant", "message": {"model": model, "content": [{"type": "text", "text": "끝"}],
+             "usage": {"input_tokens": 10, "cache_creation_input_tokens": 990, "cache_read_input_tokens": tokens - 1000}}}
+    if sidechain:
+        event["isSidechain"] = True
+    return event
+
+
+def finished_cycle(tokens):
+    """Gate A~E 를 마치고 문맥이 `tokens` 인 대화."""
+    return [typed("<command-name>/gate-a</command-name>"), reply(20_000),
+            skill_call("gate-e", "e1"), tool_ok("e1"), reply(tokens)]
+
+
+TYPED_A = {"hook_event_name": "UserPromptExpansion", "expansion_type": "slash_command",
+           "command_name": "gate-a", "prompt": "/gate-a"}
+MODEL_A = {"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": "gate-a"}}
+
+
+def write(lines, folder):
+    path = os.path.join(folder, "transcript.jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        for line in lines:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return path
+
+
+def run_hook(payload, lines):
+    with tempfile.TemporaryDirectory() as d:
+        payload = {**payload, "transcript_path": write(lines, d)}
+        proc = subprocess.run([sys.executable, SCRIPT], input=json.dumps(payload), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    out = proc.stdout.strip()
+    return proc.returncode, (json.loads(out) if out else None), proc.stderr
+
+
+class TestNotice(unittest.TestCase):
+
+    def test_typed_gate_a_after_a_large_finished_cycle_gets_one_line(self):
+        rc, out, err = run_hook(TYPED_A, finished_cycle(150_000))
+        self.assertEqual((rc, err), (0, ""))
+        self.assertTrue(out["systemMessage"].startswith("[새대화]"))
+        self.assertIn("150K", out["systemMessage"])
+        self.assertIn("/clear", out["systemMessage"])
+        self.assertNotIn("decision", out)            # 막지 않는다
+        self.assertNotIn("hookSpecificOutput", out)
+
+    def test_model_called_gate_a_too(self):
+        lines = finished_cycle(150_000) + [skill_call("gate-a", "a2")]
+        rc, out, _ = run_hook(MODEL_A, lines)
+        self.assertEqual(rc, 0)
+        self.assertIn("[새대화]", out["systemMessage"])
+
+    def test_plugin_prefixed_names(self):
+        _, out, _ = run_hook({**TYPED_A, "command_name": "patrick-work-harness:gate-a"}, finished_cycle(150_000))
+        self.assertIsNotNone(out)
+        _, out, _ = run_hook({**MODEL_A, "tool_input": {"skill": "patrick-work-harness:gate-a"}}, finished_cycle(150_000))
+        self.assertIsNotNone(out)
+
+
+class TestSilent(unittest.TestCase):
+
+    def test_first_cycle_of_a_conversation(self):
+        """앞 회차(Gate E)가 없으면 문맥이 커도 알리지 않는다 — Gate A 앞의 조사는 계획의 재료다."""
+        self.assertIsNone(run_hook(TYPED_A, [typed("조사"), reply(300_000)])[1])
+        mid = [typed("<command-name>/gate-a</command-name>"), skill_call("gate-c", "c1"), tool_ok("c1"), reply(300_000)]
+        self.assertIsNone(run_hook(MODEL_A, mid + [skill_call("gate-a", "a2")])[1])
+
+    def test_small_context(self):
+        self.assertIsNone(run_hook(TYPED_A, finished_cycle(99_000))[1])
+
+    def test_context_after_compaction_is_what_counts(self):
+        lines = finished_cycle(350_000) + [{"type": "user", "isCompactSummary": True,
+                                            "message": {"role": "user", "content": "요약"}}, reply(40_000)]
+        self.assertIsNone(run_hook(TYPED_A, lines)[1])
+
+    def test_blocked_gate_e_is_not_a_finished_cycle(self):
+        lines = [typed("<command-name>/gate-a</command-name>"), skill_call("gate-e", "e1"),
+                 {"type": "user", "message": {"role": "user", "content": [
+                     {"type": "tool_result", "tool_use_id": "e1", "is_error": True, "content": "막힘"}]}},
+                 reply(200_000)]
+        self.assertIsNone(run_hook(TYPED_A, lines)[1])
+
+    def test_autonomous_loop_with_phase_target(self):
+        """「자율 레인 승인: Phase N 까지」는 모델이 다음 사이클로 부른 gate-a 로 풀리지 않는다 — 사용자가 연속 실행을 골랐다."""
+        lines = finished_cycle(150_000)
+        lines.insert(2, typed("자율 레인 승인: Phase 2 까지"))
+        lines.append(skill_call("gate-a", "a2"))
+        self.assertIsNone(run_hook(MODEL_A, lines)[1])
+
+    def test_other_gates_and_tools(self):
+        lines = finished_cycle(150_000)
+        self.assertIsNone(run_hook({**TYPED_A, "command_name": "gate-c"}, lines)[1])
+        self.assertIsNone(run_hook({**MODEL_A, "tool_input": {"skill": "gate-b"}}, lines)[1])
+        self.assertIsNone(run_hook({"hook_event_name": "PreToolUse", "tool_name": "Edit",
+                                    "tool_input": {"file_path": "a"}}, lines)[1])
+
+    def test_bad_input_and_missing_transcript(self):
+        proc = subprocess.run([sys.executable, SCRIPT], input="not json", capture_output=True, text=True)
+        self.assertEqual((proc.returncode, proc.stdout.strip()), (0, ""))
+        proc = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True,
+                              input=json.dumps({**TYPED_A, "transcript_path": "/nonexistent/t.jsonl"}))
+        self.assertEqual((proc.returncode, proc.stdout.strip(), proc.stderr), (0, "", ""))
+
+
+class TestContextTokens(unittest.TestCase):
+
+    def tokens(self, lines, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            return gate_transcript.context_tokens(write(lines, d), **kw)
+
+    def test_last_main_reply_sum(self):
+        self.assertEqual(self.tokens([reply(50_000), reply(120_000)]), 120_000)
+
+    def test_sidechain_and_synthetic_replies_are_skipped(self):
+        self.assertEqual(self.tokens([reply(80_000), reply(5_000, sidechain=True), reply(1_000, model="<synthetic>")]),
+                         80_000)
+
+    def test_reads_only_the_tail(self):
+        """끝부분만 읽는다 — 잘린 첫 줄은 버리고, 끝부분에 응답이 없으면 None."""
+        filler = [typed("x" * 2000) for _ in range(20)]
+        self.assertEqual(self.tokens([reply(70_000)] + filler + [reply(90_000)], tail_bytes=5000), 90_000)
+        self.assertIsNone(self.tokens([reply(70_000)] + filler, tail_bytes=5000))
+
+    def test_missing(self):
+        self.assertIsNone(gate_transcript.context_tokens(None))
+        self.assertIsNone(gate_transcript.context_tokens("/nonexistent/t.jsonl"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
