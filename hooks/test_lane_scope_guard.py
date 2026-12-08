@@ -346,6 +346,40 @@ class TestPreexistingUntracked(LaneGuardCase):
         self.assertDenied(self.gate_e(), "계획 밖 파일: docs-a.zip")
 
 
+class TestKoreanPaths(LaneGuardCase):
+    """한글 이름 파일도 계획·보호 경로·기존 시험과 이름 그대로 맞댄다 (QUOTEPATH-1, 2026-12-08).
+
+    git 기본 설정은 한글 이름을 `"src/\\355\\225\\234…"` 처럼 감싸, 계획에 적은 한글 파일이 「계획 밖」으로 막히고
+    한글 이름 마이그레이션은 보호 경로로 보이지 않았다.
+    """
+
+    def setUp(self):
+        super().setUp()
+        sh(self.repo, "config", "core.quotePath", "true")   # 사용자 전역 설정과 무관하게 git 기본 표기를 재현
+
+    def test_planned_korean_file_passes(self):
+        self.implement()
+        self.write("src/한글_변환.py", "x = 1\n")
+        self.set_plan(PLANNED + ["src/한글_변환.py"])
+        self.assertPassed(self.gate_e())
+
+    def test_planned_korean_migration_is_still_denied(self):
+        self.implement()
+        self.write("migrations/002_한글.sql", "create table u (id int);\n")
+        self.set_split_plan(PLANNED + ["migrations/002_한글.sql"])
+        self.assertDenied(self.gate_e(), "멈춤 범주 경로 변경: migrations/002_한글.sql")
+
+    def test_existing_korean_test_change_is_caught(self):
+        self.write("tests/test_한글.py", "def test_k():\n    assert True\n")
+        sh(self.repo, "add", "tests/test_한글.py")
+        sh(self.repo, "commit", "-q", "-m", "base2")
+        self.base = sh(self.repo, "rev-parse", "--short", "HEAD")
+        self.implement()
+        self.write("tests/test_한글.py", "def test_k():\n    pass\n")
+        self.set_plan(PLANNED + ["tests/test_한글.py"])   # 옛 형식 — 계획에 적어도 기존 시험은 안 된다
+        self.assertDenied(self.gate_e(), "기존 시험 변경: tests/test_한글.py")
+
+
 class TestSplitFormat(LaneGuardCase):
     """새 형식 계획 — 멈춤 범주·설정 보호 경로·계획 밖 파일만 막고 나머지는 표시한다 (LANE-LOOP-1-a)."""
 

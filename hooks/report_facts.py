@@ -37,7 +37,8 @@ _TEST_RE = re.compile(
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+    # core.quotePath=false: 기본 설정은 한글 이름을 따옴표·8진수로 감싸 계획의 이름과 어긋나고 `-z` 쪽과도 꼴이 갈린다(QUOTEPATH-1)
+    return subprocess.run(["git", "-C", repo, "-c", "core.quotePath=false", *args], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", check=True).stdout
 
 

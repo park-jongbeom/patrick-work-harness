@@ -160,13 +160,14 @@ def preexisting_untracked(base):
     파일 시각(내용 수정·메타데이터 변경·만든 시각 중 가장 늦은 것)이 기준 커밋의 커밋 시각보다 이를 때만 넣는다. 압축 풀기·
     `cp -p` 는 내용 수정 시각을 옛것으로 두지만 메타데이터 변경 시각(리눅스·맥)과 만든 시각(윈도 `st_ctime`)은 지금이다.
     기준 커밋 시각을 못 읽거나 지금보다 늦으면(시계 어긋남) 비운다 — fail-closed. 키는 `report_facts.changed_files` 와
-    같은 git 표기(한글 이름은 따옴표·8진수)라 그대로 맞대고, 시각을 읽을 때만 이름을 푼다.
+    같은 git 표기(`core.quotePath=false` — 한글 이름은 그대로, 따옴표·역슬래시·제어 문자가 든 이름만 감싼다)라 그대로
+    맞대고, 감싼 이름은 시각을 읽을 때만 푼다(QUOTEPATH-1).
     """
     rc, out = git("show", "-s", "--format=%ct", base)
     if rc != 0 or not out.strip().isdigit() or int(out.strip()) > time.time():
         return {}
     cutoff = int(out.strip())
-    rc, listing = git("ls-files", "--others", "--exclude-standard")
+    rc, listing = git("-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard")
     if rc != 0:
         return {}
     old = {}

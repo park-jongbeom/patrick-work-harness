@@ -96,6 +96,21 @@ class TestReportFacts(unittest.TestCase):
         git(self.repo, "add", "-A")
         self.assertEqual(rf.changed_lines(self.repo, self.base), {"lib_impl.py": 1})
 
+    def test_korean_names_are_read_as_they_are(self):
+        """git 기본 설정은 한글 이름을 따옴표·8진수로 감싼다 — 목록·줄 수·범주가 이름 그대로 맞아야 한다 (QUOTEPATH-1)."""
+        git(self.repo, "config", "core.quotePath", "true")   # 사용자 전역 설정과 무관하게 git 기본 표기를 재현
+        self._write("docs/기획.md", "# a\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "doc")
+        base = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+        self._write("docs/기획.md", "# a\nb\n")                # 커밋된 파일에 1줄 추가
+        self._write("tests/test_한글.py", "a = 1\nb = 2\n")     # 추적 안 된 새 파일 2줄
+        files = rf.changed_files(self.repo, base)
+        self.assertEqual(files, [("M", "docs/기획.md"), ("A", "tests/test_한글.py")])
+        self.assertEqual(rf.changed_lines(self.repo, base), {"docs/기획.md": 1, "tests/test_한글.py": 2})
+        self.assertEqual([rf.category(p) for _, p in files], ["docs", "tests"])
+
     def test_junit_totals(self):
         self._write("j.xml", '<testsuites><testsuite><testcase name="a"/><testcase name="b">'
                              '<failure/></testcase><testcase name="c"><skipped/></testcase>'
