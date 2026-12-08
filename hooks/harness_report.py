@@ -493,6 +493,7 @@ def read_session(path):
     # FEEDBACK-DETAIL-1-a(2026-12-03): 도구 호출 → 대상 파일, 엔진 훅 오류 글, 레인 가드 사유, 「알 수 없음」 검토의 앞 줄·명령,
     # 자율 승인마다 카드 판정까지 사람 입력 수(마지막 승인이 아직 열려 있으면 open)
     tool_targets, hook_errors, lane_reasons, fresh_cmds, fresh_more = {}, {}, collections.Counter(), {}, []
+    guard_reasons = collections.defaultdict(collections.Counter)   # 엔진 밖 훅의 차단 사유 첫 줄(GUARD-REASONS-1)
     lane_approvals, lane_open = [], [False]
 
     def count_prompt(text):
@@ -750,9 +751,11 @@ def read_session(path):
                             guards[owner]["fired"] += 1
                             if owner == LANE_GUARD:
                                 lane_reasons[_reason_head(text[tagged.start(1) - 1:])] += 1
+                            _guard_reason(guard_reasons, owner, text[tagged.start(1) - 1:])
                         if m:
                             guards[guard_name(m.group(1))]["deny"] += 1
                             guards[guard_name(m.group(1))]["fired"] += 1
+                            _guard_reason(guard_reasons, guard_name(m.group(1)), text[m.end():])
                             src = engine_source(m.group(1))
                             if src:
                                 sources.add(src)
@@ -807,6 +810,7 @@ def read_session(path):
                     g["fired"] += 1
                     if name == LANE_GUARD:
                         lane_reasons[_reason_head(text)] += 1
+                    _guard_reason(guard_reasons, name, text)
                 elif atype == "hook_non_blocking_error":
                     g["error"] += 1
                     if name in ENGINE_HOOKS:        # 다른 훅의 글은 싣지 않는다 — 그 프로젝트의 것이다
@@ -833,6 +837,8 @@ def read_session(path):
                         fired = True
                     if fired:
                         g["fired"] += 1
+                        _guard_reason(guard_reasons, name, spec.get("permissionDecisionReason") or out.get("reason")
+                                      or out.get("stopReason"))
                         if name == LANE_GUARD:
                             lane_reasons[_reason_head(spec.get("permissionDecisionReason") or out.get("stopReason")
                                                       or out.get("reason"))] += 1
@@ -849,6 +855,7 @@ def read_session(path):
                         g = guards[guard_name(m.group(1), text[m.end():])]
                         g["block"] += 1
                         g["fired"] += 1
+                        _guard_reason(guard_reasons, guard_name(m.group(1), text[m.end():]), text[m.end():])
                         src = engine_source(m.group(1))
                         if src:
                             sources.add(src)
@@ -881,6 +888,7 @@ def read_session(path):
     row["hook_errors"] = {name: {"heads": [h for h, _ in e["heads"].most_common(TEXT_KEEP)], "places": dict(e["places"])}
                           for name, e in hook_errors.items()}
     row["lane_reasons"] = [h for h, _ in lane_reasons.most_common(TEXT_KEEP)]
+    row["guard_reasons"] = {name: [[h, n] for h, n in c.most_common(TEXT_KEEP)] for name, c in guard_reasons.items()}
     row["lane_approvals"] = lane_approvals
     # 카드 원장을 찾을 작업 폴더(FEEDBACK-DETAIL-1-b) — 이 PC 에서만 쓴다. 보낼 때는 지운다(PC 의 전체 경로)
     row["cwd"] = cwd
@@ -985,6 +993,21 @@ def _command_shape(command):
         prog = prog if re.fullmatch(r"[A-Za-z0-9_.+-]{1,20}", prog) else "?"
         out.append(prog + ("(fresh_review 언급)" if "fresh_review" in piece or "@언급" in piece else ""))
     return " ; ".join(out[:8]) + (" …" if len(out) > 8 else "")
+
+
+#: 엔진 밖 훅 차단 사유 한 줄의 최대 길이 — 규칙을 알아볼 만큼만(GUARD-REASONS-1)
+GUARD_REASON_CHARS = 120
+COUNTER_MARK = re.compile(r"\b\d+/\d+")
+
+
+def _guard_reason(reasons, name, text):
+    """엔진 밖 훅(프로젝트 가드)이 막은 사유의 첫 줄을 센다 — 반복해서 막는 규칙을 골라 스크립트·가드로 올리려고(방향 2의
+    준비, GUARD-REASONS-1). 엔진 훅은 따로 센다(레인 가드 사유·오류 글). 보낼 때 경로·파일 이름을 지운다."""
+    if not name or name == "?" or name in ENGINE_HOOKS:
+        return
+    line = next((ln.strip() for ln in str(text or "").splitlines() if ln.strip()), "")
+    if line:     # 「종료 보류 1/2회」「2/2회」는 같은 규칙이다 — 횟수 표기는 묶는다(이 서버 기록에서 한 규칙이 두 칸을 차지했다)
+        reasons[name][COUNTER_MARK.sub("n/n", line)[:GUARD_REASON_CHARS]] += 1
 
 
 def _reason_head(text):
@@ -1166,6 +1189,11 @@ def _sum(key):
 
 def _guard(name, field):
     return lambda rows: sum(r["guards"].get(name, {}).get(field, 0) for r in rows)
+
+
+def _guard_reason_sessions(rows):
+    """엔진 밖 훅의 차단 사유가 실린 세션 수(GUARD-REASONS-1)."""
+    return sum(1 for r in rows if r.get("guard_reasons"))
 
 
 def _later_cycles(rows):
@@ -1353,6 +1381,8 @@ METRICS = [
      "자율 레인 카드 수(원장 요약) — Bash 로 고친 계획 밖 파일은 카드 원장의 `scope_problems` 와 사용자 작업 일지, Gate E 대조를 지나간 일은 사람 확인"),
     ("새 회차를 앞 회차의 큰 대화에서 열면", _later_cycles, 30,
      "2회차 이상 사이클 수 — 그중 이월 100K 이상 비율(보고서 문맥 표의 회차 이월)과 알림 수(`fresh-cycle-notice.py` notice), 결정 때 27/36"),
+    ("사용 요약이 프로젝트 가드의 차단 사유 첫 줄을", _guard_reason_sessions, 20,
+     "프로젝트 가드 차단 사유가 실린 세션 수 — 사유별 세션·횟수는 가드 표 아래 「프로젝트 가드 차단 사유」, 고객 내용이 섞였는지는 사람 확인"),
 ]
 
 
@@ -1571,7 +1601,8 @@ def prediction_progress(decision_log, sessions, changelog=None, ledgers=None):
 
 # ── 출력 ───────────────────────────────────────────────────────────────
 def _hook_text_lines(sessions):
-    """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a) — 이 칸이 있는 행(2026-12-03 이후 판)만."""
+    """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a), 프로젝트 가드 차단 사유(GUARD-REASONS-1)
+    — 이 칸이 있는 행만."""
     out = []
     errs = [(r, name, e) for r in sessions for name, e in (r.get("hook_errors") or {}).items()]
     if errs:
@@ -1583,6 +1614,17 @@ def _hook_text_lines(sessions):
     if reasons:
         out += ["", "### 레인 가드 거부·확인·멈춤 사유", ""]
         out += [f"- {r['project']} `{r['session'][:8]}` — {h}" for r, h in reasons]
+    blocked = collections.defaultdict(lambda: [0, 0])          # (프로젝트, 훅, 사유) → [세션 수, 횟수]
+    for r in sessions:
+        for name, heads in (r.get("guard_reasons") or {}).items():
+            for head, n in heads:
+                b = blocked[(r["project"], name, head)]
+                b[0] += 1
+                b[1] += n
+    if blocked:
+        out += ["", "### 프로젝트 가드 차단 사유 (첫 줄 · 세션 수 · 횟수 — 반복되는 규칙은 스크립트·가드로 올릴 후보)", ""]
+        out += [f"- {p} {name} — {head} · {v[0]}세션 {v[1]}회"
+                for (p, name, head), v in sorted(blocked.items(), key=lambda kv: (-kv[1][1], kv[0]))[:30]]
     approved = [a for r in sessions for a in r.get("lane_approvals") or []]
     if approved:
         after = [a["prompts_after"] for a in approved if a.get("verdict")]

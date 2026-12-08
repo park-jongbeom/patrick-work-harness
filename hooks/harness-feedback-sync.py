@@ -8,6 +8,7 @@
         한 파일. 대화 원문과 코드는 보내지 않는다. 행에는 프로젝트 이름·PC 의 폴더 이름·알림 문구가 들어 있다.
         엔진 버전마다 이 PC 에서 처음 본 시각과, 행마다 세션 시작 때의 엔진 버전도 붙인다(받는 쪽이 갱신 뒤 세션을 가른다).
         보내기 전에 다른 훅의 알림 문구와 folder 칸을 빼고, 엔진 알림의 경로·파일 이름을 지운다(`shareable`).
+        다른 훅의 글 가운데 차단 사유 첫 줄(가드마다 3개, 120자)만은 경로·파일 이름을 지워 보낸다(GUARD-REASONS-1, 2026-12-08).
 어디로: 설정 파일의 주소 하나(`[사용자@]호스트[:폴더]`, 폴더 기본 `harness-inbox`). 그 PC 의 SSH 설정과 키를 그대로 쓴다
         (`ssh`·`scp`, 암호를 묻지 않는 방식). 포트·키가 따로 필요하면 `~/.ssh/config` 의 Host 별칭을 주소로 쓴다.
         주소는 PC 의 사용자 폴더(`~/.claude/harness-feedback/`)에만 있고 저장소에는 없다.
@@ -221,7 +222,7 @@ def redact(text):
 
 
 def shareable(row):
-    """받는 서버로 보낼 행 — 다른 훅의 알림 문구는 빼고(훅 이름과 횟수는 남긴다), 엔진 훅 알림과 새 문맥 검토 첫 줄의
+    """받는 서버로 보낼 행 — 다른 훅의 알림 문구는 빼고(훅 이름과 횟수는 남긴다, 차단 사유 첫 줄만 예외), 엔진 훅 알림과 새 문맥 검토 첫 줄의
     경로·파일 이름을 지우고, folder 칸(PC 의 전체 경로를 이름으로 바꾼 것)을 비운다. 프로젝트 이름은 남긴다."""
     import harness_report as hr
 
@@ -241,6 +242,10 @@ def shareable(row):
                               for name, e in row["hook_errors"].items()}
     if row.get("lane_reasons"):
         out["lane_reasons"] = [redact(h) for h in row["lane_reasons"]]
+    # 프로젝트 가드 차단 사유 첫 줄(GUARD-REASONS-1, 사용자 선택 2026-12-08) — 다른 훅의 글을 싣는 유일한 칸이다.
+    # 가드마다 3개, 한 줄 120자까지만 행에 실리고, 경로·파일 이름은 여기서 지운다. 제외 목록의 프로젝트는 행째 빠진다.
+    if row.get("guard_reasons"):
+        out["guard_reasons"] = {name: [[redact(h), n] for h, n in heads] for name, heads in row["guard_reasons"].items()}
     return out
 
 

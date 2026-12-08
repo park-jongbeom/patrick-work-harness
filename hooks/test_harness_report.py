@@ -1000,6 +1000,39 @@ class TestHookTexts(ReportCase):
         self.assertEqual(self.rows()["s1"]["lane_reasons"],
                          ["[레인] 자율 레인 범위를 벗어나 Gate E 기록을 멈춥니다. / - 계획 밖 파일 1개: src/x.py / - Gate D 기록 없음"])
 
+    def test_project_guard_block_reasons_first_line_only(self):
+        """GUARD-REASONS-1 — 엔진 밖 훅이 막은 사유의 첫 줄을 센다(반복 규칙을 스크립트로 올릴 후보). 엔진 훅의 차단·다른 훅의
+        알림·실행 오류는 싣지 않는다."""
+        own = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/heredoc_guard.py"'
+        deny = json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                  "permissionDecisionReason": "heredoc 안 역슬래시 금지\n대신 printf 를 쓴다"}},
+                          ensure_ascii=False)
+        long_reason = json.dumps({"decision": "block", "reason": "가" * 200}, ensure_ascii=False)
+        stop = {"type": "system", "subtype": "stop_hook_summary", "hookInfos": [], "preventedContinuation": False,
+                "hookErrors": ["[python3 /p/.claude/hooks/verify_gate.py]: 검증 안 된 문서 1개 — 보류 1/2회\n둘째 줄",
+                               "[python3 /p/.claude/hooks/verify_gate.py]: 검증 안 된 문서 1개 — 보류 2/2회",
+                               "[python3 /h/hooks/gate-e-sync-guard.py]: [GATE-E-SYNC] Gate D 기록 없이 ✅E (1/3)"]}
+        self.session([user("일"),
+                      hook("hook_success", "PreToolUse:Bash", command=own, stdout=deny, tid="b1"),
+                      hook("hook_success", "PreToolUse:Bash", command=own, stdout=deny, tid="b2"),
+                      hook("hook_success", "PostToolUse:Edit", command=own, stdout=long_reason),
+                      hook("hook_system_message", "Stop", command=own, content="알림 글 — 싣지 않는다"),
+                      hook("hook_non_blocking_error", "PreToolUse:Bash", command=own, content="오류 글 — 싣지 않는다"),
+                      stop])
+        reasons = self.rows()["s1"]["guard_reasons"]
+        self.assertEqual(reasons["heredoc_guard.py"], [["heredoc 안 역슬래시 금지", 2], ["가" * 120, 1]])
+        self.assertEqual(reasons["verify_gate.py"], [["검증 안 된 문서 1개 — 보류 n/n회", 2]])
+        self.assertNotIn("gate-e-sync-guard.py", reasons)
+        out = os.path.join(self.root, "out")
+        hr.main(["--projects-dir", self.root, "--out", out])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("### 프로젝트 가드 차단 사유", md)
+        self.assertIn("heredoc_guard.py — heredoc 안 역슬래시 금지 · 1세션 2회", md)
+        self.assertIn("verify_gate.py — 검증 안 된 문서 1개 — 보류 n/n회 · 1세션 2회", md)
+        self.assertNotIn("알림 글 — 싣지 않는다", md)
+        self.assertNotIn("오류 글 — 싣지 않는다", md)
+
     def test_prompts_between_an_approval_and_its_card_verdict(self):
         verdict = 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane_card.py" verdict --repo . 승인'
         self.session([user("자율 레인 승인"), user("카드 보여줘"), user("승인"),
@@ -1035,7 +1068,7 @@ class TestHookTexts(ReportCase):
         """옛 판이 보낸 행에는 칸이 없다 — 보고서가 깨지지 않는다."""
         self.session([user("일")])
         row = self.rows()["s1"]
-        for key in ("hook_errors", "lane_reasons", "lane_approvals"):
+        for key in ("hook_errors", "lane_reasons", "lane_approvals", "guard_reasons"):
             row.pop(key)
         self.assertEqual(hr._hook_text_lines([row]), [])
 
