@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane_card.py")
@@ -105,6 +106,21 @@ class TestCard(CardCase):
         self.assertEqual(entry["flags"], [])
         self.assertIn("검토 카드", out)
         self.assertIn("「카드 승인」", out)
+
+    def test_files_older_than_the_base_commit_are_not_on_the_card(self):
+        """작업 전부터 있던 추적 안 된 파일은 가드처럼 카드에서도 뺀다 (LANE-UNTRACKED-1)."""
+        self.write("docs-a.zip", "zip a\n")
+        time.sleep(1.05)                     # 커밋 시각이 초 단위 — 앞에 둔 파일보다 늦은 기준
+        sh(self.repo, "commit", "-q", "--allow-empty", "-m", "base2")
+        self.set_plan(base=sh(self.repo, "rev-parse", "--short", "HEAD"))
+        self.write("tests/test_slug.py", "def test_slug():\n    assert True\n")   # 기준 뒤에 다시 쓴다 — 작업이 만든 파일
+        rc, out, _ = self.run_card("card", "--run")
+        self.assertEqual(rc, 0)
+        (entry,) = self.ledger()
+        self.assertEqual(sorted(entry["files"]), ["src/slug.py", "tests/test_slug.py"])
+        self.assertEqual(entry["scope_problems"], [])
+        self.assertTrue(any("작업 전부터 있던 추적 안 된 파일 1개" in f for f in entry["scope_flags"]), entry["scope_flags"])
+        self.assertIn("docs-a.zip", out)
 
     def test_acceptance_command_is_rerun_and_failure_is_flagged(self):
         self.set_plan(accept="python3 -c 'import sys; sys.exit(3)'")

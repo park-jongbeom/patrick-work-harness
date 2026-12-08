@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane-scope-guard.py")
@@ -289,6 +290,60 @@ class TestFailClosed(LaneGuardCase):
         shutil.rmtree(os.path.join(self.repo, ".git"))
         os.makedirs(os.path.join(self.repo, ".git"))     # 대화 기록 자리만 남긴다
         self.assertDenied(self.gate_e(), "확인 불가")
+
+
+class TestPreexistingUntracked(LaneGuardCase):
+    """작업 전부터 있던 추적 안 된 파일은 이 작업의 변경이 아니다 (LANE-UNTRACKED-1, 2026-12-08).
+
+    실례: 2026-11-25 노트북 프로젝트가 자율 레인을 처음 쓸 때, 저장소에 있던 zip 4개가 「계획 밖 파일」로 Gate E 를 멈췄다.
+    """
+
+    OLD = {"docs-a.zip": "zip a\n", "기획서.zip": "zip b\n"}
+
+    def write_old(self):
+        for rel, text in self.OLD.items():
+            self.write(rel, text)
+
+    def rebase(self, delay=True, committer_date=None):
+        """지금 상태 위의 빈 커밋을 새 기준으로 삼는다. 커밋 시각이 초 단위라 1초를 넘겨 쉬어야 앞에 둔 파일보다 늦다."""
+        if delay:
+            time.sleep(1.05)
+        env = dict(os.environ, **({"GIT_COMMITTER_DATE": committer_date} if committer_date else {}))
+        subprocess.run(["git", "-C", self.repo, "commit", "-q", "--allow-empty", "-m", "base2"],
+                       check=True, capture_output=True, env=env)
+        self.base = sh(self.repo, "rev-parse", "--short", "HEAD")
+        self.set_plan(PLANNED)
+
+    def test_files_older_than_the_base_commit_are_left_out_with_a_flag(self):
+        self.write_old()
+        self.rebase()
+        self.implement()
+        rc, out = self.gate_e()
+        self.assertPassedWithFlag((rc, out), "작업 전부터 있던 추적 안 된 파일 2개")
+        self.assertIn("docs-a.zip", out["systemMessage"])
+        self.assertIn("기획서.zip", out["systemMessage"])     # git 의 8진수 표기가 아니라 이름 그대로
+
+    def test_old_file_changed_after_the_base_commit_is_still_checked(self):
+        self.write_old()
+        self.rebase()
+        self.implement()
+        self.write("docs-a.zip", "zip a, changed\n")
+        self.assertDenied(self.gate_e(), "계획 밖 파일: docs-a.zip")
+
+    def test_new_file_with_an_old_modified_time_is_still_checked(self):
+        """압축 풀기·`cp -p` 는 수정 시각을 옛것으로 둔다 — 메타데이터 변경 시각은 지금이라 빠지지 않는다."""
+        self.implement()
+        self.write("unpacked.zip", "zip c\n")
+        old = time.time() - 3600
+        os.utime(os.path.join(self.repo, "unpacked.zip"), (old, old))
+        self.assertDenied(self.gate_e(), "계획 밖 파일: unpacked.zip")
+
+    def test_base_commit_dated_in_the_future_leaves_nothing_out(self):
+        """기준 커밋 시각이 지금보다 늦으면 시계를 믿을 수 없다 — 아무것도 빼지 않는다."""
+        self.write_old()
+        self.rebase(delay=False, committer_date=f"{int(time.time()) + 3600} +0000")
+        self.implement()
+        self.assertDenied(self.gate_e(), "계획 밖 파일: docs-a.zip")
 
 
 class TestSplitFormat(LaneGuardCase):

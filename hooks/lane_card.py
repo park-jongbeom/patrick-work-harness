@@ -224,8 +224,9 @@ def build_card(repo, run, timeout, target=None):
 
     exempt = list(guard.SESSION_DOCS) + guard.doc_paths(guard.answers_at(base))
     try:
+        old = guard.preexisting_untracked(base)      # 작업 전부터 있던 추적 안 된 파일 — 가드처럼 뺀다(LANE-UNTRACKED-1)
         changes = [(s, p) for s, p in changed_files(repo, base)
-                   if not any(p == d or p.startswith(d + "/") for d in exempt)]
+                   if p not in old and not any(p == d or p.startswith(d + "/") for d in exempt)]
         files = [p for s, p in changes]
         lines = changed_lines(repo, base)
         added_tests = [p for s, p in changes if s == "A" and category(p) == "tests"]

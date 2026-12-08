@@ -13,6 +13,7 @@
   ② Gate E 진입 (PreToolUse Skill gate-e · UserPromptExpansion /gate-e): 기준 커밋부터의 실제
      변경(커밋 + 작업 트리 + 새 파일, 이름 바꾸기는 양쪽 경로)을 계획과 대조한다. 하나라도 어기면
      거부하고 `continue: false` 로 세션을 멈춘다. Bash 로 쓴 변경은 ①에 안 보이므로 여기서 잡는다.
+     기준 커밋보다 먼저 있던 추적 안 된 파일은 이 작업의 변경이 아니라 빼고 표시 한 줄로 알린다(LANE-UNTRACKED-1).
 
 극성: 다른 가드와 달리 **fail-closed** 다. 승인은 있는데 레인 판정을 못 읽거나, git·설정을 확인할 수
 없으면 막는다. 해제 카운터(몇 번 뒤 통과)는 두지 않는다 — 안전 승격이 세 번 뒤 조용히 풀리면 안 된다.
@@ -26,12 +27,14 @@
 트리에서 자기 정책을 풀지 못하게 하려는 것이다. 키·기본값·근거 → skills/SKILL_DETAIL.md §Lane Routing.
 """
 
+import ast
 import fnmatch
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -149,6 +152,35 @@ def existed_at(base, path):
     return git("cat-file", "-e", f"{base}:{path}")[0] == 0
 
 
+def preexisting_untracked(base):
+    """기준 커밋보다 먼저 있던 추적 안 된 파일 → {git 표기 경로: 실제 경로} (LANE-UNTRACKED-1, 2026-12-08).
+
+    왜: 2026-11-25 노트북 프로젝트가 자율 레인을 처음 쓸 때, 작업 전부터 있던 zip 4개가 「계획 밖 파일」로 Gate E 를
+    멈췄다 — 추적 안 된 파일은 언제 생겼든 모두 새 파일로 세었다.
+    파일 시각(내용 수정·메타데이터 변경·만든 시각 중 가장 늦은 것)이 기준 커밋의 커밋 시각보다 이를 때만 넣는다. 압축 풀기·
+    `cp -p` 는 내용 수정 시각을 옛것으로 두지만 메타데이터 변경 시각(리눅스·맥)과 만든 시각(윈도 `st_ctime`)은 지금이다.
+    기준 커밋 시각을 못 읽거나 지금보다 늦으면(시계 어긋남) 비운다 — fail-closed. 키는 `report_facts.changed_files` 와
+    같은 git 표기(한글 이름은 따옴표·8진수)라 그대로 맞대고, 시각을 읽을 때만 이름을 푼다.
+    """
+    rc, out = git("show", "-s", "--format=%ct", base)
+    if rc != 0 or not out.strip().isdigit() or int(out.strip()) > time.time():
+        return {}
+    cutoff = int(out.strip())
+    rc, listing = git("ls-files", "--others", "--exclude-standard")
+    if rc != 0:
+        return {}
+    old = {}
+    for shown in filter(None, (p.strip() for p in listing.splitlines())):
+        try:
+            real = ast.literal_eval("b" + shown).decode("utf-8") if shown.startswith('"') else shown
+            st = os.stat(os.path.join(BASE_DIR, real))
+        except (ValueError, SyntaxError, UnicodeDecodeError, OSError):
+            continue
+        if max(st.st_mtime, st.st_ctime, getattr(st, "st_birthtime", 0)) < cutoff:
+            old[shown] = real
+    return old
+
+
 def read_session():
     try:
         with open(os.path.join(BASE_DIR, "CURRENT_SESSION.md"), encoding="utf-8") as f:
@@ -210,11 +242,15 @@ def scope_check(plan):
         lines = changed_lines(BASE_DIR, base)
     except Exception as e:
         raise Unverifiable(f"변경 목록을 못 읽음: {e}")
+    old = preexisting_untracked(base)
 
-    problems, flags, counted, modules, total_lines = [], [], set(), set(), 0
+    problems, flags, counted, modules, total_lines, left_out = [], [], set(), set(), 0, []
     soft = flags if split else problems     # 새 형식에서 막지 않고 알리는 검사
     for status, path in changes:
         if any(path == d or path.startswith(d + "/") for d in exempt):
+            continue
+        if path in old:                      # 작업 전부터 있던 추적 안 된 파일 — 옛 형식에서도 표시만
+            left_out.append(old[path])
             continue
         is_test = category(path) == "tests"
         if is_protected(path, stop_paths):
@@ -236,6 +272,9 @@ def scope_check(plan):
         soft.append(f"변경 {total_lines}줄 — 상한 {cfg['hard_max_lines']}줄")
     if len(modules) > 1:
         soft.append(f"최상위 모듈 {len(modules)}개: {', '.join(sorted(modules))}")
+    if left_out:
+        more = f" 외 {len(left_out) - 3}개" if len(left_out) > 3 else ""
+        flags.append(f"작업 전부터 있던 추적 안 된 파일 {len(left_out)}개 — 대조에서 뺌: {', '.join(left_out[:3])}{more}")
     summary = (f"파일 {len(counted)}/{cfg['max_files']}, 줄 {total_lines}/{cfg['hard_max_lines']}, "
                f"기준 커밋 {base}")
     return problems, flags, summary
