@@ -447,5 +447,21 @@ class TestLoopPending(LoopCase):
         self.assertIn("「모두 승인」", out)
 
 
+class TestPlanPathOtherDrive(unittest.TestCase):
+    """계획 문서 절대경로가 저장소와 다른 드라이브면 윈도 relpath 가 ValueError 를 낸다 — 저장소 밖(None)이다(LANE-DRIVE-1)."""
+
+    def test_plan_on_another_drive_is_outside(self):
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("lane_card_drive", SCRIPT)
+        card = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(card)
+        guard = card.load_guard(tempfile.gettempdir())
+        answers = 'plan_tier: "1"\nsingle_plan_file: "/elsewhere/PLAN.md"\n'
+        err = ValueError("path is on mount 'C:', start on mount 'd:'")
+        with mock.patch.object(guard.os.path, "relpath", side_effect=err):
+            self.assertIsNone(card.plan_path(guard, answers))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

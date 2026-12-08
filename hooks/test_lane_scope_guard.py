@@ -579,6 +579,41 @@ class TestLaneSettings(unittest.TestCase):
                          (False, 5, 200, 400))
 
 
+class TestOtherDrive(unittest.TestCase):
+    """윈도에서 저장소와 다른 드라이브의 경로는 `os.path.relpath` 가 ValueError 를 낸다 — 저장소 밖으로 본다(LANE-DRIVE-1).
+
+    실사용: 저장소가 `d:` 에 있고 `C:` 의 파일을 고칠 때 쓰기 전 검사가 이 오류로 죽었다(2026-11-26~12-08, 세션 9개·33회).
+    이 서버는 리눅스라 relpath 가 윈도의 오류를 내도록 바꿔 둔다.
+    """
+
+    ERR = ValueError("path is on mount 'C:', start on mount 'd:'")
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("lane_guard_mod_drive", SCRIPT)
+        cls.guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.guard)
+
+    def test_edit_on_another_drive_passes_without_error(self):
+        from unittest import mock
+        with mock.patch.object(self.guard.os.path, "relpath", side_effect=self.ERR):
+            self.assertEqual(self.guard.on_edit({"file_path": "C:\\Users\\u\\.claude\\memo.md"}), 0)
+
+    def test_doc_path_on_another_drive_is_dropped(self):
+        from unittest import mock
+        with mock.patch.object(self.guard.os.path, "relpath", side_effect=self.ERR):
+            paths = self.guard.doc_paths('archive_path: "/elsewhere/archive"\n')
+        self.assertNotIn("/elsewhere/archive", paths)
+        self.assertNotIn("elsewhere/archive", paths)
+
+    def test_repo_relpath(self):
+        g = self.guard
+        self.assertEqual(g.repo_relpath(os.path.join(g.BASE_DIR, "src", "a.py")), "src/a.py")
+        self.assertEqual(g.repo_relpath("src/a.py"), "src/a.py")
+        self.assertIsNone(g.repo_relpath(os.path.dirname(g.BASE_DIR) + os.sep + "other.py"))
+
+
 class TestInactive(LaneGuardCase):
     """자율 레인이 아니면 아무것도 하지 않는다 — 검토 레인의 정상 작업을 막지 않는다."""
 

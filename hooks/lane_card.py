@@ -130,8 +130,8 @@ def plan_path(guard, answers):
     if value("plan_tier") != "1" or not name or name.startswith(("<", "${")):
         return None
     if os.path.isabs(name):
-        name = os.path.relpath(name, guard.BASE_DIR)
-        if name.startswith(".."):
+        name = guard.repo_relpath(name)
+        if name is None:
             return None
     return name.strip("/")
 

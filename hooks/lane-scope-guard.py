@@ -119,6 +119,19 @@ def lane_settings(text):
     return out
 
 
+def repo_relpath(path):
+    """저장소 상대 경로(`/` 구분). 저장소 밖이면 None.
+
+    윈도에서 저장소와 다른 드라이브의 경로는 `os.path.relpath` 가 ValueError 를 낸다 — 저장소 밖이다.
+    그 오류로 훅이 죽으면 쓰기 전 검사가 비차단 오류로 끝나 쓰기가 그냥 지나간다(LANE-DRIVE-1).
+    """
+    try:
+        rel = os.path.relpath(os.path.abspath(os.path.join(BASE_DIR, path)), BASE_DIR)
+    except ValueError:
+        return None
+    return None if rel.startswith("..") else rel.replace(os.sep, "/")
+
+
 def doc_paths(text):
     """harness-answers.yml 의 문서 경로들(저장소 상대). 저장소 밖 경로는 버린다."""
     out = []
@@ -128,10 +141,9 @@ def doc_paths(text):
         if not value or value.startswith("<"):
             continue
         if os.path.isabs(value):
-            rel = os.path.relpath(value, BASE_DIR)
-            if rel.startswith(".."):
+            value = repo_relpath(value)
+            if value is None:
                 continue
-            value = rel
         out.append(value.strip("/"))
     return out
 
@@ -331,8 +343,8 @@ def on_edit(tool_input):
     target = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
     if not target:
         return 0
-    rel = os.path.relpath(os.path.abspath(os.path.join(BASE_DIR, target)), BASE_DIR).replace(os.sep, "/")
-    if rel.startswith(".."):
+    rel = repo_relpath(target)
+    if rel is None:
         return 0
     plan = read_plan()
     base = plan["base_commit"] or "HEAD"
