@@ -404,6 +404,16 @@ class EngineLint(unittest.TestCase):
         axis_a = re.search(r"^### Axis A.*?(?=^### Axis B)", update, re.S | re.M).group(0)
         self.assertIn("Build · Test", axis_a, "옛 구역의 표를 옮기는 단계가 없음")
 
+    def test_harness_zone_placeholders_are_filled_by_update(self):
+        init = (ROOT / "skills" / "init" / "SKILL.md").read_text(encoding="utf-8")
+        zone = re.search(r"<!-- HARNESS:START v<_engine_version> -->(.*?)<!-- HARNESS:END -->", init, re.S).group(1)
+        update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+        axis_a = re.search(r"^### Axis A.*?(?=^### Axis B)", update, re.S | re.M).group(0)
+        names = set(re.findall(r"<(?:answers\.)?([a-z_]+)>", zone))
+        self.assertIn("project_repo", names, "틀에서 자리표시를 못 찾음 — 정규식을 본다")
+        missing = sorted(n for n in names if f"`{n}`" not in axis_a)
+        self.assertEqual(missing, [], "/harness-update Axis A 가 채우지 않는 자리표시 — CLAUDE.md 에 글자 그대로 박힌다")
+
     def test_public_scripts_carry_no_server_paths(self):
         found = hits(r"/(?:media|mnt|srv)/\w[\w.-]*/\w", files=[ROOT / "install.sh", ROOT / "sync-from-source.sh"])
         self.assertEqual(found, [], "작업 서버 경로:\n" + "\n".join(found))

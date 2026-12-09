@@ -94,7 +94,7 @@ Inspect the current repo state across 8 axes (A–H). Mark each ✅ (ok) or ❌ 
 
 | # | Axis | Check | Needs update condition |
 |---|------|-------|------------------------|
-| A | **HARNESS zone** | `CLAUDE.md` contains `<!-- HARNESS:START v{latest} -->` | Version tag differs from `latest` |
+| A | **HARNESS zone** | `CLAUDE.md` contains `<!-- HARNESS:START v{latest} -->` and the zone's `Chat replies =` line matches `reply_language` in `harness-answers.yml` | Version tag differs from `latest`, or the language line differs — the user switched `reply_language` |
 | B | **Hook wiring** | Plugin or `install.sh` install (`${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py` exists): the project's `.claude/settings.json` has no entry containing `${CLAUDE_PLUGIN_ROOT}`. Source copy: the Stop array has `session-dashboard-sync.py` (first), `gate-e-sync-guard.py`, `error-topics-guard.py` with absolute paths (`error-topics-guard.py` optional when `harness-answers.yml` has neither `code_repos` nor `error_topics_path`) | A `${CLAUDE_PLUGIN_ROOT}` entry exists in the project settings, a source copy is missing a required guard, or `.claude/settings.json` or `.claude/settings.local.json` wires a retired hook (listed below) |
 | C | **session-dashboard.html** | File exists at repo root | Absent |
 | D | **Session stubs** | `${SESSION_INDEX_FILE}` and `${CURRENT_SESSION_FILE}` exist at repo root | Either absent AND `session_docs: true` in harness-answers.yml |
@@ -134,7 +134,8 @@ Execute only the axes marked ❌ in Step 3. Axes already ✅ are skipped silentl
 Reconcile the HARNESS zone:
 - Locate `<!-- HARNESS:START` … `<!-- HARNESS:END -->` sentinels in `CLAUDE.md`
 - If the zone holds a `## Build · Test` section (an older `/init` put it there), move it verbatim to right below `<!-- PROJECT-OWNED below -->` first. Those are the project's own commands, and Gate D copies them
-- Overwrite the zone wholesale with the current engine template, substituting `project_repo` from `harness-answers.yml`
+- Overwrite the zone wholesale with the current engine template, substituting `project_repo` and `reply_language` from `harness-answers.yml` (how `reply_language` renders → `/init` Step 4 zone rules)
+- `reply_language` absent → render `ko` and append `reply_language: "ko"   # ko | en — chat replies only` to `harness-answers.yml`, so the setting is visible
 - Update version tag to `<!-- HARNESS:START v{latest} -->`
 - Everything after `<!-- PROJECT-OWNED below -->` is never touched
 
@@ -251,7 +252,7 @@ All other fields remain unchanged.
 ## Verification Checklist (for Gate C after /harness-update)
 
 - [ ] C1: `harness-answers.yml` → `_engine_version` equals latest engine version
-- [ ] C2: `CLAUDE.md` HARNESS zone version tag matches latest: `<!-- HARNESS:START v{latest} -->`
+- [ ] C2: `CLAUDE.md` HARNESS zone version tag matches latest: `<!-- HARNESS:START v{latest} -->`, and its `Chat replies =` line matches `reply_language`
 - [ ] C3: no settings file contains `${CLAUDE_PLUGIN_ROOT}`; a source copy has the 3 Stop guards with absolute paths, `session-dashboard-sync.py` first
 - [ ] C4: `session-dashboard.html` exists at repo root
 - [ ] C5: Already-up-to-date repo exits cleanly at Step 1 with "✅ 이미 최신 버전"

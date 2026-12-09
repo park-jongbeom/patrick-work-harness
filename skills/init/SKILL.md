@@ -93,6 +93,7 @@ Ask the user (or infer from Step 1 scan) for the following fields:
 | `single_plan_file` | Single plan-doc filename (meaningful only when `plan_tier: "1"`) | `WORK_PLAN.md` |
 | `single_plan_threshold` | Slimming line-count threshold for `single_plan_file` (meaningful only when `plan_tier: "1"`) | ask user — suggest 500 lines as a starting point, re-tune after ~10 sessions of observed growth |
 | `autonomous_lane` | Allow the autonomous lane (`gate-a/SKILL.md §0-Lane`): a plan with an acceptance command and no 멈춤 trigger (push·deploy, data deletion, secrets, schema, several repositories, `.claude/`) runs C→D→E without human stops; other triggers only show on the review card. 「자율 레인 승인: Phase N 까지」 repeats cycles until that Phase's completion criteria are checked (`plan_tier: "1"` only, at most `max_cycles`), committing each cycle locally, and asks for the cards' verdicts at the end. Needs a git repository and `archive_path` (the card ledger lives there). The lane guard comes from the plugin's `hooks.json` or `install.sh` — `/init` does not wire it. Triggers and defaults → `SKILL_DETAIL.md §Lane Routing`, the loop → `§Lane Loop` | `false` |
+| `reply_language` | Language of chat replies: `ko` or `en`. Session docs, plans, reports and commit messages stay Korean either way, and the Korean labels the guards parse never change. Ask once; an existing project switches by editing the key and running `/harness-update` | `ko` |
 | `vault_ref` | Obsidian vault excerpt at session start (`hooks/vault-context.py`) and the `vault-ref` skill in Gate A. Ask whether this project's work is recorded in an Obsidian vault. Yes → the vault folder (several candidates when PCs differ; the `VAULT_REF_PATH` environment variable wins), a hub note, sections to quote (`"<note> :: <head>"`), the daily folder and a daily sub-heading or tag. Never point it at a note under `90 Private` | `false` |
 
 ### Step 3 — Write `.claude/harness-answers.yml` (D-2 provenance sidecar)
@@ -121,6 +122,7 @@ master_plan_file: "<answers.master_plan_file>"
 detail_plan_file: "<answers.detail_plan_file>"
 single_plan_file: "<answers.single_plan_file>"
 single_plan_threshold: <answers.single_plan_threshold>
+reply_language: "<answers.reply_language>"   # ko | en — chat replies only
 # autonomous_lane: gate-a §0-Lane · SKILL_DETAIL.md §Lane Routing (keep this comment off the key line)
 autonomous_lane:
   enabled: <answers.autonomous_lane>   # false = every plan takes the review lane
@@ -158,7 +160,7 @@ Generate `CLAUDE.md` in the target repo root using the **2-zone structure** (D-1
 # <project_repo> — Claude Code Harness Instructions
 
 ## Language · Persona
-- Rule files (CLAUDE.md · skills · hooks) = English. User-facing output = Korean.
+- Rule files (CLAUDE.md · skills · hooks) = English. Chat replies = <answers.reply_language>. Documents (session docs · plans · reports) = Korean unless the user asks otherwise.
 - Unfamiliar tech → Spring Boot / JPA / AWS analogies
 
 ## Gate A → E (mandatory for all projects)
@@ -193,6 +195,7 @@ See `.claude/harness-answers.yml` → `archive_path` / `worklog_path` (SSOT).
 **Zone rules**:
 - `<!-- HARNESS:START -->` … `<!-- HARNESS:END -->`: engine-owned. `/harness-update` overwrites this zone wholesale (Axis A).
 - `<!-- PROJECT-OWNED below -->`: project-owned. `/harness-update` never touches below this marker.
+- `<answers.reply_language>` renders as `Korean` (`ko`, or the key absent) or `English, even when the user writes in Korean` (`en`). It covers chat replies only — the Korean labels the guards parse stay as written either way.
 
 ### Step 4-b — Create the lesson store
 
