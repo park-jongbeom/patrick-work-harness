@@ -1383,6 +1383,9 @@ METRICS = [
      "2회차 이상 사이클 수 — 그중 이월 100K 이상 비율(보고서 문맥 표의 회차 이월)과 알림 수(`fresh-cycle-notice.py` notice), 결정 때 29/38"),
     ("사용 요약이 프로젝트 가드의 차단 사유 첫 줄을", _guard_reason_sessions, 20,
      "프로젝트 가드 차단 사유가 실린 세션 수 — 사유별 세션·횟수는 가드 표 아래 「프로젝트 가드 차단 사유」, 고객 내용이 섞였는지는 사람 확인"),
+    ("Gate D 가 검증 계획을 쓴 뒤 교훈을", lambda rows: sum(max(r["gates"].split().count("d"), (r.get("gates_written") or "").split().count("d"))
+                                                for r in rows if "lessons" in r), 20,
+     "교훈 칸이 있는 행의 Gate D 수 — 조회 수의 d 칸과 재발·「조회로 본 뒤」(마지막으로 본 Gate)는 「교훈 조회·재발」 표"),
 ]
 
 

@@ -2,6 +2,7 @@
 name: gate-d
 description: "Verification after Gate C implementation (test plan + execution + FIX-B/DEP + optional refactor). Use on 'Gate D', '검증', '테스트', 'Gate D 시작', 'D~E 일괄', etc."
 effort: high
+allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 ---
 
 # Gate D Procedure (follow order strictly)
@@ -20,6 +21,7 @@ effort: high
    - Mocking strategy (mock target·return value·reason)
    - Coverage goal — classify each case as happy / edge / error. **A failure·error-path test ≥1 is mandatory per non-trivial logic unit** (operational reality scenarios: timeout·null/empty input·malformed response·auth/permission failure·duplicate/concurrent request·DB constraint violation·external API 4xx/5xx), or if the unit has no failure path, an **explicit 1-line N/A reason**. Listing only happy paths is a PROC candidate (Markdown-only·grep-verification sessions are N/A)
    - Execution command (the `CLAUDE.md §Build·Test` command verbatim — see §Execution Commands)
+   - **Past lessons** — after writing the plan, before running it: `python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<2~4 words: what this run starts·stops·drives — server, browser, DB, test runner>"`. One line per entry in the Gate D block: `- 교훈 조회 (질의: …): [날짜] 세션ID — 적용: … / 해당 없음: …`, or `일치 없음` / `조회 실패`. Same rules as `gate-a` 0-C
 
 2. **Run the tests·build with that command**
    - Markdown-only repositories (planning or docs-only repositories) need no Docker — verify with Bash commands such as `grep`/`ls`. A document a reader outside this session will get → `SKILL_DETAIL.md §Deliverable Document Checks`
@@ -56,7 +58,7 @@ effort: high
 
 **If triggered** → check whether the `/code-review` Skill is available in this environment (it is a Claude Code client capability, **not something this harness bundles or guarantees** — a project installing this harness may not have it). **If available**, invoke it (effort: `medium` when one condition holds, `high` when both hold) against the Gate C diff instead of the inline checklist below, then fold its findings into this Step's output (finding count·severity replace the 7-item table). **If unavailable**, fall back to the inline 7-item checklist below — never skip the review because a skill is missing. **If not triggered at all** → run the inline 7-item checklist below as-is (this is the default path for most sessions — small/standard changes don't need multi-agent review overhead).
 
-> **Rationale**: `/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than a single-pass 7-item self-check, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and always keep the inline checklist as the guaranteed fallback.
+> Why this escalation → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
 
 **Inline checklist (default path, and fallback when `/code-review` is unavailable)** — check the 7 items below against the Gate C changed files, and record the result at the end of the summary output.
 

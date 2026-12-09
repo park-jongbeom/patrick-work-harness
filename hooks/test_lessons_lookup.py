@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """skills/gate-a/lessons_lookup.py 단위 시험 (HARNESS-LESSON-1)."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -189,6 +190,37 @@ class LessonsLookup(unittest.TestCase):
             f.write(b"\xff\xfe\x00 not utf-8 \x80")
         code, out = self.run_lookup()
         self.assertEqual(code, 0, out)
+
+
+class GateDLookup(unittest.TestCase):
+    """Gate D 도 검증 계획을 쓴 뒤 교훈을 조회한다 (GATE-D-LESSON-1, 2026-12-09).
+
+    조회 스크립트는 gate-a 폴더에 있어 gate-d 는 `${CLAUDE_SKILL_DIR}/../gate-a/` 로 부른다. 미리 허용 규칙과
+    본문 명령이 같은 경로를 가리키지 않으면 Gate D 마다 권한 확인 창이 뜬다(자율 레인에서는 멈춤).
+    """
+    SKILL = os.path.join(os.path.dirname(SCRIPT), "..", "gate-d", "SKILL.md")
+    PREFIX = "python3 ${CLAUDE_SKILL_DIR}/"
+
+    def setUp(self):
+        with open(self.SKILL, encoding="utf-8") as f:
+            self.text = f.read()
+        self.head, self.body = self.text.split("\n---\n", 1)
+
+    def test_allowed_rule_and_body_command_name_the_same_script(self):
+        allowed = re.search(r"^allowed-tools:\s*Bash\(python3 \$\{CLAUDE_SKILL_DIR\}/(\S+lessons_lookup\.py) \*\)\s*$",
+                            self.head, re.M)
+        self.assertTrue(allowed, "gate-d 머리에 조회 명령의 미리 허용 규칙이 없다")
+        rel = allowed.group(1)
+        self.assertIn(self.PREFIX + rel + " ", self.body, "본문의 조회 명령이 허용 규칙과 다른 경로를 쓴다")
+        here = os.path.dirname(self.SKILL)
+        self.assertTrue(os.path.samefile(os.path.join(here, rel), SCRIPT), rel)
+
+    def test_body_lookup_uses_an_explicit_query(self):
+        calls = re.findall(r"python3 \$\{CLAUDE_SKILL_DIR\}/\S*lessons_lookup\.py[^`\n]*", self.body)
+        self.assertTrue(calls, "gate-d 본문에 교훈 조회 명령이 없다")
+        for call in calls:
+            self.assertIn("--query", call, "Gate D 조회는 검증 낱말 질의로만 — 세션 문서 자동 질의는 재발 10건 중 0건을 띄웠다")
+        self.assertNotIn("!`python3", self.body, "스킬을 펼칠 때 자동으로 도는 조회는 두지 않는다")
 
 
 if __name__ == "__main__":

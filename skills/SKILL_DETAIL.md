@@ -289,6 +289,10 @@ rejected, which the approval reader cannot see because it lives only in the tool
 `pending`, paste it and STOP. Any message the user types during the loop also ends it: answer that message instead.
 Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
+## §Code-Review Escalation Rationale (Gate D 3-B)
+
+`/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than a single-pass 7-item self-check, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and always keep the inline checklist as the guaranteed fallback.
+
 ## §Deliverable Document Checks (Gate D — a document someone else will read)
 
 For a session that changes a document with a reader outside this conversation — a plan for sign-off, a report, shared
