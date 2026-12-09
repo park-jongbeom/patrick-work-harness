@@ -213,7 +213,7 @@ autonomous_lane:
 auth/security code; CI (`.github/`, `.gitlab-ci.yml`, `Jenkinsfile`); hooks (`.husky/`, `.git/hooks/`);
 `.claude/`; `.env*`; every test file that already exists at the base commit. With the 멈춤·표시 block the guard
 blocks only the 멈춤 paths (schema and migrations, `.env*`, `.claude/`, git hooks), `protected_paths` and files outside
-the plan; the other defaults, the file count and `hard_max_lines` become 표시 on the card.
+the plan (session docs, root `FEATURE_SPEC.md`·`DOC_INDEX.md` and the harness doc paths never count); the other defaults, the file count and `hard_max_lines` become 표시 on the card.
 
 **Why these numbers.** 5 files and 200 lines are starting values chosen from this harness's own
 session archive (599 sessions: 74% already touched ≤ 5 files), not a cited standard. External

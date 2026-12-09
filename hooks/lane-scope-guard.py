@@ -65,8 +65,10 @@ FLAG_PROTECTED = (
     "/.github/*", "/.gitlab-ci.yml", "Jenkinsfile", "/.circleci/*",
 )
 DEFAULT_PROTECTED = STOP_PROTECTED + FLAG_PROTECTED
-#: Gate 절차가 스스로 쓰는 문서 — 계획에 없어도 된다.
-SESSION_DOCS = ("CURRENT_SESSION.md", "SESSION_INDEX.md", "session-dashboard.html")
+#: Gate 절차가 스스로 쓰는 문서 — 계획에 없어도 된다. 저장소 맨 위 이름만 맞춘다.
+#: `FEATURE_SPEC.md`·`DOC_INDEX.md` 는 `/init` Layer 2 — Gate A 가 채우는 기능 명세와 Gate 마다 고치는 상태표다
+#: (LANE-SPECDOC-1: 계획에 안 적은 세션이 Gate E 에서 「계획 밖 파일」로 멈췄다).
+SESSION_DOCS = ("CURRENT_SESSION.md", "SESSION_INDEX.md", "session-dashboard.html", "FEATURE_SPEC.md", "DOC_INDEX.md")
 DOC_PATH_KEYS = ("archive_path", "worklog_path", "learning_path", "process_evolution_path",
                  "error_topics_path", "master_plan_file", "detail_plan_file", "single_plan_file")
 #: 키가 없을 때의 기본 경로. 옛 프로젝트에는 은퇴한 집계 훅이 남긴 기록이 있다.

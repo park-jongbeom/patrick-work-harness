@@ -205,6 +205,18 @@ class TestGateE(LaneGuardCase):
         self.write("docs/archive/2026-10-22.md", "# 기록\n")
         self.assertPassed(self.gate_e())
 
+    def test_layer2_gate_docs_at_root_are_exempt(self):
+        """Gate A 가 채우는 기능 명세·Gate 마다 고치는 상태표는 계획에 없어도 된다 — 맨 위 이름만(LANE-SPECDOC-1).
+
+        왜: 2026-12-08 계획에 `FEATURE_SPEC.md` 를 적지 않은 세션이 Gate E 에서 「계획 밖 파일」로 멈췄다.
+        """
+        self.implement()
+        self.write("FEATURE_SPEC.md", "# FEATURE_SPEC — S\n")
+        self.write("DOC_INDEX.md", "# DOC_INDEX\n")
+        self.assertPassed(self.gate_e())
+        self.write("docs/FEATURE_SPEC.md", "# 다른 자리\n")
+        self.assertDenied(self.gate_e(), "계획 밖 파일: docs/FEATURE_SPEC.md")
+
     def test_rename_out_of_protected_path_is_caught_on_the_old_side(self):
         self.implement()
         sh(self.repo, "mv", "migrations/001.sql", "src/schema.sql")
