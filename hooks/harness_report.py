@@ -1402,6 +1402,9 @@ METRICS = [
     ("세션 행은 내일보다 늦은 시각을 기간에", _sum("future_timestamps"), None,
      "기간에서 뺀 미래 시각 줄 수 — 갱신한 PC 의 행에서 마지막 활동이 내일보다 늦은 행은 0 이어야 한다(결정 때 2,952행 중 2행·파일 1개)"),
     ("대화 답 언어를 /init 설정으로", None, None, "사용자 확인 — en 으로 켠 프로젝트의 대화 답 언어와 CLAUDE.md 언어 줄"),
+    ("새 문맥 검토자가 계획이 풀려는 문제를", lambda rows: sum(1 for r in rows for rec in (r.get("fresh_review") or {}).get("records") or []
+                                                if re.search(r"방향\s*\d", rec)), 20,
+     "방향 칸이 있는 기록 수(갱신 전 기록은 세지 않는다) — 방향 고침·올림은 「새 문맥 검토」 표의 기록 줄, 올림 뒤 계획 변경은 사용자 확인·아카이브, 토큰 중앙은 같은 표"),
 ]
 
 

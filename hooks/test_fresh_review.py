@@ -115,6 +115,16 @@ class TestWhenToReview(unittest.TestCase):
         self.assertRegex(ok.replace("N", "2"), fr.RECORDED)
         self.assertNotRegex(failed, fr.RECORDED)
 
+    def test_the_reviewer_is_asked_about_direction_and_the_record_counts_it(self):
+        """FRESH-DIRECTION-1: 검토자는 「다르게 이해할 수 있나」만 물었다 — 계획이 풀려는 문제를 읽어 내고 빗나간 곳을 따로 센다."""
+        out = run(doc(r=6))[1]
+        self.assertIn("- **이 계획이 풀려는 문제**:", out)
+        self.assertIn("[Blocker|Major|방향]", out)
+        self.assertIn("「풀려는 문제」는 「왜 바꾸나」와 대 보고", out)        # 목표는 주지 않고 읽어 낸 것과 맞댄다
+        ok = re.findall(r"`(- \*\*새 문맥 검토\*\*: [^`]+)`", out)[0]
+        self.assertTrue(ok.endswith("· 방향 D(고침 R · 올림 U)"), ok)   # 올림은 사용자가 「진행」만 해도 생긴다 — 고침과 나눈다
+        self.assertNotIn("왜 바꾸나**:", fr.PROMPT)                          # 검토자 지시문에 목표를 싣지 않는다
+
 
 class TestReviewerInput(unittest.TestCase):
 

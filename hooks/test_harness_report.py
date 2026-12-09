@@ -1227,6 +1227,16 @@ class TestPredictionsAfterTheUpdate(ReportCase):
         source = next(m[3] for m in hr.METRICS if m[0].startswith("작업 PC 의 사용 기록 요약을"))
         self.assertIn("결정일 뒤", source)
 
+    def test_direction_metric_counts_only_records_with_the_direction_field(self):
+        """FRESH-DIRECTION-1: 갱신 전 PC 의 옛 기록 줄이 섞여도 방향 칸이 있는 기록만 센다."""
+        count = next(m for m in hr.METRICS if m[0].startswith("새 문맥 검토자가 계획이 풀려는 문제를"))[1]
+        rows = [{"fresh_review": {"records": ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0",
+                                              "지적 4 · 고침 3(내용 2) · 올림 1 · 반박 0 · 방향 2(고침 1 · 올림 1)"]}},
+                {"fresh_review": {"records": ["지적 1 · 고침 1(내용 0) · 올림 0 · 반박 0 · 방향 0(고침 0 · 올림 0)",
+                                              "실패 — 검토자가 빈 답을 냈다"]}},
+                {"gates": "a"}]
+        self.assertEqual(count(rows), 2)
+
 
 class TestRepeatedSends(ReportCase):
     """노트북은 보낼 때마다 최근 30일 전체를 보낸다 — 받는 쪽은 같은 세션을 한 번만 센다(2026-11-10)."""
