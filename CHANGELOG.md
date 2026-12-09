@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-09
+
 ### Added
 
 - **대화 답 언어를 프로젝트마다 고른다** (`skills/init/SKILL.md`, `skills/harness-update/SKILL.md`) — 지금까지 `/init` 은 프로젝트 CLAUDE.md 하네스 구역에 「사용자 출력 = 한국어」를 고정해 넣어, 영어 답을 원해도 사용자 전역 설정으로는 바꿀 수 없었다. 이제 `.claude/harness-answers.yml` 의 `reply_language` 를 `en` 으로 두면 사용자가 한국어로 물어도 대화 답이 영어다(기본 `ko` 는 지금과 같다). 세션 문서·계획·보고서·커밋 메시지와 가드가 읽는 한국어 표지는 그대로 한국어다. 이미 쓰는 프로젝트는 키를 적고 `/harness-update` 를 부르면 버전이 같아도 언어 줄을 다시 쓰고, 키가 없으면 `ko` 로 덧붙여 설정이 보이게 한다.
