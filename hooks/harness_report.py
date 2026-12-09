@@ -456,7 +456,7 @@ def read_session(path):
            "models": collections.Counter(), "user_prompts": 0, "cross_check_requests": 0,
            "batch_requests": 0, "autonomous_approvals": 0, "skills": collections.Counter(),
            "lane_loops": 0, "lane_cycles": 0, "lane_verdicts": collections.Counter(),
-           "auto_mode_denials": 0, "safety_check_denials": 0, "special": collections.Counter()}
+           "auto_mode_denials": 0, "safety_check_denials": 0, "special": collections.Counter(), "future_timestamps": 0}
     guards = collections.defaultdict(_new_guard)
     durations = collections.defaultdict(list)
     sources, notices, asks, ask_owner = set(), collections.Counter(), {}, {}
@@ -465,6 +465,9 @@ def read_session(path):
     # message.id 로 묶는다. 스킬 본문은 적재 직전·직후 응답의 문맥 차로 잰다.
     call_index, calls, stops, loads = {}, [], [], []
     bad = 0
+    # 내일(UTC)보다 늦은 시각은 기간에 넣지 않는다 — 시각이 틀린 줄 하나로 마지막 활동이 2126년인 행이 받은 보고서 표
+    # 맨 위에 나왔다(2026-12-09 받은 기록, FUTURE-TS-1). 그 줄의 일은 그대로 센다.
+    future = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")
     gate_calls, blocked = set(), 0                  # 훅이 막은 Gate 호출(2026-11-10)
     fresh, fresh_calls, review_calls, review_usage, notified = collections.Counter(), {}, set(), {}, {}
     # 검토 회차마다 기록 하나 — 집합으로 모으면 같은 글의 기록이 회차 여럿에서 하나로 줄었다(2026-11-17: 발동 24회에 기록 8개).
@@ -544,7 +547,9 @@ def read_session(path):
                 for m in TASK_USAGE.finditer(line):
                     notified.setdefault(m.group(1), (int(m.group(2)), int(m.group(3))))
             ts = event.get("timestamp") or ""
-            if ts:
+            if ts > future:
+                row["future_timestamps"] += 1
+            elif ts:
                 row["first"] = min(row["first"] or ts, ts)
                 row["last"] = max(row["last"], ts)
             if event.get("cwd"):
@@ -1152,7 +1157,7 @@ def version_segments(path, row, seen):
 def load_sessions(paths, since=None):
     """다른 컴퓨터의 `--out` 이 남긴 sessions.jsonl 을 읽는다. 실제 작업이 노트북에서 돌고 대화 기록은 거기에만 있어서,
     집계는 노트북에서 하고 예측 대조는 DECISION_LOG 가 있는 이 저장소에서 한다(2026-11-05)."""
-    sessions = []
+    sessions, tomorrow = [], (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
     for path in paths:
         if not os.path.isfile(path):
             sys.exit(f"세션 기록 파일이 없습니다: {path}")
@@ -1160,6 +1165,12 @@ def load_sessions(paths, since=None):
             for line in f:
                 if line.strip():
                     row = json.loads(line)
+                    # 마지막 활동이 내일보다 늦은 행(시각이 틀린 줄, FUTURE-TS-1)은 시작 시각을 쓰고, 시작도 늦으면 버린다 —
+                    # 그러지 않으면 아래 중복 제거에서 그 행이 뒤에 온 정상 행을 계속 이긴다.
+                    if (row.get("last") or "")[:10] > tomorrow:
+                        if (row.get("first") or "")[:10] > tomorrow:
+                            continue
+                        row["last"] = row.get("first") or ""
                     if not since or (row.get("last") or "")[:10] >= since:
                         sessions.append(row)
     # 받는 폴더에는 같은 세션이 보낼 때마다 다시 온다(최근 30일 전체를 보낸다) — 마지막 활동이 가장 늦은 행만 남긴다.
@@ -1386,6 +1397,8 @@ METRICS = [
     ("Gate D 가 검증 계획을 쓴 뒤 교훈을", lambda rows: sum(max(r["gates"].split().count("d"), (r.get("gates_written") or "").split().count("d"))
                                                 for r in rows if "lessons" in r), 20,
      "교훈 칸이 있는 행의 Gate D 수 — 조회 수의 d 칸과 재발·「조회로 본 뒤」(마지막으로 본 Gate)는 「교훈 조회·재발」 표"),
+    ("세션 행은 내일보다 늦은 시각을 기간에", _sum("future_timestamps"), None,
+     "기간에서 뺀 미래 시각 줄 수 — 갱신한 PC 의 행에서 마지막 활동이 내일보다 늦은 행은 0 이어야 한다(결정 때 2,952행 중 2행·파일 1개)"),
 ]
 
 

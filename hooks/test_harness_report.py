@@ -8,6 +8,7 @@ Stop 훅은 `stop_hook_summary`.
 
 import contextlib
 import copy
+import datetime
 import io
 import json
 import os
@@ -1241,6 +1242,42 @@ class TestRepeatedSends(ReportCase):
         rows = {r["session"]: r for r in hr.load_sessions(list(reversed(paths)))["sessions"]}
         self.assertEqual(sorted(rows), ["only0", "only1", "s1"])
         self.assertEqual(rows["s1"]["user_prompts"], 5)
+
+
+class TestFutureTimestamps(ReportCase):
+    """시각이 틀린 줄 하나로 마지막 활동이 2126년인 행이 받은 보고서 표 맨 위에 나왔다(2026-12-09 받은 기록, FUTURE-TS-1)."""
+
+    def test_a_line_dated_after_tomorrow_does_not_set_the_session_period(self):
+        self.session([user("시작", ts="2026-11-26T06:24:11Z"), user("둘째", ts="2126-11-26T07:41:58Z"),
+                      user("끝", ts="2026-11-26T11:17:57Z")])
+        r = self.rows()["s1"]
+        self.assertEqual((r["first"], r["last"]), ("2026-11-26T06:24:11Z", "2026-11-26T11:17:57Z"))
+        self.assertEqual(r["future_timestamps"], 1)
+        self.assertEqual(r["user_prompts"], 3)                  # 시각만 틀렸을 뿐 그 줄의 일은 센다
+
+    def test_a_line_from_today_still_sets_the_last_activity(self):
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.session([user("시작", ts="2026-11-26T06:24:11Z"), user("방금", ts=now)])
+        r = self.rows()["s1"]
+        self.assertEqual(r["last"], now)
+        self.assertEqual(r["future_timestamps"], 0)
+
+    def test_received_rows_dated_after_tomorrow_lose_to_the_real_row_or_are_dropped(self):
+        paths = []
+        sends = ([{"session": "s1", "first": "2026-11-26T06:24:11Z", "last": "2026-11-26T11:17:57Z", "user_prompts": 25}],
+                 [{"session": "s1", "first": "2026-11-26T06:24:11Z", "last": "2126-11-26T07:41:58Z", "user_prompts": 25},
+                  {"session": "s1", "segment": "1.29.0", "first": "2126-11-26T07:41:58Z", "last": "2126-11-26T07:41:58Z",
+                   "user_prompts": 0},
+                  {"session": "s2", "first": "2026-11-27T01:00:00Z", "last": "2126-11-27T02:00:00Z", "user_prompts": 1}])
+        for i, rows in enumerate(sends):
+            path = os.path.join(self.root, f"send{i}.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.writelines(json.dumps(r) + "\n" for r in rows)
+            paths.append(path)
+        got = hr.load_sessions(paths)["sessions"]
+        self.assertEqual(sorted((r["session"], r.get("segment"), r["last"]) for r in got),
+                         [("s1", None, "2026-11-26T11:17:57Z"),
+                          ("s2", None, "2026-11-27T01:00:00Z")])     # 정상 행이 없으면 시작 시각을 마지막 활동으로
 
 
 class TestLessonTraces(ReportCase):
