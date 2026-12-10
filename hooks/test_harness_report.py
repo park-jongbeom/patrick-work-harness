@@ -1073,6 +1073,20 @@ class TestHookTexts(ReportCase):
             row.pop(key)
         self.assertEqual(hr._hook_text_lines([row]), [])
 
+    def test_engine_hook_error_lines_show_the_session_dates_newest_first(self):
+        """HOOK-ERR-DATE-1: 날짜 없는 줄은 이미 고친 오류를 지금 일로 읽게 했다 — 세션 기간을 싣고 최근 세션부터."""
+        def row(session, first, last):
+            return {"project": "p", "session": session, "first": first, "last": last,
+                    "guards": {"lane-scope-guard.py": {"error": 1}},
+                    "hook_errors": {"lane-scope-guard.py": {"heads": ["E"], "places": {"없음": 1}}}}
+        lines = [l for l in hr._hook_text_lines([row("old00000", "2026-11-02T04:02:00Z", "2026-11-03T11:38:09Z"),
+                                                 row("nodate00", "", ""),
+                                                 row("new00000", "2026-11-05T07:19:03Z", "2026-11-08T23:46:12Z")])
+                 if l.startswith("- ")]
+        self.assertEqual([l.split("`")[1] for l in lines], ["new00000", "old00000", "nodate00"])
+        self.assertIn("`new00000` 2026-11-05~2026-11-08 lane-scope-guard.py 1회", lines[0])
+        self.assertIn("`nodate00` lane-scope-guard.py 1회", lines[2])
+
     def test_place_of_the_target_file(self):
         cases = [("/w/proj-a/x.py", "/w/proj-a", "안"), ("/etc/x", "/w/proj-a", "밖"), ("", "/w/p", "없음"),
                  ("D:\\a\\b.md", "C:\\w", "다른 드라이브"), ("C:\\w\\p\\a.md", "C:\\w\\p", "안"),

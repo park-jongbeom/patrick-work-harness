@@ -1405,6 +1405,8 @@ METRICS = [
     ("새 문맥 검토자가 계획이 풀려는 문제를", lambda rows: sum(1 for r in rows for rec in (r.get("fresh_review") or {}).get("records") or []
                                                 if re.search(r"방향\s*\d", rec)), 20,
      "방향 칸이 있는 기록 수(갱신 전 기록은 세지 않는다) — 방향 고침·올림은 「새 문맥 검토」 표의 기록 줄, 올림 뒤 계획 변경은 사용자 확인·아카이브, 토큰 중앙은 같은 표"),
+    ("시험 변조 가드 오류 346회는 고치지 않고", None, None,
+     "사용자 확인 — 「엔진 훅 오류 글」 맨 위 줄의 기간과 그 훅을 고친 판의 릴리스 날짜 대조, 고친 오류가 다음 작업 후보로 다시 오르는지"),
 ]
 
 
@@ -1626,10 +1628,14 @@ def _hook_text_lines(sessions):
     """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a), 프로젝트 가드 차단 사유(GUARD-REASONS-1)
     — 이 칸이 있는 행만."""
     out = []
-    errs = [(r, name, e) for r in sessions for name, e in (r.get("hook_errors") or {}).items()]
+    # HOOK-ERR-DATE-1(2026-12-10): 날짜가 없어 v1.17.6 에서 고친 오류 346회가 지금 고칠 일로 읽혔다 — 세션 기간을 싣고 최근 세션부터.
+    errs = sorted(((r, name, e) for r in sessions for name, e in (r.get("hook_errors") or {}).items()),
+                  key=lambda x: x[0].get("last") or "", reverse=True)
     if errs:
-        out += ["", "### 엔진 훅 오류 글 (마지막 줄 · 대상 파일 자리)", ""]
-        out += [f"- {r['project']} `{r['session'][:8]}` {name} {r['guards'].get(name, {}).get('error', 0)}회 · "
+        out += ["", "### 엔진 훅 오류 글 (마지막 줄 · 대상 파일 자리 · 세션 기간 — 오류 시각이 아니다, 최근 세션부터)", ""]
+        out += [f"- {r['project']} `{r['session'][:8]}` "
+                + (f"{(r.get('first') or '')[:10]}~{(r.get('last') or '')[:10]} " if r.get("first") or r.get("last") else "")
+                + f"{name} {r['guards'].get(name, {}).get('error', 0)}회 · "
                 + ", ".join(f"{k} {v}" for k, v in sorted(e.get("places", {}).items())) + " — "
                 + " | ".join(e.get("heads") or []) for r, name, e in errs]
     reasons = [(r, h) for r in sessions for h in r.get("lane_reasons") or []]
