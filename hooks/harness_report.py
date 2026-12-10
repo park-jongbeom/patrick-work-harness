@@ -1414,8 +1414,11 @@ METRICS = [
     ("사용 보고서가 받은 파일의 보낸 정보 줄을", None, None,
      "사용자 확인 — 받은 파일을 `--sessions` 로 바로 줄 때 오류 없이 보고서가 나오는지"),
     ("사전 등록 — 자율 레인 중단 규칙의 고친 셈", None, None,
-     "사용자 확인 — 노트북 추출 파일(받은 폴더 extract/)의 처음 20 과제 사건 수, 이 서버 카드 8장의 손 대조"),    ("`/harness-update` Axis H 가 블록이 이미 있는", None, None,
+     "사용자 확인 — 노트북 추출 파일(받은 폴더 extract/)의 처음 20 과제 사건 수, 이 서버 카드 8장의 손 대조"),
+    ("`/harness-update` Axis H 가 블록이 이미 있는", None, None,
      "사용자 확인 — 두 작업 폴더의 /harness-update 실행에서 H 행 ❌·archive_note 질문, 갱신 뒤 블록 diff, 다시 돌린 H 행 ✅"),
+    ("주간 추이 알림이 한 세션 몫이면", lambda rows: sum(1 for w in weekly_trend(rows)["total"] if w["cycles"] >= TREND_MIN_CYCLES), 8,
+     "판정한 주(전체, 회차 10 이상) 수 — 「한 세션」 표시와 그 세션의 정체는 보고서 맨 위 「주간 추이」 알림 줄, 그 주의 실제 변화는 사용자 확인"),
 ]
 
 
@@ -1738,7 +1741,8 @@ def _trend_tally(rows):
             continue
         w = weeks.setdefault(day - datetime.timedelta(days=day.weekday()), {
             "n": collections.Counter(), "blocks": collections.Counter(), "seen": set(), "cc": set(),
-            "models": collections.Counter()})
+            "models": collections.Counter(), "rows": []})
+        w["rows"].append(r)
         c, led = r.get("context") or {}, r.get("ledger") or {}
         comp = c.get("compactions")
         w["n"].update({"cycles": (r.get("gates") or "").split().count("e"), "calls": _num(c.get("calls")),
@@ -1766,6 +1770,40 @@ def _trend_values(w, guards=None):
             "compactions": 1000 * n["compactions"] / n["calls"] if n["calls"] else None}
 
 
+def _trend_flags(w, base_values, known):
+    values = _trend_values(w, known)
+    return values, [k for k in TREND_LABELS if w["n"]["cycles"] >= TREND_MIN_CYCLES and values[k] is not None
+                    and base_values[k] is not None and values[k] >= TREND_RATIO * base_values[k]
+                    and values[k] - base_values[k] >= TREND_FLOOR[k]]
+
+
+def _trend_lone(w, monday, flags, base_values, known):
+    """알림마다 분자가 가장 큰 세션 하나를 빼고 다시 판정해, 그것만 빼도 알림이 사라지면 {지표: 그 세션} — DRIFT-LONE-1:
+    W50 전체 알림(회차당 응답 237)은 응답 5,527 · Gate E 1 인 세션 하나의 몫이었는데(빼면 146) 「모델 쪽 변화 의심」으로 읽혔다."""
+    def amount(r, key):           # 그 세션이 이 지표의 분자에 보탠 몫(회차당 값이면 응답·차단·재발 수, 압축 수, 지적 수)
+        one = _trend_tally([r])[monday]
+        if key == "blocks":
+            return sum(v for name, v in one["blocks"].items() if known is None or name in known)
+        return one["n"][key]
+
+    lone = {}
+    for key in flags:
+        if len(w["rows"]) < 2:
+            break
+        top = max(w["rows"], key=lambda r: amount(r, key))
+        whole = sum(amount(r, key) for r in w["rows"])
+        if amount(top, key) <= 0:
+            continue
+        rest = _trend_tally([r for r in w["rows"] if r is not top]).get(monday)
+        if not rest or rest["n"]["cycles"] < TREND_MIN_CYCLES:
+            continue              # 빼면 판정할 회차가 모자란다 — 한 세션 몫인지 말할 수 없으니 알림을 그대로 둔다
+        values, still = _trend_flags(rest, base_values, known)
+        if key not in still:
+            lone[key] = {"session": str(top.get("session") or "?")[:8], "project": top.get("project") or top.get("folder") or "?",
+                         "share": amount(top, key) / whole, "without": values[key]}
+    return lone
+
+
 def _trend_series(rows):
     weeks = _trend_tally(rows)
     series = []
@@ -1774,17 +1812,16 @@ def _trend_series(rows):
         before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
         base = [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
         known = set().union(*(b["seen"] for b in base)) if base else None   # 기준 주에 없던 가드는 비교에서 뺀다
-        values, base_values = _trend_values(w, known), {}
+        base_values = {}
         for key in TREND_LABELS:
             got = [v for v in (_trend_values(b, known)[key] for b in base) if v is not None]
             base_values[key] = statistics.median(got) if len(got) >= TREND_MIN_BASE else None
-        flags = [k for k in TREND_LABELS if w["n"]["cycles"] >= TREND_MIN_CYCLES and values[k] is not None
-                 and base_values[k] is not None and values[k] >= TREND_RATIO * base_values[k]
-                 and values[k] - base_values[k] >= TREND_FLOOR[k]]
+        values, flags = _trend_flags(w, base_values, known)
         year, week, _ = monday.isocalendar()
         model = (w["models"].most_common(1) or [("", 0)])[0][0]
         series.append({"week": f"{year}-W{week:02d}", "monday": monday.isoformat(), "cycles": w["n"]["cycles"],
                        "values": values, "base": base_values, "flags": flags,
+                       "lone": _trend_lone(w, monday, flags, base_values, known),
                        "cc": max(w["cc"], key=_version_key, default=""), "model": model.replace("claude-", "", 1)})
     return series
 
@@ -1803,16 +1840,24 @@ def _trend_fmt(key, v):
     return ("{:.0f}" if key == "calls" else "{:.2f}").format(v)
 
 
+def _trend_lone_note(k, lone):
+    without = "—" if lone["without"] is None else _trend_fmt(k, lone["without"])
+    return f" ← 한 세션 몫: {lone['project']} `{lone['session']}` {lone['share']:.0%} (빼면 {without}, 알림 아님)"
+
+
 def _trend_alert(w, who):
-    flags = w["flags"]
-    if "compactions" not in flags:
+    lone = w.get("lone") or {}
+    flags = [k for k in w["flags"] if k not in lone]       # 까닭은 한 세션만의 몫이 아닌 알림으로 고른다(DRIFT-LONE-1)
+    if not flags:
+        why = "한 세션이 끌어올렸다 — 모델·Claude Code 보다 그 세션(긴 대화·몰아 한 작업)부터 본다"
+    elif "compactions" not in flags:
         why = "압축은 그대로다 — 모델 쪽 변화 의심"
     elif flags == ["compactions"]:
         why = "압축만 늘었다 — Claude Code 판·설정(자동 압축 문턱 등) 변화부터 본다"
     else:
         why = "압축도 늘었다 — Claude Code 판·설정 변화부터 본다"
     what = " · ".join(f"{TREND_LABELS[k]} {_trend_fmt(k, w['values'][k])} (기준 {_trend_fmt(k, w['base'][k])})"
-                      for k in flags)
+                      + (_trend_lone_note(k, lone[k]) if k in lone else "") for k in w["flags"])
     return (f"- ⚠ {w['week']}({w['monday'][5:]}~) {who}: {what} — {why} "
             f"(그 주 Claude Code {w['cc'] or '?'} · 주 모델 {w['model'] or '?'})")
 
@@ -1839,6 +1884,8 @@ def _trend_lines(sessions):
            f"최소 폭도 넘었다 — 그 주 회차가 {TREND_MIN_CYCLES} 미만이거나 기준이 되는 주가 {TREND_MIN_BASE}개 미만이면 판정하지 않는다.",
            "- 하네스가 모델의 실수를 걸러 내면 사람은 변화를 못 느끼고 회차당 응답·가드 차단만 는다. 압축도 함께 늘었으면 Claude Code "
            "판·설정부터, 그대로면 모델 쪽을 의심한다. 가드 차단은 기준 주에 흔적이 있는 가드만 센다(새로 넣은 가드는 비교에서 뺀다).",
+           "- 「한 세션」 = 그 지표에 가장 크게 보탠 세션 하나만 빼도 알림이 사라진다 — 모델·Claude Code 보다 그 세션부터 보고, "
+           "까닭(압축 등)은 남은 알림으로만 고른다.",
            "", "| 주 | 회차 | " + " | ".join(TREND_LABELS.values()) + " | Claude Code | 주 모델 |",
            "|---|---|---|---|---|---|---|---|---|"]
     for w in trend["total"][-TREND_WEEKS:]:
@@ -1846,7 +1893,8 @@ def _trend_lines(sessions):
         for k in TREND_LABELS:
             v = w["values"][k]
             cells.append("—" if v is None else _trend_fmt(k, v)
-                         + (f" ⚠ ({_trend_fmt(k, w['base'][k])})" if k in w["flags"] else ""))
+                         + (f" ⚠ ({_trend_fmt(k, w['base'][k])})" if k in w["flags"] else "")
+                         + (" 한 세션" if k in w["lone"] else ""))
         out.append(f"| {w['week']} ({w['monday'][5:]}~) | {w['cycles']} | " + " | ".join(cells)
                    + f" | {w['cc'] or '—'} | {w['model'] or '—'} |")
     out += ["", "**최근 두 주 알림**", ""] + (trend_alerts(trend) or ["- 없음"])

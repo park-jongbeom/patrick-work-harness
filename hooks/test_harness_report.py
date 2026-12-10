@@ -1826,6 +1826,48 @@ class TestWeeklyTrend(ReportCase):
         self.assertEqual(len(alerts), 1)
         self.assertIn("모델 쪽", alerts[0])
 
+    def test_flag_that_one_session_carries_is_marked_as_that_session(self):
+        """W50 전체 알림(회차당 응답 237 · 기준 105)은 한 세션(응답 5,527 · Gate E 1, audit 14회)의 몫이었다 — 빼면 146 이라
+        알림이 아닌데 「모델 쪽 변화 의심」으로 읽혔다(2026-12-10 받은 기록, DRIFT-LONE-1)."""
+        base = [self.row(47), self.row(48)]
+        rows = base + [self.row(49), self.row(49, e=1, calls=3000, project="big")]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual(w["flags"], ["calls"])
+        self.assertEqual(w["lone"]["calls"]["session"], rows[-1]["session"])
+        self.assertAlmostEqual(w["lone"]["calls"]["without"], 100)
+        alerts = hr.trend_alerts(hr.weekly_trend(rows))
+        self.assertEqual(len(alerts), 1)
+        self.assertIn("한 세션", alerts[0])
+        self.assertIn(f"big `{rows[-1]['session']}` 75%", alerts[0])
+        self.assertNotIn("모델 쪽", alerts[0])
+
+    def test_flag_that_holds_without_its_biggest_session_reads_as_before(self):
+        base = [self.row(47), self.row(48)]
+        rows = base + [self.row(49, calls=2500), self.row(49, calls=3000)]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], w["lone"]), (["calls"], {}))
+        alerts = hr.trend_alerts(hr.weekly_trend(rows))
+        self.assertIn("모델 쪽", alerts[0])
+        self.assertNotIn("한 세션", alerts[0])
+
+    def test_flag_stays_when_removing_the_session_leaves_too_few_cycles(self):
+        """빼면 회차가 10 아래라 판정하지 못하는 것을 「알림 아님」으로 적었다 — homepage W50(빼면 171, 기준 105)."""
+        base = [self.row(47), self.row(48)]
+        rows = base + [self.row(49, e=6, calls=1800), self.row(49, e=6, calls=1800)]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], w["lone"]), (["calls"], {}))
+        self.assertNotIn("한 세션", hr.trend_alerts(hr.weekly_trend(rows))[0])
+
+    def test_lone_compaction_flag_does_not_point_at_claude_code(self):
+        """압축 알림이 한 세션 몫이면 「Claude Code 판·설정부터」의 근거가 되지 않는다 — 남은 알림만으로 까닭을 고른다."""
+        base = [self.row(47, comp=1), self.row(48, comp=1)]
+        rows = base + [self.row(49, calls=2500, comp=2), self.row(49, calls=2500, comp=20)]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], list(w["lone"])), (["calls", "compactions"], ["compactions"]))
+        alert = hr.trend_alerts(hr.weekly_trend(rows))[0]
+        self.assertIn("모델 쪽", alert)
+        self.assertIn("한 세션", alert)
+
     def test_each_project_is_judged_on_its_own(self):
         rows = [self.row(w, project=p) for w in (46, 47) for p in ("p1", "p2")]
         rows += [self.row(48, project="p1", calls=3000), self.row(48, project="p2")]
