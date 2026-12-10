@@ -82,6 +82,9 @@
  39. /init 이 만드는 Layer 2 골격의 `<!-- Gate X에서 채워짐 -->` 표지는 Step 9 표의 「Updated by」 Gate 와 맞는다 (2026-12-08 —
      API_SPEC 골격이 옛 체계(B = 구현)의 「Gate B」로 남아 노트북 프로젝트 적용 때 다시 짚였다. 같은 템플릿의 Gate 표가 옛 체계였던
      이슈 #4 에 이은 둘째다).
+ 40. /init 의 `vault_ref:` 틀에 처음 판(v1.26.0) 뒤에 넣은 키는 /harness-update Axis H 가 이름으로 다룬다 — 이미 블록이 있는 프로젝트에
+     새 키를 건네는 길은 그것뿐이다 (2026-12-10 — v1.35.0 의 `archive_note` 가 Axis H 에 없어 갱신해도 홈페이지 두 작업 폴더에 닿지
+     않았다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -588,6 +591,18 @@ class EngineLint(unittest.TestCase):
                     bad.append(f"skills/init/SKILL.md:{i}: {doc} 표지 Gate {marker.group(1)} — 표는 {''.join(sorted(allowed[doc]))}")
         self.assertGreater(seen, 0, "init 골격의 Gate 표지를 하나도 못 읽음 — 문서 머리(`**X.md**`) 꼴이 바뀌었는지 본다")
         self.assertEqual(bad, [], "Layer 2 골격의 Gate 표지가 Step 9 표와 다름:\n" + "\n".join(bad))
+
+    def test_vault_ref_keys_added_later_reach_harness_update(self):
+        init = (ROOT / "skills" / "init" / "SKILL.md").read_text(encoding="utf-8")
+        block = re.search(r"^vault_ref:[^\n]*\n((?:[ \t]+[^\n]*\n)+)", init, re.M)
+        self.assertTrue(block, "init Step 3 의 `vault_ref:` 틀을 못 찾음")
+        keys = set(re.findall(r"^[ \t]+(?:#[ \t]*)?([a-z_]+):", block.group(1), re.M))
+        first = {"enabled", "vault_paths", "hub", "sections", "daily_dir", "daily_head", "daily_tag"}  # v1.26.0
+        self.assertLessEqual({"enabled", "vault_paths", "hub"}, keys, "틀의 키를 못 읽음 — 정규식을 본다")
+        update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+        axis_h = re.search(r"^### Axis H.*?(?=^---)", update, re.S | re.M).group(0)
+        missing = sorted(k for k in keys - first if f"`{k}`" not in axis_h)
+        self.assertEqual(missing, [], "/harness-update Axis H 가 건네지 않는 새 vault_ref 키 — 블록이 있는 프로젝트에 닿지 않는다")
 
 
 if __name__ == "__main__":
