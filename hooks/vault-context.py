@@ -16,9 +16,10 @@
     daily_dir: "10 Journal"           # 그 아래 <연도>/YYYY-MM-DD.md (기본값)
     daily_head: "### 소절"            # 최근 데일리의 소절 — 또는
     daily_tag: "#태그"                # 최근 데일리에서 이 태그가 든 줄 (# 로 시작하는 값은 따옴표로 감싼다)
+    archive_note: "20 Notes/보관.md"  # 데일리에서 옮긴 오래 열린 일을 모은 노트 — 가장 최근 보관 절의 같은 소절 · 태그 줄을 덧붙인다
 
 출력(표준 출력이 그대로 맥락에 들어간다 — Claude Code 상한 10,000글자): 머리(볼트 경로·마지막 커밋 시각·읽는 규칙) → 지정 절
-→ 데일리 → 백링크. 절마다 글자 한도를 두어 전체 8,000글자 아래. `90 Private` 아래는 열지도 목록에 넣지도 않는다.
+→ 데일리 → 보관 노트(설정했을 때) → 백링크. 절마다 글자 한도를 두어 전체 8,000글자 아래. `90 Private` 아래는 열지도 목록에 넣지도 않는다.
 볼트는 읽기만 하고, 무슨 일이 있어도 exit 0 — 세션을 막지 않는다. 출력은 Windows(cp949 기본)에서도 UTF-8 로 고정한다.
 """
 import json
@@ -34,6 +35,7 @@ CUT = "…(잘림 — 전문은 볼트 노트)"
 LINE_MAX = 400
 TOTAL_MAX = 8000
 LIMIT_HEADER, LIMIT_SECTION, LIMIT_DAILY, LIMIT_LINKS = 600, 1600, 2400, 800
+LIMIT_ARCHIVE = 1000
 DAILY_LOOKBACK = 7
 LINKS_MAX = 15
 DAILY_DIR = "10 Journal"
@@ -225,6 +227,30 @@ def daily_part(vault: Path, cfg, today: date):
     return f"## 최근 데일리\n(없음 — 최근 {DAILY_LOOKBACK}개 데일리에 {want} 없음)"
 
 
+def archive_part(vault: Path, cfg):
+    """보관 노트(데일리에서 옮긴 오래 열린 일)의 가장 최근 보관 절에서 데일리와 같은 소절 · 태그 줄 (2026-12-10).
+    볼트가 30일 넘게 열린 줄을 데일리 밖으로 옮기면 최근 데일리만 보는 발췌가 그 일을 놓친다. `## ` 절을 뒤에서부터 훑는다."""
+    rel = cfg.get("archive_note") or ""
+    head, tag = cfg.get("daily_head") or "", cfg.get("daily_tag") or ""
+    if not rel or not (head or tag):
+        return None
+    want = f"「{head.lstrip('# ')}」 절" if head else f"태그 {tag} 줄"
+    if private(rel):
+        return f"## 보관 노트 {want} — {rel}\n(읽지 않음 — 개인 영역 {PRIVATE})"
+    p = vault / rel
+    if not p.is_file():
+        return f"## 보관 노트 {want} — {rel}\n(없음 — 노트 없음)"
+    tag_re = re.compile(r"(?<!\S)" + re.escape(tag) + r"(?![\w-])") if tag else None
+    blocks = re.split(r"\n(?=## )", p.read_text(encoding="utf-8"))
+    for block in reversed(blocks):
+        body = section(block, head) if head else "\n".join(l for l in block.split("\n") if tag_re.search(l)) or None
+        if body:
+            label = block.split("\n", 1)[0].lstrip("# ").strip() if block.startswith("## ") else "(머리 없음)"
+            return (f"## 보관 노트 {want} — {rel} 의 가장 최근 보관 「{label}」 (수정 {modified(p)})\n"
+                    + clip(body, LIMIT_ARCHIVE))
+    return f"## 보관 노트 {want} — {rel}\n(없음 — 보관 절에 {want} 없음)"
+
+
 def links_part(vault: Path, cfg):
     hub = cfg.get("hub") or ""
     if not hub:
@@ -265,7 +291,8 @@ def build(cfg, today: date) -> str:
         "날짜를 먼저 보고(파일 수정일은 같은 노트의 다른 곳을 고쳐도 바뀐다) 커밋 시각과 함께, 낡았거나 저장소 기록과 "
         "어긋나면 근거로 쓰지 않는다.",
     ]), LIMIT_HEADER)
-    parts = [header, *section_parts(vault, cfg), daily_part(vault, cfg, today), links_part(vault, cfg)]
+    parts = [header, *section_parts(vault, cfg), daily_part(vault, cfg, today), archive_part(vault, cfg),
+             links_part(vault, cfg)]
     out = "\n\n".join(p for p in parts if p)
     if len(out) > TOTAL_MAX:
         out = out[:TOTAL_MAX - len(CUT) - 1] + "\n" + CUT

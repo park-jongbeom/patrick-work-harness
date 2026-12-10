@@ -293,5 +293,102 @@ class Failures(VaultContextTest):
         self.assertTrue(out.decode("utf-8").startswith(MARK))
 
 
+ARCHIVE_REL = "20 Notes/보관.md"
+ARCHIVE = """# 보관
+
+## 11/2 보관 — [[2026-11-01]] 에서 1줄
+
+### 프로젝트 A
+- [ ] 옛 보관 OLD_ARCHIVE #proj-a
+
+## 12/11 보관 — [[2026-12-10]] 에서 2줄
+
+> 이월 30일을 넘긴 줄
+
+### 프로젝트 A
+- [>] 새 보관 NEW_ARCHIVE #proj-a
+- [ ] 또 하나 NEW_ARCHIVE2
+
+### 다른 절
+- 다른 보관 OTHER_ARCHIVE
+
+## 🔗 관련
+- [[Home]]
+"""
+
+
+class Archive(VaultContextTest):
+    """보관 노트 — 데일리에서 옮긴 오래 열린 일 (2026-12-10)."""
+
+    def use_archive(self, rel=ARCHIVE_REL, extra=""):
+        self.configure(ORIGINAL_SHAPE.format(vault=self.vault.as_posix(), hub=HUB, summary=SUMMARY_REL)
+                       + f'  archive_note: "{rel}"\n' + extra)
+
+    def test_no_setting_means_no_archive_part(self):
+        self.note(ARCHIVE_REL, ARCHIVE)
+        self.write_daily(TODAY, daily("DAILY_PAST"))
+        out = self.run_hook()
+        self.assertNotIn("보관 노트", out)
+        self.assertNotIn("NEW_ARCHIVE", out)
+
+    def test_latest_archive_section_after_the_daily(self):
+        self.note(ARCHIVE_REL, ARCHIVE)
+        self.write_daily(TODAY, daily("DAILY_PAST"))
+        self.use_archive()
+        out = self.run_hook()
+        self.assertIn("가장 최근 보관 「12/11 보관 — [[2026-12-10]] 에서 2줄」", out)
+        self.assertIn("NEW_ARCHIVE", out)
+        self.assertIn("NEW_ARCHIVE2", out)
+        self.assertNotIn("OLD_ARCHIVE", out)         # 앞 보관 절은 뒤 절이 있으면 안 실음
+        self.assertNotIn("OTHER_ARCHIVE", out)       # 다른 소절
+        self.assertLess(out.index("DAILY_PAST"), out.index("NEW_ARCHIVE"))
+        self.assertLess(out.index("NEW_ARCHIVE"), out.index("를 링크하는 노트"))
+
+    def test_archive_shown_even_when_daily_has_no_section(self):
+        self.note(ARCHIVE_REL, ARCHIVE)
+        self.write_daily(TODAY, daily("X", with_section=False))
+        self.use_archive()
+        out = self.run_hook()
+        self.assertIn("(없음 — 최근 7개 데일리에", out)
+        self.assertIn("NEW_ARCHIVE", out)
+
+    def test_heading_missing_in_archive_says_none(self):
+        self.note(ARCHIVE_REL, "# 보관\n\n## 12/11 보관 — [[2026-12-10]] 에서 1줄\n\n### 다른 절\n- 줄\n\n## 🔗 관련\n- [[Home]]\n")
+        self.use_archive()
+        self.assertIn("(없음 — 보관 절에 「프로젝트 A」 절 없음)", self.run_hook())
+
+    def test_missing_note_says_none(self):
+        self.use_archive()
+        self.assertIn("(없음 — 노트 없음)", self.run_hook())
+
+    def test_private_archive_is_not_read(self):
+        self.note("90 Private/보관.md", ARCHIVE)
+        self.use_archive("90 Private/보관.md")
+        out = self.run_hook()
+        self.assertIn("읽지 않음 — 개인 영역 90 Private", out)
+        self.assertNotIn("NEW_ARCHIVE", out)
+
+    def test_tag_mode_takes_tagged_lines_of_the_latest_section(self):
+        self.note(ARCHIVE_REL, ARCHIVE)
+        self.configure("vault_ref:\n  enabled: true\n  vault_paths:\n    - \"%s\"\n  daily_tag: \"#proj-a\"\n"
+                       "  archive_note: \"%s\"\n" % (self.vault.as_posix(), ARCHIVE_REL))
+        out = self.run_hook()
+        self.assertIn("NEW_ARCHIVE #proj-a", out)
+        self.assertNotIn("NEW_ARCHIVE2", out)        # 태그 없는 줄
+        self.assertNotIn("OLD_ARCHIVE", out)
+
+    def test_big_archive_is_clipped_and_links_survive(self):
+        self.note(ARCHIVE_REL, ARCHIVE.replace("- [ ] 또 하나 NEW_ARCHIVE2", "\n".join(f"- [ ] 긴 줄 {i} " + "라" * 80 for i in range(60))))
+        self.note("20 Notes/링크.md", f"[[{HUB}]]")
+        self.write_daily(TODAY, daily("DAILY_PAST"))
+        self.use_archive()
+        out = self.run_hook()
+        part = out[out.index("## 보관 노트"):out.index("를 링크하는 노트")]
+        self.assertIn(CUT, part)
+        self.assertLessEqual(len(part), 1000 + 200)  # 한도 1,000 + 제목 줄
+        self.assertIn("20 Notes/링크.md", out)
+        self.assertLessEqual(len(out), 8000)
+
+
 if __name__ == "__main__":
     unittest.main()

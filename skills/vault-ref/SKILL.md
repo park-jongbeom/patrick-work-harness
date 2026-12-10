@@ -21,7 +21,8 @@ effort: low
 
 1. Take 2~4 keywords from the user's request and `next_action`.
 2. `Grep` the vault's `*.md` for them (file list first). Skip `90 Private/`, `.obsidian/`, `.trash/`, `.git/`.
-3. Prefer notes the excerpt already lists as linking the hub. Pick at most 3 notes.
+3. Prefer notes the excerpt already lists as linking the hub. Pick at most 3 notes. If the excerpt has a 「보관 노트」 part,
+   that note is a candidate too — it holds long-open items the vault moved out of the dailies.
 4. Read only the matching sections — `Grep -n` for the line, then `Read` with an offset. Never read the whole vault or a
    whole long note; judge relevance from titles, headings, tags and front matter first.
 
@@ -37,6 +38,10 @@ A modified date alone never dates a section: editing another part of the same no
 block (「**11/20 덧붙임**」, year taken from the 기준 label) move the date forward for the line they are on — a line's
 date is its last addendum, else the block's 기준 date. A `>` quote block can run on into an older 「이전 …」 block with
 its own 기준 label — stop there; addenda are not a new block.
+
+Two markers point elsewhere. A block or line carrying 「→ 대체: YYYY-MM-DD [[new place]]」 has been superseded — do not use
+it as a basis; read the linked place instead. 「(덧붙임 N개 줄임 · … → [[YYYY-MM-DD]])」 means older addenda were shortened and
+their full text is in that daily — open it only when the shortened part matters to the decision.
 
 Compare with the repository's records (`SESSION_INDEX.md`, `CURRENT_SESSION.md`, the plan documents, `git log`). The
 repository is newer and says something different → mark the passage **낡음**, do not use it as a basis, and state the

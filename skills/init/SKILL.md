@@ -140,6 +140,7 @@ vault_ref:
   #   - "20 Notes/<hub>.md :: ## <heading>"
   # daily_dir: "10 Journal"         # <daily_dir>/<year>/YYYY-MM-DD.md
   # daily_head: "### <sub-heading>" # or daily_tag: "#<tag>" — quote a value that starts with #
+  # archive_note: "20 Notes/<archive>.md" # old open items moved out of the dailies — the excerpt adds its latest matching section
 ```
 
 > Write the `autonomous_lane:` block even when it is `false`, so the setting is visible. Turning it on takes effect only once this file
