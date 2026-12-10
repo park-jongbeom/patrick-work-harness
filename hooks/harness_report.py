@@ -1165,6 +1165,8 @@ def load_sessions(paths, since=None):
             for line in f:
                 if line.strip():
                     row = json.loads(line)
+                    if "_meta" in row:          # 받은 파일의 첫 줄은 보낸 정보다 — `receive` 는 떼고 넘기지만 파일을 바로 줄 수도 있다
+                        continue
                     # 마지막 활동이 내일보다 늦은 행(시각이 틀린 줄, FUTURE-TS-1)은 시작 시각을 쓰고, 시작도 늦으면 버린다 —
                     # 그러지 않으면 아래 중복 제거에서 그 행이 뒤에 온 정상 행을 계속 이긴다.
                     if (row.get("last") or "")[:10] > tomorrow:
@@ -1409,6 +1411,8 @@ METRICS = [
      "사용자 확인 — 「엔진 훅 오류 글」 맨 위 줄의 기간과 그 훅을 고친 판의 릴리스 날짜 대조, 고친 오류가 다음 작업 후보로 다시 오르는지"),
     ("볼트 발췌가 설정한 보관 노트의", None, None,
      "사용자 확인 — archive_note 를 적은 프로젝트의 세션 시작 발췌 글(보관 절이 실리고 백링크 절이 남는지)과 그 뒤 Gate A 10회의 「볼트 참조」 절"),
+    ("사용 보고서가 받은 파일의 보낸 정보 줄을", None, None,
+     "사용자 확인 — 받은 파일을 `--sessions` 로 바로 줄 때 오류 없이 보고서가 나오는지"),
 ]
 
 

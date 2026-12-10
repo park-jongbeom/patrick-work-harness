@@ -409,6 +409,21 @@ class TestSessionsFromElsewhere(ReportCase):
         self.assertRegex(md, r"\| 2026-10-01 \| Gate B 스킵은 증거가 아니다[^|]*\| 1 \| 20 \|")
         self.assertIn("받은 세션 기록", md)
 
+    def test_a_received_file_with_its_meta_line_is_read_directly(self):
+        # 받은 파일의 첫 줄은 보낸 정보다 — `--since` 없이 바로 주면 그 줄을 세션으로 읽어 KeyError: 'guards' 로 죽었다(2026-12-10)
+        self.session([gate("a"), user("Gate A 승인"), gate("c")])
+        laptop = os.path.join(self.root, "laptop-out")
+        hr.main(["--projects-dir", self.root, "--out", laptop])
+        received = os.path.join(self.root, "LAPTOP-20261209T055958Z.jsonl")
+        with open(os.path.join(laptop, "sessions.jsonl"), encoding="utf-8") as src, \
+                open(received, "w", encoding="utf-8") as dst:
+            dst.write(json.dumps({"_meta": {"pc": "LAPTOP", "sent_at": "2026-12-09T05:59:58Z", "sessions": 1,
+                                            "lane_ledgers": []}}) + "\n")
+            dst.write(src.read())
+        here = os.path.join(self.root, "server-out")
+        self.assertEqual(hr.main(["--sessions", received, "--out", here]), 0)
+        self.assertIn("세션 1개", open(os.path.join(here, "report.md"), encoding="utf-8").read())
+
     def test_missing_sessions_file_is_an_error(self):
         with self.assertRaises(SystemExit):
             hr.main(["--sessions", os.path.join(self.root, "없음.jsonl"), "--out", os.path.join(self.root, "o")])
