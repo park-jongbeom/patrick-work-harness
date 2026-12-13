@@ -79,8 +79,6 @@ TOKENS_PER_CHAR = 0.45
 #: 대기 중 입력(queued_command)은 뒤에 사용자 메시지로 다시 남지 않는다(이 서버 기록 305건 확인) — 여기서 센다.
 #: Gate A 승인 표지 — gate-a 가 승인으로 읽는 문구(「진행」「ok」 는 승인이 아니다). 다음 Gate 호출도 승인 뒤로 본다.
 APPROVAL_PHRASE = re.compile(r"Gate\s*A\s*승인|계획대로\s*구현|Gate\s*A\s*대로\s*구현|자율\s*레인\s*승인|[CD]\s*~\s*E\s*일괄")
-#: 계획보다 먼저 줄 수 있는 승인(APPROVAL-PRIOR-1, 2026-12-14). 일괄 승인은 눈앞의 계획 하나에 주는 것이라 넣지 않는다.
-LANE_APPROVAL = re.compile(r"자율\s*레인\s*승인")
 #: 코드 편집으로 세는 도구. Bash 로 쓴 편집(sed -i·리다이렉트)은 셀 수 없어 하한이다.
 CODE_EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
@@ -509,7 +507,7 @@ def read_session(path):
         visible = _TAGGED.sub("", text)
         if "gate-a" in COMMAND_NAME.findall(text):
             prior_lane.append((seq, False))         # 직접 친 /gate-a 는 사람이 계획을 보겠다는 것이다(`lane_approval` 과 같다)
-        if LANE_APPROVAL.search(visible):
+        if AUTONOMOUS_APPROVAL.search(visible):     # 일괄 승인은 눈앞의 계획 하나에 주는 것이라 다음 계획으로 넘기지 않는다
             # 기다리는 계획이나 하던 구현에 준 승인은 그 계획 하나의 것이다 — 계획이 없을 때 쳤거나 목표 Phase 가 붙어야 다음 계획까지 간다
             if lesson_gate in "-e" or _PHASE_TARGET.search(visible):
                 prior_lane.append((seq, True))
@@ -521,7 +519,7 @@ def read_session(path):
         row["cross_check_requests"] += "대조 검증" in text
         tally.prompt(text)
         row["batch_requests"] += ("C~E 일괄" in text) or ("D~E 일괄" in text)
-        if AUTONOMOUS_APPROVAL in visible:
+        if AUTONOMOUS_APPROVAL.search(visible):
             row["autonomous_approvals"] += 1
             row["lane_loops"] += bool(_PHASE_TARGET.search(visible))    # 목표 Phase 가 붙은 승인 = 반복
             lane_approvals.append({"prompts_after": 0, "verdict": False, "phase": bool(_PHASE_TARGET.search(visible))})
@@ -1441,6 +1439,8 @@ METRICS = [
      "판정한 주(전체, 회차 10 이상) 수 — 「한 세션」 표시와 그 세션의 정체는 보고서 맨 위 「주간 추이」 알림 줄, 그 주의 실제 변화는 사용자 확인"),
     ("승인 전 편집을 셀 때 계획보다 먼저 준 자율 승인을", lambda rows: sum(1 for r in rows if r.get("gates") and "prior_approval" in (r.get("edits") or {})), 20,
      "새 칸이 있는 하네스 세션 수 — 승인 전·앞선 자율 승인 회차는 「코드 편집 시점」 표, 남은 승인 전 회차가 다른 말로 한 승인인지는 사용자 확인"),
+    ("자율 레인 승인은 띄어쓰기를 빼고 쳐도", lambda rows: sum(1 for r in rows if r.get("gates")), 20,
+     "하네스 세션 수 — 자율 승인 수와 레인 가드 사유는 보고서, 붙여 쓴 승인으로 잘못 멈췄는지는 사용자 확인"),
 ]
 
 

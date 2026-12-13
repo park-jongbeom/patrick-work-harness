@@ -639,6 +639,19 @@ class TestInactive(LaneGuardCase):
         self.write("src/other.py", "x = 2\n")
         self.assertEqual(self.gate_e(APPROVED + [gate_a_call()]), (0, None))
 
+    def test_approval_typed_without_spaces_turns_it_on(self):
+        """실사용에서 「자율레인 승인」으로 친 글은 가드를 켜지 못했다(사용자가 친 36회 중 2회, 2026-12-14)."""
+        self.write("src/other.py", "x = 2\n")
+        for text in ("자율레인 승인하겠다. 진행해라", "자율레인승인", "자율 레인승인: Phase 2 까지"):
+            with self.subTest(text):
+                self.assertDenied(self.gate_e([gate_a_call(), user(text)]), "src/other.py")
+
+    def test_words_split_by_other_text_are_not_approval(self):
+        self.write("src/other.py", "x = 2\n")
+        for text in ("자율 레인은 승인하지 않는다", "자율\n레인\n승인"):
+            with self.subTest(text):
+                self.assertEqual(self.gate_e([gate_a_call(), user(text)]), (0, None))
+
     def test_skill_body_and_compact_summary_are_not_approval(self):
         self.write("src/other.py", "x = 2\n")
         transcript = [gate_a_call(),

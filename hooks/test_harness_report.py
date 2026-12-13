@@ -946,6 +946,12 @@ class TestEditTiming(ReportCase):
         self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("자율 레인 승인: Phase 3 까지"),
                                      *self.plan("t1")), ((0, 0), (1, 1)))
 
+    def test_approval_count_matches_the_guard_without_spaces(self):
+        """보고서의 승인 수와 가드가 켜지는 글은 같은 정규식이다."""
+        self.session([user("자율레인 승인: Phase 2 까지"), user("자율 레인 승인"), user("자율 레인 확인")])
+        row = self.rows()["s1"]
+        self.assertEqual((row["autonomous_approvals"], row["lane_loops"]), (2, 1))
+
     def test_batch_approval_of_an_earlier_plan_does_not_carry_over(self):
         self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("C~E 일괄"), *self.plan("t1")),
                          ((1, 1), (0, 0)))

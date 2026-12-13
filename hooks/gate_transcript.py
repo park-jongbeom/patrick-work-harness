@@ -31,7 +31,9 @@ import re
 
 GATE_SKILL = re.compile(r"(?:^|:)gate-([a-e])$")
 GATE_COMMAND = re.compile(r"<command-name>/(?:[\w-]+:)?gate-([a-e])</command-name>")
-AUTONOMOUS_APPROVAL = "자율 레인 승인"
+#: 띄어쓰기를 뺀 「자율레인 승인」도 같은 승인이다 — 사용자가 친 36회 중 2회가 그 꼴이었고 가드가 켜지지 않았다(LANE-PHRASE-SPACE-1,
+#: 2026-12-14). JSON 그대로의 줄에도 대 보므로 빈칸만 허용한다(`\s` 로 넓히면 줄과 푼 글의 답이 갈린다).
+AUTONOMOUS_APPROVAL = re.compile(r"자율 *레인 *승인")
 _TAGGED = re.compile(r"<([\w-]+)[^>]*>.*?</\1>", re.S)
 _PHASE_TARGET = re.compile(r"phase\s*(\d+)", re.I)
 
@@ -141,7 +143,7 @@ def _queued_human_texts(event):
 def lane_approval(transcript_path):
     """자율 레인 승인 상태 → `{"approved": bool, "target_phase": int | None}` (LANE-LOOP-1-a, 2026-11-23).
 
-    - 켜짐: 사용자 입력의 보이는 글에 「자율 레인 승인」이 있을 때. 같은 글의 `Phase N` 이 반복 목표다.
+    - 켜짐: 사용자 입력의 보이는 글에 「자율 레인 승인」(띄어쓰기 무관)이 있을 때. 같은 글의 `Phase N` 이 반복 목표다.
     - 꺼짐: 그 뒤 문구 없는 사용자 입력(사용자가 넘겨받음) · 직접 친 `/gate-a` · 목표 없는 승인에서 모델이 부른 gate-a.
       목표가 있으면 모델이 다음 사이클로 부른 gate-a 로는 꺼지지 않는다 — 꺼지면 둘째 사이클부터 범위 가드가 빠진다.
     스킬 본문(`isMeta`)·압축 요약(`isCompactSummary`)·하위 에이전트 줄·도구 결과는 사용자 입력이 아니다.
@@ -155,7 +157,7 @@ def lane_approval(transcript_path):
     try:
         with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
-                if "gate-" not in line and AUTONOMOUS_APPROVAL not in line and not (approved and (
+                if "gate-" not in line and not AUTONOMOUS_APPROVAL.search(line) and not (approved and (
                         ('"user"' in line and '"tool_use_id"' not in line) or '"queued_command"' in line)):
                     continue
                 try:
@@ -179,7 +181,7 @@ def lane_approval(transcript_path):
                         approved, target = False, None
                     elif not (event.get("isMeta") or event.get("isCompactSummary")) and _is_user_prompt(texts):
                         visible = " ".join(_TAGGED.sub("", t or "") for t in texts)
-                        if AUTONOMOUS_APPROVAL in visible:
+                        if AUTONOMOUS_APPROVAL.search(visible):
                             m = _PHASE_TARGET.search(visible)
                             approved, target = True, (int(m.group(1)) if m else None)
                         else:
