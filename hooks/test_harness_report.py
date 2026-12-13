@@ -750,11 +750,16 @@ def typed(name):
     return user(f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>")
 
 
-def loaded_note(name):
+#: 압축으로 앞 본문이 빠진 뒤의 안내(2.1.322~2.1.345 실제 기록) — 이 서버의 Gate 안내 402건 중 236건이 이 꼴이었다(2026-12-14)
+NOTE_EARLIER = ("Skill /{} was loaded earlier (see the invoked-skills reminder above); this is a NEW invocation — "
+                "follow those instructions now, including any setup steps.")
+
+
+def loaded_note(name, text="Skill /{} is already loaded above; instructions unchanged."):
     """같은 스킬을 같은 내용으로 다시 부르면 본문 대신 이 한 줄이 붙는다(2.1.312·2.1.319 실제 기록). 본문과 달리
     내용이 목록이 아니라 문자열이다 — 목록으로 만든 첫 시험은 통과했지만 실제 기록 7건을 하나도 세지 못했다."""
     return {"type": "user", "isMeta": True, "timestamp": "2026-10-23T10:00:02Z",
-            "message": {"content": f"Skill /{name} is already loaded above; instructions unchanged."}}
+            "message": {"content": text.format(name)}}
 
 
 def skill_call(tid, name, args=None):
@@ -886,12 +891,13 @@ class TestEditTiming(ReportCase):
                       assistant(tools=[("b1", "Bash", {"command": "sed -i s/a/b/ src/d.py"})]), tool_result("b1")])
         self.assertEqual(self.rows()["s1"]["edits"],
                          {"code": 6, "pre_approval": 1, "pre_approval_cycles": 1, "pre_approval_outside": 0,
-                          "outside_cycle": 2})
+                          "prior_approval": 0, "prior_approval_cycles": 0, "outside_cycle": 2})
 
     def test_session_without_gates_counts_no_outside_edits(self):
         self.session([user("고쳐줘"), *edit("e1", "/w/proj-a/src/app.py")])
         self.assertEqual(self.rows()["s1"]["edits"], {"code": 1, "pre_approval": 0, "pre_approval_cycles": 0,
-                                                      "pre_approval_outside": 0, "outside_cycle": 0})
+                                                      "pre_approval_outside": 0, "prior_approval": 0,
+                                                      "prior_approval_cycles": 0, "outside_cycle": 0})
 
     def test_files_outside_the_project_are_counted_apart(self):
         """임시 스크립트·메시지 파일은 프로젝트 코드가 아니다 — 받은 자료(2026-11-12)에서 승인 전 편집이 17회차 중 14회차였는데
@@ -910,7 +916,45 @@ class TestEditTiming(ReportCase):
         with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
             md = f.read()
         self.assertIn("## 코드 편집 시점", md)
-        self.assertIn("| proj-a | `s1` | 1 | 1 | 1 (1) | 0 | 0 |", md)
+        self.assertIn("| proj-a | `s1` | 1 | 1 | 1 (1) | 0 (0) | 0 | 0 |", md)
+
+    def timing(self, *events):
+        self.session([user("시작"), *events])
+        e = self.rows()["s1"]["edits"]
+        return (e["pre_approval"], e["pre_approval_cycles"]), (e["prior_approval"], e["prior_approval_cycles"])
+
+    def plan(self, tid, path="/w/proj-a/src/app.py"):
+        """모델이 부른 Gate A 와 그 뒤의 코드 편집 한 번 — 승인 문구도 다음 Gate 호출도 없다."""
+        return [*skill_call(tid, "gate-a"), body("gate-a", 500), *edit("e" + tid, path)]
+
+    def test_lane_approval_typed_before_the_plan_is_counted_apart(self):
+        """계획이 없을 때 친 「자율 레인 승인」은 앞으로의 계획에 대한 승인이다 — 실사용 1세션의 7회차가 「승인 전」으로 잡혔다(2026-12-14)."""
+        self.assertEqual(self.timing(*skill_call("g", "gate-e"), body("gate-e", 300),
+                                     user("내일 오전까지 자율 레인 승인할테니 계속 진행해라"), *self.plan("t1"),
+                                     user("다음 작업 계속 진행해라"), *self.plan("t2")), ((0, 0), (2, 2)))
+
+    def test_prior_lane_approval_ends_at_a_plan_approval_or_a_typed_gate_a(self):
+        self.assertEqual(self.timing(user("자율레인 승인한다"), *self.plan("t1"), user("Gate A 승인"), *self.plan("t2")),
+                         ((1, 1), (1, 1)))
+        self.assertEqual(self.timing(user("자율 레인 승인한다"), typed("gate-a"), body("gate-a", 500),
+                                     *edit("e1", "/w/proj-a/src/app.py")), ((1, 1), (0, 0)))
+
+    def test_lane_approval_of_a_waiting_plan_covers_only_that_plan(self):
+        """기다리는 계획에 준 승인은 그 계획 하나의 것이다(gate-a 승인 해석) — 다음 계획의 편집은 그대로 「승인 전」. 목표 Phase 가 있으면 반복이다."""
+        self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("자율 레인 승인"), *self.plan("t1")),
+                         ((1, 1), (0, 0)))
+        self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("자율 레인 승인: Phase 3 까지"),
+                                     *self.plan("t1")), ((0, 0), (1, 1)))
+
+    def test_batch_approval_of_an_earlier_plan_does_not_carry_over(self):
+        self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("C~E 일괄"), *self.plan("t1")),
+                         ((1, 1), (0, 0)))
+
+    def test_gate_call_answered_with_the_newer_note_is_seen(self):
+        """압축 뒤 다시 부른 스킬은 「was loaded earlier …」 로 답한다 — 못 알아보면 Gate C 를 부른 회차가 「승인 전」이 된다(2026-12-14)."""
+        self.assertEqual(self.timing(*skill_call("t1", "gate-a"), body("gate-a", 500), user("걔획대로 구현"),
+                                     *skill_call("t2", "gate-c"), loaded_note("gate-c", NOTE_EARLIER),
+                                     *edit("e1", "/w/proj-a/src/app.py")), ((0, 0), (0, 0)))
 
 
 class TestFreshReviewHeads(ReportCase):

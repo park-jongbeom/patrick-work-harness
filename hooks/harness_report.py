@@ -15,7 +15,7 @@
   - 압축(2.1.312~2.1.319 에서 확인, 2026-11-10): system `compact_boundary`(compactMetadata.trigger·preTokens), 요약은
     isCompactSummary 사용자 줄, 자동 압축 뒤 다시 붙은 스킬은 `invoked_skills` 첨부, 파일은 `file` 첨부
   - 스킬 다시 싣기: 본문은 「Base directory for this skill:」 로 시작하는 목록 모양 사용자 줄, 같은 내용의 재호출은
-    문자열 모양의 「Skill /x is already loaded above」 한 줄
+    문자열 모양의 「Skill /x is already loaded above」 한 줄, 압축 뒤에는 「Skill /x was loaded earlier …」(2.1.322~)
 
 결과에는 프로젝트 이름과 대화 내용 조각이 들어가므로 저장소 밖(기본 ~/.claude/harness-reports/)에 쓴다.
 
@@ -69,8 +69,9 @@ SPECIAL_NOTICES = {"tamper_session_commit": "이번 세션 커밋", "comprehensi
 HARNESS_SKILLS = {"gate-a", "gate-b", "gate-c", "gate-d", "gate-e", "audit", "doc-cleanup", "init", "harness-update",
                   "harness-feedback", "commit-up", "vault-ref"}
 SKILL_BODY = re.compile(r"^Base directory for this skill: (\S+)")
-#: 같은 스킬을 같은 내용으로 다시 부르면 본문 대신 붙는 한 줄(2.1.312·2.1.319 실제 기록) — 인자를 주거나 직접 입력하면 본문이 다시 실린다
-LOADED_NOTE = re.compile(r"^Skill /(?:[\w-]+:)?([\w-]+) is already loaded above")
+#: 같은 스킬을 같은 내용으로 다시 부르면 본문 대신 붙는 한 줄(2.1.312·2.1.319 실제 기록) — 인자를 주거나 직접 입력하면 본문이 다시 실린다.
+#: 압축으로 앞 본문이 빠진 뒤에는 「was loaded earlier …」 로 온다(2.1.322~2.1.345) — 이 서버의 Gate 안내 402건 중 236건(2026-12-14)
+LOADED_NOTE = re.compile(r"^Skill /(?:[\w-]+:)?([\w-]+) (?:is already loaded above|was loaded earlier)")
 #: 글자 → 토큰 어림. 세션 안에 깨끗하게 잰 적재(앞뒤 응답 사이에 압축이 없는 것)가 있으면 그 비율을, 없으면 이 값을 쓴다.
 #: 엔진 스킬 다섯 개의 본문 글자 수와 노트북 실측 적재량(2026-11-10)의 비가 0.40~0.52 였다.
 TOKENS_PER_CHAR = 0.45
@@ -78,6 +79,8 @@ TOKENS_PER_CHAR = 0.45
 #: 대기 중 입력(queued_command)은 뒤에 사용자 메시지로 다시 남지 않는다(이 서버 기록 305건 확인) — 여기서 센다.
 #: Gate A 승인 표지 — gate-a 가 승인으로 읽는 문구(「진행」「ok」 는 승인이 아니다). 다음 Gate 호출도 승인 뒤로 본다.
 APPROVAL_PHRASE = re.compile(r"Gate\s*A\s*승인|계획대로\s*구현|Gate\s*A\s*대로\s*구현|자율\s*레인\s*승인|[CD]\s*~\s*E\s*일괄")
+#: 계획보다 먼저 줄 수 있는 승인(APPROVAL-PRIOR-1, 2026-12-14). 일괄 승인은 눈앞의 계획 하나에 주는 것이라 넣지 않는다.
+LANE_APPROVAL = re.compile(r"자율\s*레인\s*승인")
 #: 코드 편집으로 세는 도구. Bash 로 쓴 편집(sed -i·리다이렉트)은 셀 수 없어 하한이다.
 CODE_EDIT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 
@@ -479,6 +482,7 @@ def read_session(path):
     reattached, gate_a_starts, dups, skill_calls, typed_at = [], [], set(), {}, {}
     present, reload, versions, fresh_heads = set(), collections.Counter(), set(), []
     reload_by = collections.defaultdict(collections.Counter)   # 스킬별 다시 싣기 방식(2026-11-12)
+    prior_lane = []                                 # 앞선 자율 승인의 켜짐·꺼짐: (seq, 켜짐?) — `_edit_timing` 이 읽는다
     gate_events, approvals, code_edits = [], [], []  # 승인 전 편집(2026-11-10): (seq, Gate 글자) · 승인 입력 seq · (코드 편집 seq, 프로젝트 안?)
     cwd = ""
     # 교훈 조회·재발(2026-11-18): 그때의 Gate 글자, Gate 별 조회 수, 조회로 보인 교훈 → [(순번, Gate)], 새 교훈 열쇠,
@@ -502,13 +506,21 @@ def read_session(path):
     def count_prompt(text):
         """사용자가 친 글 하나를 센다 — 직접 친 글과 작업 도중 친 사람 글(`queued_command`)이 함께 쓴다(LANE-LOOP-1-d).
         작업 도중 친 글은 뒤에 `user` 줄로 다시 남지 않는다 — 이 서버 기록 301개 중 9개 대화에 24건(2026-11-24)."""
+        visible = _TAGGED.sub("", text)
+        if "gate-a" in COMMAND_NAME.findall(text):
+            prior_lane.append((seq, False))         # 직접 친 /gate-a 는 사람이 계획을 보겠다는 것이다(`lane_approval` 과 같다)
+        if LANE_APPROVAL.search(visible):
+            # 기다리는 계획이나 하던 구현에 준 승인은 그 계획 하나의 것이다 — 계획이 없을 때 쳤거나 목표 Phase 가 붙어야 다음 계획까지 간다
+            if lesson_gate in "-e" or _PHASE_TARGET.search(visible):
+                prior_lane.append((seq, True))
+        elif APPROVAL_PHRASE.search(text):
+            prior_lane.append((seq, False))         # 계획마다 승인하기로 돌아왔다
         if APPROVAL_PHRASE.search(text):
             approvals.append(seq)
         row["user_prompts"] += 1
         row["cross_check_requests"] += "대조 검증" in text
         tally.prompt(text)
         row["batch_requests"] += ("C~E 일괄" in text) or ("D~E 일괄" in text)
-        visible = _TAGGED.sub("", text)
         if AUTONOMOUS_APPROVAL in visible:
             row["autonomous_approvals"] += 1
             row["lane_loops"] += bool(_PHASE_TARGET.search(visible))    # 목표 Phase 가 붙은 승인 = 반복
@@ -898,7 +910,7 @@ def read_session(path):
     # 카드 원장을 찾을 작업 폴더(FEEDBACK-DETAIL-1-b) — 이 PC 에서만 쓴다. 보낼 때는 지운다(PC 의 전체 경로)
     row["cwd"] = cwd
     row["cc_versions"] = sorted(versions, key=lambda v: (_version_key(v) or (), v))
-    row["edits"] = _edit_timing(gate_events, approvals, code_edits)
+    row["edits"] = _edit_timing(gate_events, approvals, code_edits, prior_lane)
     in_window = _date_window(row["first"], row["last"])
     recur_shown, unresolved, recur = collections.Counter(), 0, 0
     for snippet, (at, paths, bases) in recur_writes.items():
@@ -1021,18 +1033,24 @@ def _reason_head(text):
     return " / ".join(lines[:TEXT_KEEP])[:300]
 
 
-def _edit_timing(gate_events, approvals, code_edits):
+def _edit_timing(gate_events, approvals, code_edits, prior_lane=()):
     """코드 편집이 Gate 회차의 어디에서 났나. 바로 앞 Gate 가 A 이고 그 뒤 승인 입력이 없으면 「승인 전」, 바로 앞 Gate 가
     E 이거나 그 세션에서 Gate 를 아직 부르지 않았으면 「회차 밖」. Gate 를 한 번도 부르지 않은 세션은 회차 밖으로 세지 않는다.
-    승인 전 편집은 프로젝트 안의 파일만 센다 — 임시 스크립트·메시지 파일은 따로 센다(2026-11-12, 받은 자료에서 가를 수 없었다)."""
+    승인 전 편집은 프로젝트 안의 파일만 센다 — 임시 스크립트·메시지 파일은 따로 센다(2026-11-12, 받은 자료에서 가를 수 없었다).
+    계획이 나오기 전에 친 자율 승인이 켜져 있던 편집은 「승인 전」이 아니라 「앞선 자율 승인」으로 따로 센다(APPROVAL-PRIOR-1) —
+    지우지 않는 것은, 그 승인이 이 계획까지 덮는지는 사람이 봐야 할 때가 있기 때문이다."""
     events = sorted(gate_events)
     pre, pre_out, outside, cycles = 0, 0, 0, set()
+    prior, prior_cycles = 0, set()
     for at, inside in code_edits:
         last = next((g for g in reversed(events) if g[0] < at), None)
         if last is None:
             outside += bool(events)
         elif last[1] == "a" and not any(last[0] < a < at for a in approvals):
-            if inside:
+            if next((on for seen, on in reversed(prior_lane) if seen < at), False):
+                prior += inside
+                prior_cycles.update([last[0]] if inside else [])
+            elif inside:
                 pre += 1
                 cycles.add(last[0])
             else:
@@ -1040,7 +1058,8 @@ def _edit_timing(gate_events, approvals, code_edits):
         elif last[1] == "e":
             outside += 1
     return {"code": len(code_edits), "pre_approval": pre, "pre_approval_cycles": len(cycles),
-            "pre_approval_outside": pre_out, "outside_cycle": outside}
+            "pre_approval_outside": pre_out, "prior_approval": prior, "prior_approval_cycles": len(prior_cycles),
+            "outside_cycle": outside}
 
 
 def _context_accounting(calls, loads, boundaries, items, images, reattached, gate_a_starts, dups, reload):
@@ -1327,7 +1346,8 @@ METRICS = [
     ("Gate B 를 확인에서 알림으로 바꾼다", lambda rows: sum((r.get("gate_b") or {}).get("notified", 0) for r in rows), 10,
      "알림 Gate B 회차 수 — 「Gate B 질문 결과」 표의 알림 칸. 멈췄어야 했다는 지적은 사용자 확인"),
     ("외부 평가의 남은 항목 — 보존 권장을 90일로", lambda rows: sum((r.get("edits") or {}).get("pre_approval_cycles", 0) for r in rows),
-     None, "승인 전 코드 편집이 있던 Gate A 회차 수 — 「코드 편집 시점」 표, 판단은 갱신 뒤 하네스 세션 10개(이 결정의 예측 칸)"),
+     None, "승인 전 코드 편집이 있던 Gate A 회차 수 — 「코드 편집 시점」 표, 판단은 갱신 뒤 하네스 세션 10개(이 결정의 예측 칸). "
+     "옛 엔진의 행은 앞선 자율 승인 아래 회차도 여기에 든다(APPROVAL-PRIOR-1)"),
     ("외부 평가가 짚은 문서 과장과 꺼진 체크섬을", None, 3,
      "릴리스 자산 두 파일(`gh release view vX.Y.Z --json assets`)·설치 출력의 「SHA256 검증 완료」·린트 35·36 오탐 — 다음 릴리스 3회"),
     ("요약이 압축·회차 이월·문맥 출처를 센다", lambda rows: sum(1 for r in rows if _accounted(r)), 10,
@@ -1419,6 +1439,8 @@ METRICS = [
      "사용자 확인 — 두 작업 폴더의 /harness-update 실행에서 H 행 ❌·archive_note 질문, 갱신 뒤 블록 diff, 다시 돌린 H 행 ✅"),
     ("주간 추이 알림이 한 세션 몫이면", lambda rows: sum(1 for w in weekly_trend(rows)["total"] if w["cycles"] >= TREND_MIN_CYCLES), 8,
      "판정한 주(전체, 회차 10 이상) 수 — 「한 세션」 표시와 그 세션의 정체는 보고서 맨 위 「주간 추이」 알림 줄, 그 주의 실제 변화는 사용자 확인"),
+    ("승인 전 편집을 셀 때 계획보다 먼저 준 자율 승인을", lambda rows: sum(1 for r in rows if r.get("gates") and "prior_approval" in (r.get("edits") or {})), 20,
+     "새 칸이 있는 하네스 세션 수 — 승인 전·앞선 자율 승인 회차는 「코드 편집 시점」 표, 남은 승인 전 회차가 다른 말로 한 승인인지는 사용자 확인"),
 ]
 
 
@@ -2007,7 +2029,7 @@ def render(data, progress, projects_dir, since, ledgers=None):
                          f"{c['images']['count']} / {c['images']['resident']} |")
         lines.append(f"| 합계 | | {_top_sources(total, 8)} | {total_img['count']} / {total_img['resident']} |")
         lines += ["", "## 스킬 다시 싣기 (하네스 스킬)", "",
-                  "- 본문 전체가 다시 실린 방식. 같은 내용으로 Skill 도구를 다시 부르면 본문 대신 「already loaded」 한 줄이 붙는다.",
+                  "- 본문 전체가 다시 실린 방식. 같은 내용으로 Skill 도구를 다시 부르면 본문 대신 「already loaded」(압축 뒤에는 「was loaded earlier」) 한 줄이 붙는다.",
                   "- 겹친 적재 = 같은 스킬의 앞 사본이 아직 문맥에 있는데(그사이 압축 없음) 본문이 또 실린 것.", "",
                   "- 인자와 함께 실린 스킬 = Skill(인자 있음)으로 본문이 다시 실린 스킬과 횟수(상위 3). 인자를 주면 같은 스킬이라도 본문이 "
                   "통째로 다시 실린다.", "",
@@ -2028,14 +2050,19 @@ def render(data, progress, projects_dir, since, ledgers=None):
                   "- 코드 편집 = Write·Edit·MultiEdit·NotebookEdit 로 .md·.txt·.claude/ 밖의 파일을 바꾼 호출. Bash 로 쓴 편집은 세지 못한다(하한).",
                   "- 승인 = 「Gate A 승인」「계획대로 구현」「자율 레인 승인」「C~E 일괄」 입력 또는 다음 Gate 호출. 회차 밖 = 그 세션의 첫 Gate 전, "
                   "또는 Gate E 뒤(작은 수정을 Gate 없이 한 것일 수 있다 — 위반인지는 사람이 본다).", "",
+                  "- 앞선 자율 승인 = 계획이 없을 때 친 「자율 레인 승인」(또는 목표 Phase 가 붙은 승인) 아래에서, 그 계획을 따로 승인받지 않고 한 "
+                  "편집. 「Gate A 승인」류를 치거나 `/gate-a` 를 직접 치면 끝난다. 승인 전 편집 수에는 넣지 않는다(— 는 옛 엔진의 행).", "",
                   "- 승인 전 편집은 프로젝트 안의 파일만 센다. 임시 스크립트처럼 프로젝트 밖 파일은 「그중 밖」 칸에 따로 센다(— 는 이 칸을 "
                   "모르는 옛 엔진의 행).", "",
-                  "| 프로젝트 | 세션 | Gate A 회차 | 코드 편집 | 승인 전 편집(회차 수) | 회차 밖 편집 | 승인 전 프로젝트 밖 편집 |",
-                  "|---|---|---|---|---|---|---|"]
+                  "| 프로젝트 | 세션 | Gate A 회차 | 코드 편집 | 승인 전 편집(회차 수) | 앞선 자율 승인 편집(회차 수) | "
+                  "회차 밖 편집 | 승인 전 프로젝트 밖 편집 |",
+                  "|---|---|---|---|---|---|---|---|"]
         for r in timed:
             e = r["edits"]
             lines.append(f"| {r['project']} | `{r['session'][:8]}` | {r['gates'].split().count('a')} | {e['code']} | "
-                         f"{e['pre_approval']} ({e['pre_approval_cycles']}) | {e['outside_cycle']} | "
+                         f"{e['pre_approval']} ({e['pre_approval_cycles']}) | "
+                         + (f"{e['prior_approval']} ({e['prior_approval_cycles']})" if "prior_approval" in e else "—") +
+                         f" | {e['outside_cycle']} | "
                          f"{e.get('pre_approval_outside', '—')} |")
     lines += ["", "## Gate 순서 (세션별)", "",
               "- D 뒤 원장 없이 새 회차 = Gate D 다음 세션 원장 기록(`session_ledger.py append`) 없이 새 Gate A·B 로 넘어간 회차 — 원장과 "
