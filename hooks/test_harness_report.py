@@ -230,6 +230,13 @@ class TestEngineSourceAndGates(ReportCase):
 
 class TestCollection(ReportCase):
 
+    def test_project_name_of_a_session_moved_from_windows(self):
+        """REPORT-COUNT-1 — 노트북에서 옮겨 온 대화를 서버가 읽으면 `d:\\…` 전체가 이름이 되어 한 프로젝트가 둘로 갈렸다."""
+        for sid, cwd in (("w1", "d:\\Users\\u\\work\\site"), ("w2", "D:\\work\\site\\"), ("w3", "/w/site/")):
+            self.session([user("일", cwd=cwd)], sid=sid)
+        self.assertEqual({r["project"] for r in self.rows().values()}, {"site"})
+
+
     def test_tmp_projects_are_excluded_unless_asked(self):
         self.session([user("x")], project="-tmp-s8c-canary")
         self.session([user("y")])
@@ -646,6 +653,23 @@ class TestFreshReviewTraces(ReportCase):
         self.assertEqual(f["reviews"], 2)
         self.assertEqual((sorted(f["tokens"]), sorted(f["ms"])), ([40000, 100000], [180000, 360000]))
         self.assertEqual(f["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0"])   # 자리표시 줄은 기록이 아니다
+
+    def test_a_command_a_hook_blocked_is_not_a_review_run(self):
+        """REPORT-COUNT-1 — 받은 기록의 「알 수 없음」 13건 중 7건이 프로젝트 훅이 막아 돌지 않은 명령이었다. 다시 친 명령만 센다."""
+        blocked = "PreToolUse:Bash hook error: [python \"$CLAUDE_PROJECT_DIR/.claude/hooks/heredoc-guard.py\"]: " \
+                  "[heredoc-guard] `python -` 는 이 PC 에서 멈춥니다."
+        self.session([assistant(tools=[("b1", "Bash", {"command": self.RUN})]), tool_result("b1", blocked, error=True)]
+                     + self.run_script("f1", "발동 — R=6") + [self.write_record("w1")])
+        row = self.rows()["s1"]
+        self.assertEqual(row["fresh_review"]["fired"], 1)
+        self.assertNotIn("unknown", row["fresh_review"])
+        self.assertEqual(row["fresh_review"]["recorded"], 1)               # 기록은 돈 회차에 붙는다
+        self.assertEqual(row["guards"]["heredoc-guard.py"]["deny"], 1)     # 막은 일은 가드 표에 남는다
+
+    def test_only_blocked_review_commands_leave_no_review_trace(self):
+        self.session([assistant(tools=[("b1", "Bash", {"command": self.RUN})]),
+                      tool_result("b1", "PreToolUse:Bash hook error: [x]: 막음", error=True)])
+        self.assertFalse(self.rows()["s1"].get("fresh_review"))
 
     REC = "- **새 문맥 검토**: 지적 8 · 고침 8(내용 4) · 올림 0 · 반박 0"
 
@@ -1099,6 +1123,17 @@ class TestHookTexts(ReportCase):
         self.assertNotIn("알림 글 — 싣지 않는다", md)
         self.assertNotIn("오류 글 — 싣지 않는다", md)
 
+    def test_reasons_that_differ_only_in_a_count_are_one_rule(self):
+        """REPORT-COUNT-1 — 받은 기록에서 한 규칙이 「(1 work commit(s) …」부터 「(6 …」까지 여섯 줄이었다."""
+        self.assertEqual(hr._same_rule("[V] not yet (3 work commit(s) since)"), "[V] not yet (n work commit(s) since)")
+        for kept in ("R-12 위반", "exit 2", "[Errno 2] No such file", "Gate D (1차) 전", "(2) 둘째 규칙", "v1.30 (2026-12-08)"):
+            self.assertEqual(hr._same_rule(kept), kept)
+        old = {"project": "p", "session": "a" * 8, "guards": {},           # 옛 판이 나눠 보낸 행 — 한 세션은 한 번만 센다
+               "guard_reasons": {"VAULT": [["[V] not yet (1 work commit(s) since)", 2], ["[V] not yet (2 work commit(s) since)", 1]]}}
+        other = {**old, "session": "b" * 8, "guard_reasons": {"VAULT": [["[V] not yet (6 work commit(s) since)", 1]]}}
+        lines = [l for l in hr._hook_text_lines([old, other]) if l.startswith("- ")]
+        self.assertEqual(lines, ["- p VAULT — [V] not yet (n work commit(s) since) · 2세션 4회"])
+
     def test_prompts_between_an_approval_and_its_card_verdict(self):
         verdict = 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane_card.py" verdict --repo . 승인'
         self.session([user("자율 레인 승인"), user("카드 보여줘"), user("승인"),
@@ -1209,7 +1244,8 @@ class TestLaneLedgers(ReportCase):
         self.assertEqual(s, {"project": "repo", "cards": 4, "loop_cards": 1,
                              "verdicts": {"승인": 1, "심각": 1, "미판정": 2}, "follow_ups": {"fix": 1, "revert": 1},
                              "cards_with_follow_up": 2, "window_open": 1, "unread": 1,
-                             "first": "2026-11-01", "last": "2026-11-30"})
+                             "first": "2026-11-01", "last": "2026-11-30",
+                             "times": ["2026-11-01T01:00:00Z", "2026-11-05T01:00:00Z", "2026-11-10T01:00:00Z", "2026-11-30T01:00:00Z"]})
 
     def test_summaries_follow_the_sessions_working_folders_once_per_repository(self):
         repo = self.repo()
@@ -1222,9 +1258,46 @@ class TestLaneLedgers(ReportCase):
         log = os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
         summary = hr.lane_ledger_summary(self.repo(), now=self.NOW)
         title = lambda progress: next(p for p in progress if p["title"].startswith("사전 등록 — 자율 레인의"))
-        with_cards = title(hr.prediction_progress(log, [], ledgers=[summary, {**summary, "cards": 3}]))
+        with_cards = title(hr.prediction_progress(log, [], ledgers=[summary, {**summary, "cards": 3, "times": summary["times"][:3]}]))
         self.assertEqual((with_cards["countable"], with_cards["count"], with_cards["target"]), (True, 7, 20))
         self.assertEqual(title(hr.prediction_progress(log, []))["countable"], False)   # 옛 판의 받은 요약
+
+    def released(self):
+        """카드로 세는 결정 하나와 그것이 실린 1.30.1(12-08) — git 이 없는 폴더라 CHANGELOG 날짜로 판을 찾는다."""
+        log, changelog = (os.path.join(self.root, n) for n in ("DECISION_LOG.md", "CHANGELOG.md"))
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("### [2026-12-08] 레인 범위 가드는 기준 커밋보다 먼저 있던 파일을 뺀다\n- **결과**:\n")
+        with open(changelog, "w", encoding="utf-8") as f:
+            f.write("# Changelog\n\n## [1.31.0] - 2026-12-09\n\n## [1.30.1] - 2026-12-08\n\n## [1.29.0] - 2026-12-03\n")
+        return log, changelog
+
+    def test_cards_made_before_the_release_do_not_bring_the_check_point(self):
+        """REPORT-COUNT-1 — 12-08·09 에 낸 변경 넷이 그 전 카드까지 센 150장으로 「때가 됐다」고 나왔다(2026-12-14)."""
+        log, changelog = self.released()
+        times = ["2026-11-25T01:00:00Z", "2026-12-08T09:59:59Z", "2026-12-08T10:00:00Z", "2026-12-10T00:00:00Z"]
+        summary = {"project": "p", "cards": 4, "first": "2026-11-25", "last": "2026-12-10", "times": times}
+        count = lambda **kw: [(p["count"], p["undated"]) for p in hr.prediction_progress(
+            log, [], changelog=changelog, ledgers=[{**summary, **kw}])][0]
+        # 그 판을 건너뛰고 더 새 판을 깔았으면 그때부터다. 그 판 이상을 본 적이 없는 PC 의 카드는 세지 않는다
+        self.assertEqual(count(versions_seen={"1.29.0": "2026-12-03T00:00:00Z", "1.31.0": "2026-12-08T10:00:00Z",
+                                              "1.32.0": "2026-12-09T10:00:00Z"}), (2, 0))
+        self.assertEqual(count(versions_seen={"1.29.0": "2026-12-03T00:00:00Z"}), (0, 0))
+        self.assertEqual(count(), (3, 0))                                # 이 PC 의 보고서 — 판 시각이 없어 결정일부터
+        self.assertEqual(count(cards=5), (3, 1))                         # 시각을 못 읽은 카드 1장
+
+    def test_cards_without_times_are_shown_as_unknown_not_as_zero(self):
+        """시각을 보내지 않는 옛 판의 요약 — 모르는 수를 숨기면 「아직 카드가 없다」로 읽힌다."""
+        log, changelog = self.released()
+        seen = {"versions_seen": {"1.30.1": "2026-12-08T16:35:17Z"}}
+        ledgers = [{"project": "걸침", "cards": 123, "first": "2026-11-25", "last": "2026-12-09", **seen},
+                   {"project": "모두 뒤", "cards": 7, "first": "2026-12-10", "last": "2026-12-12", **seen},
+                   {"project": "모두 앞", "cards": 5, "first": "2026-11-25", "last": "2026-12-06", **seen},
+                   {"project": "첫날이 다음 날(지역 날짜)", "cards": 2, "first": "2026-12-09", "last": "2026-12-12", **seen}]
+        progress = hr.prediction_progress(log, [], changelog=changelog, ledgers=ledgers)
+        self.assertEqual([(p["count"], p["undated"]) for p in progress], [(7, 125)])
+        md = hr.render({"sessions": [], "bad_lines": 0, "failed_sessions": []}, progress, "받은 기록", "", ledgers=ledgers)
+        self.assertIn("| 7 (+시각 모름 최대 125) | 10 |", md)
+        self.assertIn("카드 시각을 보내지 않은 옛 판의 카드는", md)
 
     def test_local_report_reads_the_ledger_of_its_own_sessions(self):
         repo = self.repo()

@@ -59,6 +59,8 @@ NOTICE_TAG = re.compile(rf"^\[([A-Z0-9가-힣][{TAG_CHARS}]+)\]")
 #: JSON 으로 거부한 훅은 첨부 줄 없이 도구 결과 글로만 남고 명령이 없다(이 서버 기록 301개: 거부 첨부 0, 묻기 첨부 22,
 #: 2.1.307~2.1.330) — 글 머리의 꼬리표로 주인을 찾는다. 「[명령]: 」 꼴(`HOOK_ERROR`)과는 꼬리표 뒤가 공백인 것으로 갈린다.
 HOOK_DENY_TAG = re.compile(rf"^\w+:\w+ hook error: \[([A-Z0-9가-힣][{TAG_CHARS}]+)\] ")
+#: 어느 훅이든 실행 전에 막은 도구 결과의 글머리 — 그 명령은 돌지 않았다
+HOOK_BLOCKED = re.compile(r"^PreToolUse:\w+ hook error: ")
 COMMAND_NAME = re.compile(r"<command-name>/(?:[\w-]+:)?([\w-]+)</command-name>")
 AUTO_MODE_DENIAL = "denied by the Claude Code auto mode classifier"
 SAFETY_DENIAL = "denied by a built-in Claude Code safety check"
@@ -565,7 +567,8 @@ def read_session(path):
             if event.get("cwd"):
                 cwd = str(event["cwd"])
                 if not row["project"]:
-                    row["project"] = os.path.basename(cwd.rstrip("/"))
+                    # 윈도 PC 에서 옮겨 온 대화를 리눅스에서 읽으면 basename 이 `d:\\…` 전체를 이름으로 돌려준다
+                    row["project"] = re.split(r"[\\/]", cwd.rstrip("\\/"))[-1]
             kind = event.get("type")
             if kind == "assistant" and not event.get("isSidechain"):
                 message = event.get("message") or {}
@@ -733,6 +736,8 @@ def read_session(path):
                             images.extend((len(calls), seq) for p in parts if isinstance(p, dict) and p.get("type") == "image")
                         if tid in gate_calls and block.get("is_error"):
                             blocked += 1
+                        if HOOK_BLOCKED.match(plain):       # 돌지 않은 검토 명령은 실행도 회차도 아니다(REPORT-COUNT-1)
+                            fresh_calls.pop(tid, None)
                         if tid in fresh_calls:
                             first, verdict = _fresh_verdict(plain)
                             key = (("forced" if fresh_calls.pop(tid) else "fired") if verdict == "발동"
@@ -1013,6 +1018,13 @@ def _command_shape(command):
 #: 엔진 밖 훅 차단 사유 한 줄의 최대 길이 — 규칙을 알아볼 만큼만(GUARD-REASONS-1)
 GUARD_REASON_CHARS = 120
 COUNTER_MARK = re.compile(r"\b\d+/\d+")
+COUNT_IN_PAREN = re.compile(r"(?<=\()\d+(?= \w)")
+
+
+def _same_rule(line):
+    """횟수·개수만 다른 사유를 한 줄로 — 「종료 보류 1/2회」「2/2회」(이 서버 기록에서 한 규칙이 두 칸을 차지했다), 「(1 work
+    commit(s) …」「(6 work commit(s) …」(받은 기록에서 한 규칙이 여섯 줄이었다). 규칙 번호·종료 코드는 그대로 둔다."""
+    return COUNT_IN_PAREN.sub("n", COUNTER_MARK.sub("n/n", line))
 
 
 def _guard_reason(reasons, name, text):
@@ -1021,8 +1033,8 @@ def _guard_reason(reasons, name, text):
     if not name or name == "?" or name in ENGINE_HOOKS:
         return
     line = next((ln.strip() for ln in str(text or "").splitlines() if ln.strip()), "")
-    if line:     # 「종료 보류 1/2회」「2/2회」는 같은 규칙이다 — 횟수 표기는 묶는다(이 서버 기록에서 한 규칙이 두 칸을 차지했다)
-        reasons[name][COUNTER_MARK.sub("n/n", line)[:GUARD_REASON_CHARS]] += 1
+    if line:
+        reasons[name][_same_rule(line)[:GUARD_REASON_CHARS]] += 1
 
 
 def _reason_head(text):
@@ -1205,10 +1217,32 @@ def load_sessions(paths, since=None):
 # 제목 앞부분 → (세는 방법, 확인 시점의 목표, 설명). 세는 방법이 None 이면 이 스크립트로 셀 수 없고,
 # 설명이 자료 출처다. 새 결정을 기록하면 여기에 한 줄을 더한다 — 줄이 없거나 제목이 바뀌어 빗나가면
 # 시험(`TestMetricsCoverDecisionLog`)이 실패한다(REPORT-METRICS-COVER-1: 대기 66건 중 18건이 「미등록」이었다).
+def _cards_after(summary, shipped, date, releases):
+    """원장 요약 하나에서 그 결정이 실린 판 뒤의 카드 → (확인된 수, 시각을 몰라 가르지 못한 수). 세션 행(`_rows_after`)과 같은
+    규칙 — 받은 요약은 그 PC 가 그 판 이상을 처음 본 시각부터, 판 시각이 없는 요약(이 PC 의 보고서)은 결정일부터."""
+    since, seen = date, summary.get("versions_seen")
+    if seen and releases:
+        since = min((at for v, at in seen.items() if shipped and (_version_key(v) or ()) >= shipped), default=None)
+        if since is None:                       # 아직 릴리스하지 않았거나 그 PC 가 그 판을 쓴 적이 없다
+            return 0, 0
+    cards, times = summary.get("cards", 0), summary.get("times")
+    if times is not None:
+        return sum(1 for t in times if t[:19] >= since[:19]), max(0, cards - len(times))
+    # 시각 목록이 없는 옛 요약 — 첫·마지막 날짜는 그 PC 의 지역 날짜라 하루 여유를 두고, 걸치면 모른다고 한다
+    day, margin = datetime.date.fromisoformat(since[:10]), datetime.timedelta(days=1)
+    if (summary.get("first") or "") > (day + margin).isoformat():
+        return cards, 0
+    if (summary.get("last") or "9") < (day - margin).isoformat():
+        return 0, 0
+    return 0, cards
+
+
 def _cards():
-    """카드 원장 요약의 카드 수 — 예측표가 세션 행 대신 원장 요약을 넘긴다."""
-    def count(ledgers):
-        return sum(s.get("cards", 0) for s in ledgers)
+    """카드 원장 요약의 카드 수 — 예측표가 세션 행 대신 원장 요약을 넘긴다. 요약의 합을 그대로 쓰면 릴리스 전 카드까지 들어가
+    12-08·09 에 낸 변경 넷이 카드 150장으로 확인 시점에 닿은 것처럼 나왔다(REPORT-COUNT-1, 2026-12-14)."""
+    def count(ledgers, shipped, date, releases):
+        got = [_cards_after(s, shipped, date, releases) for s in ledgers]
+        return sum(sure for sure, _ in got), sum(unsure for _, unsure in got)
     count.ledger = True
     return count
 
@@ -1410,8 +1444,8 @@ METRICS = [
      "레인 가드 실행 오류 수 — 갱신한 PC 에서 0 이어야 한다(결정 때 9세션 33회, 모두 다른 드라이브). 쓰기 전 `ask` 수는 갱신 전과 비교"),
     ("레인 범위 가드는 Gate A 기능 명세", _cards(), 10,
      "자율 레인 카드 수(원장 요약) — 멈춤은 세션 행의 레인 가드 사유(`FEATURE_SPEC.md`·`DOC_INDEX.md` 0), 계획에 두 파일을 적는 우회가 사라지는지는 아카이브"),
-    ("자율 레인의 Bash 쓰기를 미리 막는 가드는", _cards(), 20,
-     "자율 레인 카드 수(원장 요약) — Bash 로 고친 계획 밖 파일은 카드 원장의 `scope_problems` 와 사용자 작업 일지, Gate E 대조를 지나간 일은 사람 확인"),
+    ("자율 레인의 Bash 쓰기를 미리 막는 가드는", lambda rows: sum(1 for r in rows if r.get("lane_approvals")), 20,
+     "자율 레인 승인이 있는 세션 수(확인 시점의 단위가 세션이다) — Bash 로 고친 계획 밖 파일은 카드 원장의 `scope_problems` 와 사용자 작업 일지, Gate E 대조를 지나간 일은 사람 확인"),
     ("새 회차를 앞 회차의 큰 대화에서 열면", _later_cycles, 30,
      "2회차 이상 사이클 수 — 그중 이월 100K 이상 비율(보고서 문맥 표의 회차 이월)과 알림 수(`fresh-cycle-notice.py` notice), 결정 때 29/38"),
     ("사용 요약이 프로젝트 가드의 차단 사유 첫 줄을", _guard_reason_sessions, 20,
@@ -1444,6 +1478,9 @@ METRICS = [
     ("주간 추이 알림이 한 프로젝트 몫이면", lambda rows: sum(1 for w in weekly_trend(rows)["total"] if w["cycles"] >= TREND_MIN_CYCLES), 8,
      "판정한 주(전체, 회차 10 이상) 수 — 「한 프로젝트」 표시와 그 프로젝트의 작업(Gate 밖 작업 등)은 보고서 맨 위 「주간 추이」 알림 줄, "
      "그 주의 실제 변화는 사용자 확인"),
+    ("사용 보고서가 카드 예측을 그 판 뒤의 카드만으로 세고", lambda rows: sum(
+        1 for r in rows for h in (r.get("fresh_review") or {}).get("unknown_heads") or [] if h.startswith("PreToolUse:")), None,
+     "훅이 막은 명령을 검토 실행으로 센 수 — 갱신한 PC 의 행에서 0 이어야 한다. 카드의 「시각 모름」은 이 표의 「지금」 칸"),
 ]
 
 
@@ -1551,7 +1588,7 @@ def _rows_after(sessions, shipped, date, releases):
 
 
 #: 자율 레인 카드 원장 요약(FEEDBACK-DETAIL-1-b, 2026-12-03) — 사전 등록(2026-10-22)의 지표(카드 판정, 14일 안의 되돌림·후속
-#: 수정)가 각 PC 의 원장과 git 에만 있어 받는 서버가 판정하지 못했다. 수만 싣는다 — 카드 ID·파일·커밋 제목은 싣지 않는다.
+#: 수정)가 각 PC 의 원장과 git 에만 있어 받는 서버가 판정하지 못했다. 수와 카드 시각만 싣는다 — 카드 ID·파일·커밋 제목은 싣지 않는다.
 FOLLOW_UP = re.compile(r"^\s*(fix|revert)\b", re.I)
 FOLLOW_DAYS = 14
 
@@ -1604,11 +1641,12 @@ def lane_ledger_summary(repo, now=None):
         follow.update(kinds)
         with_follow += bool(kinds)
     times = sorted(str(c.get("ts") or "") for c in cards)
+    dated = [t.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") for t in map(_card_time, cards) if t]
     return {"project": os.path.basename(os.path.normpath(repo)), "cards": len(cards),
             "loop_cards": sum(1 for c in cards if c.get("target") is not None),
             "verdicts": dict(collections.Counter(verdict_of.get(c.get("card_id")) or "미판정" for c in cards)),
             "follow_ups": dict(follow), "cards_with_follow_up": with_follow, "window_open": window_open,
-            "unread": unread, "first": times[0][:10], "last": times[-1][:10]}
+            "unread": unread, "first": times[0][:10], "last": times[-1][:10], "times": sorted(dated)}
 
 
 def lane_ledger_summaries(rows, now=None):
@@ -1652,8 +1690,9 @@ def prediction_progress(decision_log, sessions, changelog=None, ledgers=None):
             continue
         prefix, fn, target, source = metric
         if getattr(fn, "ledger", False):        # 카드 원장 요약으로 세는 예측 — 요약이 없으면(옛 판) 셀 수 없다
-            progress.append({"date": date, "title": title, "countable": ledgers is not None,
-                             "count": fn(ledgers) if ledgers is not None else None, "target": target, "source": source})
+            sure, unsure = fn(ledgers, shipped, date, releases) if ledgers is not None else (None, 0)
+            progress.append({"date": date, "title": title, "countable": ledgers is not None, "count": sure,
+                             "undated": unsure, "target": target, "source": source})
             continue
         progress.append({"date": date, "title": title, "countable": fn is not None,
                          "count": fn(rows) if fn else None, "target": target, "source": source})
@@ -1682,7 +1721,10 @@ def _hook_text_lines(sessions):
     blocked = collections.defaultdict(lambda: [0, 0])          # (프로젝트, 훅, 사유) → [세션 수, 횟수]
     for r in sessions:
         for name, heads in (r.get("guard_reasons") or {}).items():
+            same = collections.Counter()                       # 옛 판이 나눠 보낸 줄도 한 세션의 한 사유로
             for head, n in heads:
+                same[_same_rule(head)] += n
+            for head, n in same.items():
                 b = blocked[(r["project"], name, head)]
                 b[0] += 1
                 b[1] += n
@@ -2208,9 +2250,14 @@ def render(data, progress, projects_dir, since, ledgers=None):
         lines += ["", "## DECISION_LOG 대기 예측의 진행", ""]
         if any("engine_at_start" in r for r in sessions):
             lines += ["- 갱신 시각이 기록된 PC 의 세션은 그 결정이 든 릴리스 뒤에 시작한 세션만 센다(기록 전에 시작한 세션은 버전을 몰라 세지 않는다). 나머지는 결정일 뒤 활동한 세션.", ""]
+        if any(p.get("undated") for p in progress):
+            lines += ["- 카드도 그 PC 가 그 릴리스를 처음 본 뒤의 것만 센다. 카드 시각을 보내지 않은 옛 판의 카드는 「시각 모름 최대 N」으로 "
+                      "따로 적는다 — 그 PC 를 갱신하면 다음 전송부터 갈린다.", ""]
         lines += ["| 결정일 | 결정 | 지금 | 확인 시점 목표 | 자료 |", "|---|---|---|---|---|"]
         for p in progress:
             now = p["count"] if p["countable"] else "셀 수 없음"
+            if p.get("undated"):
+                now = f"{now} (+시각 모름 최대 {p['undated']})"
             lines.append(f"| {p['date']} | {p['title'][:60]} | {now} | {p['target'] if p['target'] is not None else '—'} | {p['source']} |")
     return "\n".join(lines) + "\n"
 

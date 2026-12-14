@@ -396,6 +396,7 @@ class TestCommands(FeedbackCase):
         self.assertNotIn("cwd", row)
         self.assertNotIn(self.root, text)
         self.assertNotIn("고객", text)                                   # 파일 이름·카드 ID 는 싣지 않는다
+        self.assertEqual(ledgers[0]["times"], ["2026-11-20T01:00:00Z"])  # 더 싣는 것은 카드 시각뿐이다(REPORT-COUNT-1)
         out = os.path.join(self.root, "out")
         rc, printed = self.run_script("receive", "--inbox", os.path.join(self.remote, "harness-inbox"), "--out", out)
         self.assertEqual(rc, 0, printed)
@@ -409,6 +410,35 @@ class TestCommands(FeedbackCase):
         newest = sorted(os.listdir(os.path.join(self.remote, "harness-inbox")))[-1]
         with open(os.path.join(self.remote, "harness-inbox", newest), encoding="utf-8") as f:
             self.assertEqual(json.loads(f.readline())["_meta"]["lane_ledgers"], [])
+
+    def test_receive_hands_each_ledger_the_versions_its_pc_saw(self):
+        """REPORT-COUNT-1 — 판 뒤의 카드만 세려면 보고서가 그 PC 의 「판을 처음 본 시각」을 알아야 한다. PC 마다 마지막 전송의 것."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        sys.path.insert(0, HERE)
+        import harness_report as hr
+
+        inbox = os.path.join(self.root, "inbox")
+        os.makedirs(inbox)
+        sends = [("a-1", "a", "2026-12-08T00:00:00Z", {"1.29.0": "2026-12-03T00:00:00Z"}, [{"project": "x", "cards": 1}]),
+                 ("a-2", "a", "2026-12-09T00:00:00Z", {"1.30.1": "2026-12-08T16:35:17Z"}, [{"project": "x", "cards": 2}]),
+                 ("b-1", "b", "2026-12-07T00:00:00Z", {"1.28.0": "2026-11-28T00:00:00Z"}, [{"project": "y", "cards": 3}])]
+        for name, pc, at, seen, ledgers in sends:
+            with open(os.path.join(inbox, name + ".jsonl"), "w", encoding="utf-8") as f:
+                f.write(json.dumps({"_meta": {"pc": pc, "sent_at": at, "versions_seen": seen, "lane_ledgers": ledgers}}) + "\n")
+        got = []
+
+        def read(args):
+            with open(args[args.index("--ledgers") + 1], encoding="utf-8") as f:
+                got.extend(json.load(f))
+            return 0
+
+        with mock.patch.object(hr, "main", read), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(load_module().cmd_receive(inbox), 0)
+        self.assertEqual(got, [{"project": "x", "cards": 2, "pc": "a", "versions_seen": {"1.30.1": "2026-12-08T16:35:17Z"}},
+                               {"project": "y", "cards": 3, "pc": "b", "versions_seen": {"1.28.0": "2026-11-28T00:00:00Z"}}])
 
     def test_excluded_projects_are_neither_counted_nor_sent(self):
         """다른 일의 고객 프로젝트 세션이 하네스를 쓰는 프로젝트의 훅을 타고 같이 나갔다(2026-11-13) — 설정에서 뺀 프로젝트는

@@ -250,7 +250,7 @@ def shareable(row):
 
 
 def lane_ledgers(rows):
-    """보낼 세션들의 저장소마다 자율 레인 카드 원장 요약(수만 — harness_report.lane_ledger_summary). 제외 목록의 프로젝트는
+    """보낼 세션들의 저장소마다 자율 레인 카드 원장 요약(수와 카드 시각만 — harness_report.lane_ledger_summary). 제외 목록의 프로젝트는
     빼고, 실패하면 빈 목록으로 보낸다(전송은 계속한다)."""
     import harness_report as hr
 
@@ -498,8 +498,8 @@ def cmd_receive(inbox=INBOX_DIR, out=""):
         if any("lane_ledgers" in m for m in metas.values()):
             ledger_file = os.path.join(tmp, "lane-ledgers.json")
             with open(ledger_file, "w", encoding="utf-8") as f:
-                json.dump([{**s, "pc": pc} for pc, m in sorted(metas.items()) for s in m.get("lane_ledgers") or []],
-                          f, ensure_ascii=False)
+                json.dump([{**s, "pc": pc, "versions_seen": m.get("versions_seen") or {}}     # 판 뒤의 카드만 세려고
+                           for pc, m in sorted(metas.items()) for s in m.get("lane_ledgers") or []], f, ensure_ascii=False)
             args += ["--ledgers", ledger_file]
         return hr.main(args + (["--out", out] if out else []))
     finally:
