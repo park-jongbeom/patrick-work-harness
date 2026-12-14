@@ -1441,6 +1441,9 @@ METRICS = [
      "새 칸이 있는 하네스 세션 수 — 승인 전·앞선 자율 승인 회차는 「코드 편집 시점」 표, 남은 승인 전 회차가 다른 말로 한 승인인지는 사용자 확인"),
     ("자율 레인 승인은 띄어쓰기를 빼고 쳐도", lambda rows: sum(1 for r in rows if r.get("gates")), 20,
      "하네스 세션 수 — 자율 승인 수와 레인 가드 사유는 보고서, 붙여 쓴 승인으로 잘못 멈췄는지는 사용자 확인"),
+    ("주간 추이 알림이 한 프로젝트 몫이면", lambda rows: sum(1 for w in weekly_trend(rows)["total"] if w["cycles"] >= TREND_MIN_CYCLES), 8,
+     "판정한 주(전체, 회차 10 이상) 수 — 「한 프로젝트」 표시와 그 프로젝트의 작업(Gate 밖 작업 등)은 보고서 맨 위 「주간 추이」 알림 줄, "
+     "그 주의 실제 변화는 사용자 확인"),
 ]
 
 
@@ -1799,14 +1802,19 @@ def _trend_flags(w, base_values, known):
                     and values[k] - base_values[k] >= TREND_FLOOR[k]]
 
 
+def _trend_amount(r, monday, key, known):
+    """그 세션이 그 주 지표의 분자에 보탠 몫(회차당 값이면 응답·차단·재발 수, 압축 수, 지적 수)."""
+    one = _trend_tally([r])[monday]
+    if key == "blocks":
+        return sum(v for name, v in one["blocks"].items() if known is None or name in known)
+    return one["n"][key]
+
+
 def _trend_lone(w, monday, flags, base_values, known):
     """알림마다 분자가 가장 큰 세션 하나를 빼고 다시 판정해, 그것만 빼도 알림이 사라지면 {지표: 그 세션} — DRIFT-LONE-1:
     W50 전체 알림(회차당 응답 237)은 응답 5,527 · Gate E 1 인 세션 하나의 몫이었는데(빼면 146) 「모델 쪽 변화 의심」으로 읽혔다."""
-    def amount(r, key):           # 그 세션이 이 지표의 분자에 보탠 몫(회차당 값이면 응답·차단·재발 수, 압축 수, 지적 수)
-        one = _trend_tally([r])[monday]
-        if key == "blocks":
-            return sum(v for name, v in one["blocks"].items() if known is None or name in known)
-        return one["n"][key]
+    def amount(r, key):
+        return _trend_amount(r, monday, key, known)
 
     lone = {}
     for key in flags:
@@ -1826,24 +1834,59 @@ def _trend_lone(w, monday, flags, base_values, known):
     return lone
 
 
+def _trend_lone_project(rows, weeks, monday, flags, known):
+    """한 세션 몫이 아닌 알림마다 그 주에 그 지표를 가장 크게 보탠 프로젝트 하나를 기준 주들에서도 빼고 다시 판정해, 그것만
+    빼도 알림이 사라지면 {지표: 그 프로젝트} — DRIFT-PROJECT-1: 2026-W50 전체 알림(회차당 응답 208 · 재발 0.44)은 Gate E 를
+    121회 중 5회 한 프로젝트가 응답 53% · 재발 58% 를 낸 몫이었는데(빼면 102 · 0.19), 세션 17개에 흩어져 한 세션 확인에
+    걸리지 않았다. 이번 주에서만 빼면 매주 높은 그 프로젝트가 올려 둔 기준과 나머지를 견주게 되므로 기준도 다시 잡는다."""
+    who = lambda r: r.get("project") or r.get("folder") or "?"     # weekly_trend 의 프로젝트 묶음과 같은 이름
+    if len({who(r) for r in weeks[monday]["rows"]}) < 2:
+        return {}
+    lone = {}
+    for key in flags:
+        share, cycles = collections.Counter(), collections.Counter()
+        for r in weeks[monday]["rows"]:
+            share[who(r)] += _trend_amount(r, monday, key, known)
+            cycles[who(r)] += (r.get("gates") or "").split().count("e")
+        top, amount = share.most_common(1)[0]
+        if amount <= 0:
+            continue
+        rest = _trend_tally([r for r in rows if who(r) != top])
+        if monday not in rest or rest[monday]["n"]["cycles"] < TREND_MIN_CYCLES:
+            continue              # 빼면 판정할 회차가 모자란다 — 한 프로젝트 몫인지 말할 수 없으니 알림을 그대로 둔다
+        values, still, base, _ = _trend_judge(rest, monday)
+        if base[key] is None or values[key] is None or key in still:
+            continue              # 기준 주가 모자라거나 값이 없어 판정할 수 없거나, 빼도 알림이 남는다
+        lone[key] = {"session": None, "project": top, "share": amount / sum(share.values()),
+                     "cycles": cycles[top], "without": values[key], "base": base[key]}
+    return lone
+
+
+def _trend_judge(weeks, monday):
+    """그 주의 (값, 알림, 기준, 비교할 가드) — 직전 주 가운데 회차가 넉넉한 주들의 중앙값과 견준다."""
+    before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
+    base = [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
+    known = set().union(*(b["seen"] for b in base)) if base else None   # 기준 주에 없던 가드는 비교에서 뺀다
+    base_values = {}
+    for key in TREND_LABELS:
+        got = [v for v in (_trend_values(b, known)[key] for b in base) if v is not None]
+        base_values[key] = statistics.median(got) if len(got) >= TREND_MIN_BASE else None
+    values, flags = _trend_flags(weeks[monday], base_values, known)
+    return values, flags, base_values, known
+
+
 def _trend_series(rows):
     weeks = _trend_tally(rows)
     series = []
     for monday in sorted(weeks):
         w = weeks[monday]
-        before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
-        base = [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
-        known = set().union(*(b["seen"] for b in base)) if base else None   # 기준 주에 없던 가드는 비교에서 뺀다
-        base_values = {}
-        for key in TREND_LABELS:
-            got = [v for v in (_trend_values(b, known)[key] for b in base) if v is not None]
-            base_values[key] = statistics.median(got) if len(got) >= TREND_MIN_BASE else None
-        values, flags = _trend_flags(w, base_values, known)
+        values, flags, base_values, known = _trend_judge(weeks, monday)
+        lone = _trend_lone(w, monday, flags, base_values, known)
+        lone.update(_trend_lone_project(rows, weeks, monday, [k for k in flags if k not in lone], known))
         year, week, _ = monday.isocalendar()
         model = (w["models"].most_common(1) or [("", 0)])[0][0]
         series.append({"week": f"{year}-W{week:02d}", "monday": monday.isoformat(), "cycles": w["n"]["cycles"],
-                       "values": values, "base": base_values, "flags": flags,
-                       "lone": _trend_lone(w, monday, flags, base_values, known),
+                       "values": values, "base": base_values, "flags": flags, "lone": lone,
                        "cc": max(w["cc"], key=_version_key, default=""), "model": model.replace("claude-", "", 1)})
     return series
 
@@ -1864,14 +1907,22 @@ def _trend_fmt(key, v):
 
 def _trend_lone_note(k, lone):
     without = "—" if lone["without"] is None else _trend_fmt(k, lone["without"])
+    if lone.get("session") is None:     # 한 프로젝트 몫(DRIFT-PROJECT-1) — 기준도 그 프로젝트를 빼고 다시 잡았으니 함께 적는다
+        return (f" ← 한 프로젝트 몫: {lone['project']} {lone['share']:.0%} · 회차 {lone['cycles']} "
+                f"(빼면 {without} · 기준 {_trend_fmt(k, lone['base'])}, 알림 아님)")
     return f" ← 한 세션 몫: {lone['project']} `{lone['session']}` {lone['share']:.0%} (빼면 {without}, 알림 아님)"
 
 
 def _trend_alert(w, who):
     lone = w.get("lone") or {}
-    flags = [k for k in w["flags"] if k not in lone]       # 까닭은 한 세션만의 몫이 아닌 알림으로 고른다(DRIFT-LONE-1)
-    if not flags:
+    flags = [k for k in w["flags"] if k not in lone]       # 까닭은 한 세션·한 프로젝트만의 몫이 아닌 알림으로 고른다
+    kinds = {"프로젝트" if v.get("session") is None else "세션" for v in lone.values()}
+    if not flags and kinds == {"세션"}:
         why = "한 세션이 끌어올렸다 — 모델·Claude Code 보다 그 세션(긴 대화·몰아 한 작업)부터 본다"
+    elif not flags and kinds == {"프로젝트"}:
+        why = "한 프로젝트가 끌어올렸다 — 모델·Claude Code 보다 그 프로젝트(Gate 밖 작업·작업 종류)부터 본다"
+    elif not flags:
+        why = "한 세션·한 프로젝트가 끌어올렸다 — 모델·Claude Code 보다 표시한 쪽부터 본다"
     elif "compactions" not in flags:
         why = "압축은 그대로다 — 모델 쪽 변화 의심"
     elif flags == ["compactions"]:
@@ -1908,6 +1959,8 @@ def _trend_lines(sessions):
            "판·설정부터, 그대로면 모델 쪽을 의심한다. 가드 차단은 기준 주에 흔적이 있는 가드만 센다(새로 넣은 가드는 비교에서 뺀다).",
            "- 「한 세션」 = 그 지표에 가장 크게 보탠 세션 하나만 빼도 알림이 사라진다 — 모델·Claude Code 보다 그 세션부터 보고, "
            "까닭(압축 등)은 남은 알림으로만 고른다.",
+           "- 「한 프로젝트」 = 한 세션으로 설명되지 않을 때, 그 지표에 가장 크게 보탠 프로젝트 하나를 기준 주까지 빼고 다시 판정하면 "
+           "알림이 사라진다 — 회차는 적은데 응답·재발이 많으면 Gate 밖 작업이 많은 것이다. 모델·Claude Code 보다 그 프로젝트부터 본다.",
            "", "| 주 | 회차 | " + " | ".join(TREND_LABELS.values()) + " | Claude Code | 주 모델 |",
            "|---|---|---|---|---|---|---|---|---|"]
     for w in trend["total"][-TREND_WEEKS:]:
@@ -1916,7 +1969,8 @@ def _trend_lines(sessions):
             v = w["values"][k]
             cells.append("—" if v is None else _trend_fmt(k, v)
                          + (f" ⚠ ({_trend_fmt(k, w['base'][k])})" if k in w["flags"] else "")
-                         + (" 한 세션" if k in w["lone"] else ""))
+                         + ((" 한 프로젝트" if w["lone"][k].get("session") is None else " 한 세션")
+                            if k in w["lone"] else ""))
         out.append(f"| {w['week']} ({w['monday'][5:]}~) | {w['cycles']} | " + " | ".join(cells)
                    + f" | {w['cc'] or '—'} | {w['model'] or '—'} |")
     out += ["", "**최근 두 주 알림**", ""] + (trend_alerts(trend) or ["- 없음"])

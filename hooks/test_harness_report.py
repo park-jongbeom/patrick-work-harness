@@ -1918,6 +1918,45 @@ class TestWeeklyTrend(ReportCase):
         self.assertIn("모델 쪽", alert)
         self.assertIn("한 세션", alert)
 
+    def test_flag_that_one_project_carries_over_several_sessions_is_marked_as_that_project(self):
+        """W50 전체 알림(회차당 응답 208 · 재발 0.44)은 Gate E 를 121회 중 5회 한 프로젝트가 응답 53% · 재발 58% 를 낸
+        몫이었다 — 세션 17개에 흩어져 한 세션 확인에 걸리지 않았고, 빼면 102 · 0.19 라 알림이 아니다(2026-12-14 받은 기록,
+        DRIFT-PROJECT-1)."""
+        base = [self.row(w, project=p, e=e, calls=c) for w in (47, 48) for p, e, c in (("p", 10, 1000), ("big", 1, 100))]
+        rows = base + [self.row(49)] + [self.row(49, e=1, calls=1500, project="big") for _ in range(3)]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual(w["flags"], ["calls"])
+        lone = w["lone"]["calls"]
+        self.assertEqual((lone["session"], lone["project"], lone["cycles"]), (None, "big", 3))
+        self.assertAlmostEqual(lone["share"], 4500 / 5500)
+        self.assertAlmostEqual(lone["without"], 100)
+        alert = hr.trend_alerts(hr.weekly_trend(rows))[0]
+        self.assertIn("한 프로젝트 몫: big 82% · 회차 3 (빼면 100 · 기준 100, 알림 아님)", alert)
+        self.assertIn("한 프로젝트가 끌어올렸다", alert)
+        self.assertNotIn("모델 쪽", alert)
+        self.assertIn("⚠ (100) 한 프로젝트 |", "\n".join(hr._trend_lines(rows)))
+
+    def test_project_high_every_week_does_not_hide_a_rise_in_the_others(self):
+        """이번 주에서만 빼면 매주 높은 프로젝트(600)가 올려 둔 기준(350)과 나머지(500)를 견주어 알림이 지워진다 — 나머지는
+        제 기준(100)의 다섯 배인데. 기준 주에서도 빼고 다시 잡으므로 표시하지 않는다."""
+        base = [self.row(w, project=p, calls=c) for w in (47, 48) for p, c in (("p", 1000), ("big", 6000))]
+        rows = base + [self.row(49, calls=5000)] + [self.row(49, e=e, calls=c, project="big")
+                                                     for e, c in ((4, 2400), (3, 1800), (3, 1800))]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], w["lone"]), (["calls"], {}))
+        alert = hr.trend_alerts(hr.weekly_trend(rows))[0]
+        self.assertIn("전체", alert)
+        self.assertIn("모델 쪽", alert)
+        self.assertNotIn("한 프로젝트", alert)
+
+    def test_project_flag_stays_when_removing_the_project_leaves_too_few_cycles(self):
+        """빼면 회차가 10 아래라 판정할 수 없다 — 「알림 아님」으로 적지 않고 알림을 그대로 둔다(한 세션 확인과 같은 규칙)."""
+        base = [self.row(w, project=p, e=e, calls=c) for w in (47, 48) for p, e, c in (("p", 10, 1000), ("big", 1, 100))]
+        rows = base + [self.row(49, e=6, calls=600)] + [self.row(49, e=3, calls=1500, project="big") for _ in range(3)]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], w["lone"]), (["calls"], {}))
+        self.assertNotIn("한 프로젝트", hr.trend_alerts(hr.weekly_trend(rows))[0])
+
     def test_each_project_is_judged_on_its_own(self):
         rows = [self.row(w, project=p) for w in (46, 47) for p in ("p1", "p2")]
         rows += [self.row(48, project="p1", calls=3000), self.row(48, project="p2")]
