@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2070,6 +2071,50 @@ class TestWeeklyTrend(ReportCase):
             hr.main(["--sessions", path, "--out", out])
         with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
             return buf.getvalue(), f.read()
+
+
+class TestShippedVersions(unittest.TestCase):
+    """결정이 실린 판을 git 에 한 번에 묻는다 (2026-12-15) — 커밋마다 `git describe` 를 따로 부르면 실제 결정 기록에서
+    한 번에 1.2초(커밋 108개)였고, 이 파일의 시험 19개가 그것을 되풀이해 25초 중 24초를 썼다."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t"}
+        git = lambda *a: subprocess.run(["git", "-C", self.repo, *a], check=True, capture_output=True, env=env,
+                                        stdin=subprocess.DEVNULL)
+        git("init", "-q")
+        self.log = os.path.join(self.repo, "DECISION_LOG.md")
+        for day, title, tag in (("01", "가", "v1.0.0"), ("02", "나", "v1.1.0"), ("03", "다", None)):
+            self.add(day, title)
+            git("add", "DECISION_LOG.md")
+            git("commit", "-qm", f"docs: {title}")
+            if tag:
+                git("tag", tag)
+        self.add("04", "라")                     # 커밋하지 않은 줄
+
+    def add(self, day, title):
+        with open(self.log, "a", encoding="utf-8") as f:
+            f.write(f"### [2026-12-{day}] {title}\n- **결과**:\n")
+
+    def test_asks_git_once_for_all_commits(self):
+        real = subprocess.run
+        with mock.patch.object(subprocess, "run", side_effect=real) as run:
+            got = hr.shipped_versions(self.log)
+        self.assertEqual(got, {"### [2026-12-01] 가": "1.0.0", "### [2026-12-02] 나": "1.1.0",
+                               "### [2026-12-03] 다": "", "### [2026-12-04] 라": ""})
+        self.assertEqual(run.call_count, 2, "blame 한 번 · describe 한 번 — 커밋마다 부르면 보고서 시험이 다시 느려진다")
+
+    def test_an_answer_short_by_one_line_falls_back_to_the_date_guess(self):
+        real = hr._git
+
+        def short(repo, *args):
+            out = real(repo, *args)
+            return "".join(out.splitlines(keepends=True)[:-1]) if args[0] == "describe" else out
+
+        with mock.patch.object(hr, "_git", side_effect=short):
+            self.assertIsNone(hr.shipped_versions(self.log))   # 짝이 밀린 판보다 결정일 짐작이 낫다
 
 
 if __name__ == "__main__":

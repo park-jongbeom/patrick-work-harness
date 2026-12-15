@@ -1483,6 +1483,9 @@ METRICS = [
      "훅이 막은 명령을 검토 실행으로 센 수 — 갱신한 PC 의 행에서 0 이어야 한다. 카드의 「시각 모름」은 이 표의 「지금」 칸"),
     ("시험 파일의 실행 줄은 하나이고 파일 맨 끝에", None, None,
      "엔진 저장소 git log — 시험 파일을 고친 커밋과 그 사이 린트 규칙 41 실패, 아카이브의 파일 하나만 돌린 「N 통과」 줄"),
+    ("결정이 실린 판을 git 에 한 번에 묻는다", None, None,
+     "엔진 저장소에서 `python3 hooks/test_harness_report.py` 걸린 시간과 DECISION_LOG 제목 수 · 이 커밋 앞 "
+     "`shipped_versions` 와 지금 것의 제목 → 판 대조"),
 ]
 
 
@@ -1533,20 +1536,12 @@ def shipped_versions(decision_log):
     """결정 제목 줄 → 그 줄이 처음 들어간 릴리스 태그의 버전. git 이 없거나 저장소가 아니면 None(결정일로 짐작한다).
 
     결정일로 짐작하면 같은 날 릴리스가 여럿일 때 가장 이른 것으로 묶였다 — 11-10 결정 넷은 1.19.0~1.20.0 에 실렸는데 1.18.0
-    으로 잡혔다(2026-11-12). 커밋했지만 아직 릴리스하지 않은 결정은 빈 값이다(실린 판이 없다)."""
-    import subprocess
+    으로 잡혔다(2026-11-12). 커밋했지만 아직 릴리스하지 않은 결정은 빈 값이다(실린 판이 없다).
 
+    커밋을 한 번에 묻는다 — 커밋마다 `git describe` 를 따로 부르면 커밋 108개에 1.0초가 걸렸다(2026-12-15). `--always` 로
+    판에 아직 실리지 않은 커밋도 한 줄을 받는다. 받은 줄 수가 커밋 수와 다르면 짝을 믿을 수 없으므로 None 이다."""
     folder, name = os.path.split(os.path.abspath(decision_log))
-
-    def git(*args):
-        p = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", stdin=subprocess.DEVNULL, timeout=60)
-        return p.stdout if p.returncode == 0 else None
-
-    try:
-        blame = git("blame", "--line-porcelain", "--", name)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    blame = _git(folder, "blame", "--line-porcelain", "--", name)
     if not blame:
         return None
     heads, commit = {}, None
@@ -1555,14 +1550,15 @@ def shipped_versions(decision_log):
             commit = line.split()[0]
         elif line.startswith("\t### [") and commit:
             heads[line[1:].strip()] = commit
-    out, tags = {}, {}
-    for head, commit in heads.items():
-        if commit not in tags:
-            found = None if set(commit) == {"0"} else git("describe", "--contains", "--match", "v[0-9]*", commit)
-            m = re.match(r"v(\d+(?:\.\d+)*)", (found or "").strip())
-            tags[commit] = m.group(1) if m else ""
-        out[head] = tags[commit]
-    return out
+    commits, tags = sorted({c for c in heads.values() if set(c) != {"0"}}), {}
+    if commits:                                 # 인자 없이 부르면 HEAD 를 묻는다
+        lines = (_git(folder, "describe", "--contains", "--always", "--match", "v[0-9]*", *commits) or "").splitlines()
+        if len(lines) != len(commits):
+            return None
+        for c, line in zip(commits, lines):
+            m = re.match(r"v(\d+(?:\.\d+)*)", line.strip())
+            tags[c] = m.group(1) if m else ""
+    return {head: tags.get(c, "") for head, c in heads.items()}
 
 
 def _rows_after(sessions, shipped, date, releases):
