@@ -246,6 +246,10 @@ def shareable(row):
     # 가드마다 3개, 한 줄 120자까지만 행에 실리고, 경로·파일 이름은 여기서 지운다. 제외 목록의 프로젝트는 행째 빠진다.
     if row.get("guard_reasons"):
         out["guard_reasons"] = {name: [[redact(h), n] for h, n in heads] for name, heads in row["guard_reasons"].items()}
+    # 「엔진 후보」로 표시한 새 교훈의 이유 줄(ENGINE-CAND-1-a-1, 사용자 선택 2026-12-15) — 세션당 5개, 한 줄 120자까지만 행에
+    # 실리고, 경로·파일 이름은 여기서 지운다. 교훈 제목·세션 ID 는 싣지 않는다.
+    if row.get("engine_candidates"):
+        out["engine_candidates"] = [[day, redact(why)] for day, why in row["engine_candidates"]]
     return out
 
 

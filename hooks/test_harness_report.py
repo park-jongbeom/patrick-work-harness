@@ -1533,7 +1533,62 @@ class TestLessonTraces(ReportCase):
         self.session([self.start(), new, self.shell("w2", anchor)])
         self.assertEqual(self.rows()["s1"]["lessons"]["new"], 1)
 
-    LEDGER = 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session_ledger.py" append --base abc --model m'
+    def test_engine_candidate_reasons_come_from_new_lessons_only(self):
+        """ENGINE-CAND-1-a-1 — 이 서버 기록에서 「범위: 엔진 후보:」 줄을 쓴 도구 호출 13건 중 11건이 Bash(heredoc · 파이썬 문자열)였고,
+        3건은 이미 있던 항목을 고친 것(범위 줄만 바꾼 Edit · 범위 줄을 자리 문자열로 쓴 스크립트)이었다(2026-12-15)."""
+        topics = os.path.join(self.proj, self.TOPICS)
+        edit = assistant(tools=[("w1", "Edit", {"file_path": topics, "old_string": "# 실행 환경\n", "new_string":
+                                                "# 실행 환경\n\n## [2026-10-23] S-9 — 새 교훈\n- **적용 조건**: c\n"
+                                                "- **범위**: 엔진 후보: Edit 로 쓴 이유\n"})])
+        heredoc = (f"cat >> {self.TOPICS} <<'EOF'\n\n## [2026-10-23] S-9 — 둘째\n- **적용 조건**: d\n"
+                   "- **범위**: 프로젝트 (엔진 후보 아님 — 이 저장소의 시험 도구)\n\n"
+                   "## [2026-10-23] S-9 — 셋째\n- **적용 조건**: e\n- **범위**: 엔진 후보: heredoc 둘째 항목의 이유\nEOF")
+        script = ("python3 - <<'EOF'\np='docs/rules/error_topics/testing.md'; s=open(p).read()\n"
+                  "s += \"\\n## [2026-10-24] S-9 — 넷째\\n- **적용 조건**: f\\n- **범위**: 엔진 후보: 문자열 안의 이유\\n\"\n"
+                  "open(p,'w').write(s)\nEOF")
+        rescope = assistant(tools=[("w4", "Edit", {"file_path": topics, "old_string": "- **적용 조건**: b\n",
+                                                   "new_string": "- **적용 조건**: b\n- **범위**: 엔진 후보: 고쳐 쓴 이유\n"})])
+        anchor = ("python3 - <<'EOF'\np='docs/rules/error_topics/runtime_env.md'; s=open(p).read()\n"
+                  "a='- **범위**: 엔진 후보: 자리만 찾은 이유'\ns=s.replace(a, a + ' (보충)')\nopen(p,'w').write(s)\nEOF")
+        old_day = assistant(tools=[("w6", "Write", {"file_path": os.path.join(self.proj, "docs/rules/error_topics/old.md"),
+                                                     "content": "## [2026-10-01] S-0 — 옛 날짜\n- **적용 조건**: g\n"
+                                                                "- **범위**: 엔진 후보: 기간 밖 이유\n"})])
+        self.session([self.start(), edit, self.shell("w2", heredoc), self.shell("w3", script), rescope,
+                      self.shell("w5", anchor), old_day])
+        row = self.rows()["s1"]
+        self.assertEqual(row["engine_candidates"], [["2026-10-23", "Edit 로 쓴 이유"], ["2026-10-23", "heredoc 둘째 항목의 이유"],
+                                                    ["2026-10-24", "문자열 안의 이유"]])
+        self.assertEqual(row["lessons"]["new"], 4)                  # 새 교훈 수는 그대로 — 범위가 「프로젝트」인 항목도 센다
+
+    def test_engine_candidates_reach_the_report_once(self):
+        """같은 항목을 다시 써도, 다른 대화가 같은 항목을 실어도 보고서에는 한 번 — 받는 폴더에는 같은 세션이 보낼 때마다 다시 온다."""
+        write = lambda tid: assistant(tools=[(tid, "Edit", {
+            "file_path": os.path.join(self.proj, self.TOPICS), "old_string": "# 실행 환경\n",
+            "new_string": "# 실행 환경\n\n## [2026-10-23] S-9 — 새 교훈\n- **적용 조건**: c\n- **범위**: 엔진 후보: 두 번 쓴 이유\n"})])
+
+        def printed():
+            out, buf = tempfile.mkdtemp(), io.StringIO()
+            self.addCleanup(shutil.rmtree, out, True)
+            with contextlib.redirect_stdout(buf):
+                hr.main(["--projects-dir", self.root, "--out", out])
+            return buf.getvalue(), open(os.path.join(out, "report.md"), encoding="utf-8").read()
+
+        self.session([self.start()], sid="s0")
+        shown, md = printed()
+        self.assertNotIn("엔진 후보 교훈", shown)                   # 없으면 화면 줄도 절도 없다
+        self.assertNotIn("### 엔진 후보 교훈", md)
+        self.session([self.start(), write("w1"), write("w2")])
+        self.session([self.start(), write("w3")], sid="s2")
+        self.assertEqual(self.rows()["s1"]["engine_candidates"], [["2026-10-23", "두 번 쓴 이유"]])
+        shown, md = printed()
+        self.assertIn("엔진 후보 교훈 1건", shown)
+        self.assertIn("### 엔진 후보 교훈", md)
+        self.assertRegex(md, r"\n- 2026-10-23 \S+ — 두 번 쓴 이유\n")
+        self.assertEqual(md.count("두 번 쓴 이유"), 1)
+        segment = {"session": "s1", "project": "p", "segment": "1.37.0", "engine_candidates": [["2026-10-23", "부분 행"]]}
+        self.assertEqual(hr.engine_candidates([segment]), [])          # 버전별 부분 행은 예측에만 쓴다
+
+    LEDGER ='python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session_ledger.py" append --base abc --model m'
 
     def test_cycles_left_without_a_ledger_row(self):
         """원장은 Gate E 에서 쓰인다 — Gate E 를 스킬 없이 이어 해 원장을 쓴 회차는 빠진 것이 아니다(이 서버 5건 중 2건, 2026-11-18)."""

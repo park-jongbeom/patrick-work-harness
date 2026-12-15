@@ -154,6 +154,13 @@ LEDGER_OUT = re.compile(r"세션 원장 기록:[^\n]*?사람 지적 (\d+)건")
 LESSON_HEADING_SCRIPT = re.compile(r"""(?:^|\\n|["'])#{2,4}[ \t]+\[(\d{4}-\d{2}-\d{2})\][ \t]*([^\n"'\\]*)""", re.M)
 RECUR_LINE = re.compile(r"^[ \t]*[-*][ \t]+\*\*재발\*\*[ \t]*[:：][ \t]*(\[\d{4}-\d{2}-\d{2}\][^\n\"'\\]{0,30})", re.M)
 RECUR_LINE_SCRIPT = re.compile(r"""(?:^|\\n|["'])[ \t]*[-*][ \t]+\*\*재발\*\*[ \t]*[:：][ \t]*(\[\d{4}-\d{2}-\d{2}\][^\n"'\\]{0,30})""", re.M)
+#: 「엔진 후보」 교훈의 이유 줄(ENGINE-CAND-1-a-1, 2026-12-15) — gate-e 가 표시만 하고 엔진 쪽으로 모으는 단계가 없어, 이 서버에서
+#: 읽을 수 있는 10건 중 5건이 엔진 문서에 한 번도 나오지 않았다. 새 항목 제목 아래의 범위 줄만 읽는다 — 이미 있던 항목을 고친 쓰기
+#: (이 서버 기록 13건 중 3건)는 새 후보가 아니다. 「엔진 후보」 바로 뒤에 콜론이 있어야 한다 — 「프로젝트 (엔진 후보 아님 …)」은 아니다.
+#: 행에는 이유 한 줄만, 보낼 때 경로·파일 이름을 지운다(harness-feedback-sync `shareable`).
+ENGINE_SCOPE = re.compile(r"^[ \t]*[-*][ \t]+\*\*범위\*\*[ \t]*[:：][ \t]*엔진 후보[ \t]*[:：][ \t]*([^\n]+)", re.M)
+ENGINE_SCOPE_SCRIPT = re.compile(r"""(?:^|\\n|["'])[ \t]*[-*][ \t]+\*\*범위\*\*[ \t]*[:：][ \t]*엔진 후보[ \t]*[:：][ \t]*([^\n"'\\]+)""", re.M)
+ENGINE_CAND_KEEP = 5        # 세션당 — 이 서버 기록의 최대는 3건(2026-12-15)
 TOPICS_PATH = re.compile(r"""[^\s"'`=(),;<>|]*error_topics[\\/][^\s"'`(),;<>|\\/]+\.md""")
 CD_DIR = re.compile(r"""^\s*cd\s+["']?([^\s"';&]+)""")
 PS_WRITE = re.compile(r"\b(?:Set-Content|Add-Content|Out-File)\b", re.I)     # PowerShell 의 파일 쓰기(셸 쓰기 표지와 함께 본다)
@@ -488,6 +495,7 @@ def read_session(path):
     # 교훈 조회·재발(2026-11-18): 그때의 Gate 글자, Gate 별 조회 수, 조회로 보인 교훈 → [(순번, Gate)], 새 교훈 열쇠,
     # 새로 쓴 재발 줄(날짜와 앞 30자) → (순번, 교훈 파일 경로들, 기준 폴더들)
     lesson_gate, lookups, shown, new_lessons, recur_writes = "-", collections.Counter(), {}, set(), {}
+    engine_cands = {}                               # 새 교훈의 「엔진 후보」 (날짜, 이유) — 쓴 순서대로(ENGINE-CAND-1-a-1)
     lookup_calls = set()                            # lessons_lookup.py 를 부른 Bash·PowerShell 호출
     lane_next_calls = set()                         # lane_card.py next 를 부른 Bash·PowerShell 호출 — 그 결과의 판정만 센다
     lane_card_calls = set()                         # card --target 호출 — 권한 거절·실패로 오류가 돌아오면 사이클에서 뺀다
@@ -647,10 +655,16 @@ def read_session(path):
                             for m in (RECUR_LINE_SCRIPT if shell else RECUR_LINE).finditer(written):
                                 if m.group(1).strip() not in old:
                                     recur_writes.setdefault(m.group(1).strip(), (seq, topic_paths, bases))
-                            for m in (LESSON_HEADING_SCRIPT if shell else LESSON_HEADING).finditer(written):
+                            heads = list((LESSON_HEADING_SCRIPT if shell else LESSON_HEADING).finditer(written))
+                            for i, m in enumerate(heads):
                                 # 새 항목은 적용 조건 칸과 함께 쓴다 — 스크립트가 자리를 찾으려 인용한 옛 제목은 아니다
                                 if "**적용 조건**" in written[m.end():] and (m.group(2).strip()[:20] or "?") not in old:
                                     new_lessons.add(_lesson_key(m.group(1), m.group(2)))
+                                    # 그 항목의 범위 줄 — 다음 제목 앞까지만 본다(한 명령에 항목 둘을 쓴 기록이 있다)
+                                    body = written[m.end():heads[i + 1].start() if i + 1 < len(heads) else len(written)]
+                                    scope = (ENGINE_SCOPE_SCRIPT if shell else ENGINE_SCOPE).search(body)
+                                    if scope:
+                                        engine_cands.setdefault((m.group(1), scope.group(1).strip()[:GUARD_REASON_CHARS]))
                     if name in WRITE_TOOLS or name == "Bash":      # Bash 는 쓰기 표지가 있을 때만 글이 나온다
                         target, texts = _written_texts(name, inp)
                         states = [v for t in texts for v in STATUS_LINE.findall(t)] if "CURRENT_SESSION" in target else []
@@ -931,6 +945,8 @@ def read_session(path):
     row["gates_written"] = " ".join(written_gates)
     row["lessons"] = {"lookups": dict(lookups), "shown": len(shown), "new": sum(1 for k in new_lessons if in_window(k[0])),
                       "recur": recur, "recur_shown": dict(recur_shown), "recur_unresolved": unresolved}
+    # 「엔진 후보」 이유 줄은 따로 — `lessons` 는 수만 둔다(ENGINE-CAND-1-a-1). 비어도 둔다(칸이 있으면 이 판 이후의 행이다)
+    row["engine_candidates"] = [[day, why] for day, why in engine_cands if in_window(day)][:ENGINE_CAND_KEEP]
     out_guards = {}
     for name, counter in guards.items():
         entry = {k: v for k, v in counter.items() if v}
@@ -1506,6 +1522,9 @@ METRICS = [
      "(글자 검색에는 「위임 조건 아님」 오탐이 있다)"),
     ("버전 커밋 제목도 한글로 쓴다", None, None,
      "git log — 이 결정 뒤 버전 커밋(버전 3파일만 바꾼 커밋) 제목 중 한글 없는 수 · 엔진 저장소 대화 기록 audit 4번 줄의 버전 커밋 WARN"),
+    ("사용 요약이 새 교훈의 「엔진 후보」", lambda rows: sum(len(r.get("engine_candidates") or []) for r in rows), 5,
+     "행에 실린 「엔진 후보」 이유 줄 수 — 빠짐은 이 서버에서 읽을 수 있는 교훈 저장소의 같은 기간 새 「엔진 후보」와 대조, "
+     "처리는 DECISION_LOG·SESSION_INDEX next_action 에서 본다"),
 ]
 
 
@@ -1718,10 +1737,20 @@ def prediction_progress(decision_log, sessions, changelog=None, ledgers=None):
 
 
 # ── 출력 ───────────────────────────────────────────────────────────────
+def engine_candidates(sessions):
+    """「엔진 후보」 교훈(ENGINE-CAND-1-a-1) → [(항목 날짜, 프로젝트, 이유)] — 부분 행은 빼고, 같은 것은 한 번, 최근 날짜부터."""
+    return sorted({(day, r.get("project") or r.get("folder") or "?", why)
+                   for r in sessions if not r.get("segment") for day, why in r.get("engine_candidates") or []}, reverse=True)
+
+
 def _hook_text_lines(sessions):
-    """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a), 프로젝트 가드 차단 사유(GUARD-REASONS-1)
-    — 이 칸이 있는 행만."""
+    """엔진 훅 오류 글·레인 가드 사유·자율 승인 뒤 사람 입력 (FEEDBACK-DETAIL-1-a), 프로젝트 가드 차단 사유(GUARD-REASONS-1),
+    「엔진 후보」 교훈(ENGINE-CAND-1-a-1) — 이 칸이 있는 행만."""
     out = []
+    cands = engine_candidates(sessions)
+    if cands:
+        out += ["", "### 엔진 후보 교훈 (교훈 「범위」 줄의 이유 · 항목 날짜, 최근부터 — 엔진에 올릴지는 엔진 저장소에서 정한다)", ""]
+        out += [f"- {day} {project} — {why}" for day, project, why in cands]
     # HOOK-ERR-DATE-1(2026-12-10): 날짜가 없어 v1.17.6 에서 고친 오류 346회가 지금 고칠 일로 읽혔다 — 세션 기간을 싣고 최근 세션부터.
     errs = sorted(((r, name, e) for r in sessions for name, e in (r.get("hook_errors") or {}).items()),
                   key=lambda x: x[0].get("last") or "", reverse=True)
@@ -2316,6 +2345,9 @@ def main(argv=None):
     print(f"보고서: {os.path.join(out, 'report.md')} (세션 {len(data['sessions'])}개)")
     alerts = trend_alerts(weekly_trend(data["sessions"]))       # 받은 기록으로 보고서를 만들 때 바로 보이게
     print("\n".join(["주간 추이 알림:"] + alerts) if alerts else "주간 추이 알림 없음")
+    cands = engine_candidates(data["sessions"])      # 표시만 하고 모으는 단계가 없었다(ENGINE-CAND-1-a-1) — 받을 때 바로 보이게
+    if cands:
+        print(f"엔진 후보 교훈 {len(cands)}건 — 보고서 「엔진 후보 교훈」 절")
     return 0
 
 

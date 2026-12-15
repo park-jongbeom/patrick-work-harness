@@ -395,6 +395,27 @@ class TestCommands(FeedbackCase):
         self.assertNotIn("someone", text)
         self.assertNotIn("고객", text)
 
+    def test_engine_candidate_reasons_leave_without_paths(self):
+        """ENGINE-CAND-1-a-1(사용자 선택 2026-12-15) — 「엔진 후보」로 표시한 새 교훈의 이유 줄만 보낸다. 경로·파일 이름은 지우고,
+        교훈 제목은 보내지 않는다."""
+        day = now_ts()[:10]
+        entry = (f"\n## [{day}] S-9 — 고객사 보고서 교훈\n- **적용 조건**: 보고서를 만들 때\n"
+                 "- **범위**: 엔진 후보: D:\\Users\\someone\\client\\고객_보고서.md 를 열 때 훅이 멈춘다\n")
+        events = [{"type": "user", "timestamp": now_ts(), "cwd": "/w/proj", "message": {"content": "일"}},
+                  {"type": "assistant", "timestamp": now_ts(), "message": {"content": [
+                      {"type": "tool_use", "id": "e1", "name": "Edit", "input": {
+                          "file_path": "/w/proj/docs/rules/error_topics/runtime_env.md", "old_string": "# 실행 환경\n",
+                          "new_string": "# 실행 환경\n" + entry}}]}}]
+        self.session("s1", events)
+        self.configured()
+        self.assertEqual(self.run_script("send")[0], 0)
+        with open(os.path.join(self.remote, "harness-inbox", self.received()[0]), encoding="utf-8") as f:
+            text = f.read()
+        row = json.loads(text.splitlines()[1])
+        self.assertEqual(row["engine_candidates"], [[day, "<경로> 를 열 때 훅이 멈춘다"]])
+        self.assertNotIn("someone", text)
+        self.assertNotIn("고객", text)
+
     def test_lane_ledger_summaries_go_in_the_meta_and_reach_the_report(self):
         """FEEDBACK-DETAIL-1-b — 카드 원장 요약은 첫 줄(_meta)에 수만 싣는다. 행의 작업 폴더(전체 경로)는 보내지 않는다."""
         sys.path.insert(0, HERE)

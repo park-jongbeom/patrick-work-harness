@@ -18,7 +18,8 @@ effort: low
   the harness is dropped (hook name and count stay) — except the first line of a block reason (up to 3 per hook, 120 characters,
   paths and file names removed), sent to find project rules worth turning into scripts — paths and file names in harness notices become `<경로>`·`<파일>`, and
   the folder name (the PC's full path) is emptied. Engine hooks' own error text (last line) and lane-guard reasons go with
-  their paths and file names removed; for an unreadable fresh-review run only the output line count and the command's
+  their paths and file names removed, and so does the reason of each new lesson marked `- **범위**: 엔진 후보: …` (up to 5
+  per session, 120 characters, never the lesson title) so the engine maintainer sees it; for an unreadable fresh-review run only the output line count and the command's
   shape (program names, no arguments or quoted text) go — never the command or its output. One file per send, first line = PC name,
   time, reason, engine version, when each engine version was first seen on this PC, and per project an autonomous-lane card
   ledger summary — counts only (cards, verdicts, unjudged, `fix`·`revert` commits on a card's files within 14 days); no card
