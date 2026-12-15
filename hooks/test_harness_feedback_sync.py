@@ -220,6 +220,23 @@ class TestHookDecides(FeedbackCase):
         self.assertEqual([(r["session"], r["segment"], r["engine_at_start"], r["user_prompts"], r["folder"]) for r in segs],
                          [("long", "0.9.5", "0.9.5", 1, "")])
 
+    def test_the_part_after_an_update_keeps_the_session_project(self):
+        """부분 행은 세션(전체 행)의 프로젝트 이름을 단다(2026-12-15) — 대화가 갱신 뒤 다른 폴더로 옮겨 가면 부분 행만 그 폴더
+        이름을 달아, 제외 목록에 넣은 프로젝트 이름이 받은 기록에 실렸다. 제외 검사는 전체 행에만 한다."""
+        early = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        mid = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.session("moved", [{"type": "user", "timestamp": early, "cwd": "/w/proj", "message": {"content": "일"}},
+                               {"type": "user", "timestamp": now_ts(), "cwd": "/w/client-secret", "message": {"content": "뒤"}}])
+        self.configured(versions_seen={"0.9.0": "2000-01-01T00:00:00Z", "0.9.5": mid})
+        self.assertEqual(self.run_script("exclude", "*client-secret*")[0], 0)
+        self.assertEqual(self.run_script("send")[0], 0)
+        with open(os.path.join(self.remote, "harness-inbox", self.received()[0]), encoding="utf-8") as f:
+            text = f.read()
+        rows = [json.loads(x) for x in text.splitlines() if x.strip()][1:]
+        self.assertEqual([(r["session"], r.get("segment") or "", r["project"]) for r in rows],
+                         [("moved", "", "proj"), ("moved", "0.9.5", "proj")])
+        self.assertNotIn("client-secret", text.lower())
+
     def test_fewer_sessions_wait_until_fourteen_days(self):
         self.plain("s1")
         self.configured()

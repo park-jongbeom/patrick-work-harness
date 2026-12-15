@@ -1157,7 +1157,10 @@ def version_segments(path, row, seen):
     """갱신 전에 열어 갱신 뒤에도 이어 쓴 대화 → 버전마다 「그 버전을 처음 본 뒤」 부분만 다시 센 행들 (2026-11-12).
 
     받은 자료의 하네스 대화 둘이 11-09 에 열려 11-12 까지 이어져(응답 1,600개 안팎), 세션 시작 버전으로 거르는 예측표가
-    갱신 뒤 사건까지 모두 버렸다. 그 시각 이후 줄만 담은 임시 사본을 같은 방식으로 읽는다 — 문맥 표에는 쓰지 않고 예측에만 쓴다."""
+    갱신 뒤 사건까지 모두 버렸다. 그 시각 이후 줄만 담은 임시 사본을 같은 방식으로 읽는다 — 문맥 표에는 쓰지 않고 예측에만 쓴다.
+
+    프로젝트 이름은 사본의 첫 작업 폴더가 아니라 세션(전체 행)의 것을 받는다 — 대화가 중간에 다른 폴더로 옮겨 가면 부분 행만
+    그 폴더 이름을 달아, 전체 행으로 거르는 제외 목록의 프로젝트 이름까지 받은 기록에 실렸다(2026-12-15)."""
     out = []
     first, last = (row.get("first") or "")[:19], (row.get("last") or "")[:19]
     for version, at in sorted((seen or {}).items(), key=lambda kv: kv[1]):
@@ -1178,7 +1181,7 @@ def version_segments(path, row, seen):
             seg, _ = read_session(part)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-        seg.update(session=row.get("session"), segment=version, folder=row.get("folder", ""))
+        seg.update(session=row.get("session"), segment=version, folder=row.get("folder", ""), project=row.get("project", ""))
         out.append(seg)
     return out
 
@@ -1486,6 +1489,8 @@ METRICS = [
     ("결정이 실린 판을 git 에 한 번에 묻는다", None, None,
      "엔진 저장소에서 `python3 hooks/test_harness_report.py` 걸린 시간과 DECISION_LOG 제목 수 · 이 커밋 앞 "
      "`shipped_versions` 와 지금 것의 제목 → 판 대조"),
+    ("보내는 부분 행은 세션 전체 행의 프로젝트 이름을 받는다", None, None,
+     "받은 파일 — PC 마다 이 판으로 보낸 첫 파일에서 세션별 전체 행과 부분 행(`segment`)의 `project` 가 다른 줄 수"),
 ]
 
 
