@@ -89,6 +89,9 @@
  41. 시험 파일(`hooks/test_*.py`)의 실행 줄(`if __name__ == "__main__":`)은 하나이고 파일의 마지막 문장이다 — 그 아래에 붙인 시험은
      파일을 바로 돌리면 돌지 않고도 「OK」로 끝나고, 전체 러너는 파일을 불러와 돌려 이것을 못 본다 (2026-12-15 — 세 파일에서 시험
      324개 중 223개가 이렇게 빠졌고, 작업 기록의 「보고서 시험 59 통과」가 일부만 돌린 수였다).
+ 42. 큰 변경의 `/code-review`(R-14)는 Gate C 끝에서 돈다 — gate-c Step 1 이 리뷰를 부르고 `코드 리뷰:` 줄을 남기며, gate-d 3-B 는 gate-c 를
+     가리키고 같은 이름의 줄을 인용한다 (2026-12-15 — Gate D 에서 돌면 시험 파일이 읽기 전용이라, 리뷰로 코드를 고친 세션 14개 중 6개가
+     고친 것의 시험을 다음 세션으로 넘겼다. 줄 이름이 어긋나면 Gate D 가 줄을 못 찾아 리뷰를 한 번 더 돌린다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -628,6 +631,21 @@ class EngineLint(unittest.TestCase):
                 found.append(f"{rel}:{body[runs[0]].lineno}: 실행 줄 아래 {after.lineno}행부터"
                              f"({getattr(after, 'name', type(after).__name__)} …)는 바로 돌리면 돌지 않는다")
         self.assertEqual(found, [], "시험 파일의 실행 줄은 하나이고 맨 끝이어야 한다:\n" + "\n".join(found))
+
+    def test_escalated_review_runs_at_the_end_of_gate_c(self):
+        label = "코드 리뷰:"
+        gate_c = (ROOT / "skills" / "gate-c" / "SKILL.md").read_text(encoding="utf-8")
+        start, end = gate_c.find("1. **Based on the Gate A"), gate_c.find("2. After implementation")
+        self.assertTrue(0 <= start < end, "gate-c Step 1·2 머리를 못 찾음 — 이 단언의 기준을 고친다")
+        step1 = gate_c[start:end]
+        self.assertIn("/code-review", step1, "gate-c Step 1 이 확대 리뷰를 부르지 않음 — 고친 것의 시험이 Gate D 에서 막힌다")
+        self.assertIn(label, step1, "gate-c Step 1 이 리뷰 줄 이름을 정하지 않음")
+        gate_d = (ROOT / "skills" / "gate-d" / "SKILL.md").read_text(encoding="utf-8")
+        start, end = gate_d.find("## 3-B."), gate_d.find("**Inline checklist")
+        self.assertTrue(0 <= start < end, "gate-d 3-B 머리를 못 찾음 — 이 단언의 기준을 고친다")
+        review = gate_d[start:end]
+        self.assertIn("gate-c/SKILL.md", review, "gate-d 3-B 가 리뷰를 돌린 Gate C 를 가리키지 않음")
+        self.assertIn(label, review, "gate-d 3-B 가 gate-c 와 다른 줄 이름을 찾는다 — 리뷰가 두 번 돈다")
 
 
 if __name__ == "__main__":

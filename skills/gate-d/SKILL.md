@@ -52,13 +52,9 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 
 ## 3-B. Code Review·Security Check (ECC code-review + security-review)
 
-**Escalation trigger (R-14, scale review depth to blast radius)**: before running the inline 7-item checklist below, check whether **either** condition applies:
-- The R/V/D decomposition recorded in `${CURRENT_SESSION_FILE}`'s Dashboard (per gate-a's "Dashboard Required Fields" — the R value from Gate A's own Step 0-A-a scoring, **not** Gate D's re-scored row) has R-axis total **≥ 6** (the same threshold Gate A uses for Opus promotion — new architecture/algorithm/security-policy decisions), **or**
-- changed files **> 7** (same count already computed for the R-12 scope guard in Gate A)
+**Escalated review (R-14)**: when Gate A's R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here in place of the 7-item table — do not run it again. No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). Skill unavailable, or not triggered (most sessions) → the inline checklist below.
 
-**If triggered** → check whether the `/code-review` Skill is available in this environment (it is a Claude Code client capability, **not something this harness bundles or guarantees** — a project installing this harness may not have it). **If available**, invoke it (effort: `medium` when one condition holds, `high` when both hold) against the Gate C diff instead of the inline checklist below, then fold its findings into this Step's output (finding count·severity replace the 7-item table). **If unavailable**, fall back to the inline 7-item checklist below — never skip the review because a skill is missing. **If not triggered at all** → run the inline 7-item checklist below as-is (this is the default path for most sessions — small/standard changes don't need multi-agent review overhead).
-
-> Why this escalation → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
+> Why at Gate C, and why escalate → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
 
 **Inline checklist (default path, and fallback when `/code-review` is unavailable)** — check the 7 items below against the Gate C changed files, and record the result at the end of the summary output.
 

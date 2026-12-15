@@ -289,9 +289,11 @@ rejected, which the approval reader cannot see because it lives only in the tool
 `pending`, paste it and STOP. Any message the user types during the loop also ends it: answer that message instead.
 Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
-## §Code-Review Escalation Rationale (Gate D 3-B)
+## §Code-Review Escalation Rationale (Gate C end · R-14)
 
 `/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than a single-pass 7-item self-check, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and always keep the inline checklist as the guaranteed fallback.
+
+Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test files as read-only (R-2-G; the test-write guard asks first, the autonomous lane forbids it), so a fix made after a Gate D review rarely brought its test. Across 19 sessions on one machine that delegated the review, 14 changed code because of it: 6 pushed the tests for those fixes to a later session, 4 checked them only with a throwaway script, and 4 wrote them in the same session — one of them had moved the review to the end of Gate C. In the autonomous lane, 2 of 2 Gate D reviews that changed code pushed their tests on. Two projects recorded the same cause in three lessons. Gate C still runs no tests: the review reads the diff, and the tests for its fixes run with the rest in Gate D.
 
 ## §Deliverable Document Checks (Gate D — a document someone else will read)
 
