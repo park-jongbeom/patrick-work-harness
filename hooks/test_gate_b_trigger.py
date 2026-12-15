@@ -177,6 +177,23 @@ class TestCommandLine(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(line.startswith("판정 불가 — "), line)
 
+    def write(self, text):
+        path = os.path.join(self.root, "CURRENT_SESSION.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_doc_without_this_plan_says_to_write_it_first(self):
+        """Gate A 가 계획을 문서에 쓰기 전에 돌리면 지난 세션이 남긴 짧은 문서를 읽는다 — 실행 353회 중 28회(2026-12-15)."""
+        stub = ("# 현재 세션 상태\n\n> **세션 ID**: OLD-1\n> **현재 상태**: ✅E 완료 (2026-12-15)\n\n## 대시보드\n\n"
+                "| 항목 | 값 |\n|------|-----|\n| 현재 Gate | ✅E 완료 |\n| 변경 파일 | 4 |\n")
+        self.assertEqual(self.run_main(self.write(stub)),
+                         (0, "판정 불가 — 세션 문서의 Gate A 블록에 변경 파일 절이 없음(계획을 문서에 쓴 뒤 다시 돌린다)"))
+
+    def test_unreadable_list_keeps_its_own_line(self):
+        doc = plan().replace("### 변경 파일\n", "### 변경 파일\n1. db/migrations/1.sql — 백틱 없음\n")
+        self.assertEqual(self.run_main(self.write(doc)), (0, "판정 불가 — 변경 파일 목록을 읽지 못함"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

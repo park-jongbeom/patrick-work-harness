@@ -43,7 +43,8 @@
      말하지 않는다 (2026-11-05).
 
  22. Gate B 의 발동 판정은 스크립트가 낸다 — gate-a·gate-b 가 `gate_b_trigger.py` 를 부르고, 옛 3단계 위험 분류를 쓰지 않는다 (2026-11-05 —
-     표에 migration 이 있어도 모델이 운영 마이그레이션을 「일반」으로 판정했다).
+     표에 migration 이 있어도 모델이 운영 마이그레이션을 「일반」으로 판정했다). gate-a 는 계획을 문서에 쓰는 Step 2 뒤에 부른다
+     (2026-12-15 — 쓰기 전에 돌려 실행 353회 중 28회가 「판정 불가」).
 
  23. 은퇴한 훅은 돌아오지 않는다 — 파일·hooks.json·NEW_HOOKS 에 없고, install.sh 가 남은 배선을 지우고, sync-from-source.sh 가 원본에서 다시 들여오지
      않고, /harness-update 가 프로젝트 배선을 지운다 (2026-11-05). 스킬은 은퇴한 훅을 쓰는 것처럼 말하지 않는다.
@@ -373,6 +374,10 @@ class EngineLint(unittest.TestCase):
         for name in ("gate-a", "gate-b"):
             text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
             self.assertIn("gate_b_trigger.py", text, name + " 가 판정 스크립트를 부르지 않음")
+        gate_a = (ROOT / "skills" / "gate-a" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("2. Update the plan document", gate_a, "gate-a Step 2 머리를 못 찾음 — 이 단언의 기준을 고친다")
+        self.assertGreater(gate_a.find("gate_b_trigger.py"), gate_a.find("2. Update the plan document"),
+                           "gate-a 가 계획을 문서에 쓰기(Step 2) 전에 판정 스크립트를 부름 — 판정기는 파일을 읽는다")
         found = hits(r"Large blast radius|General risk|general risk or large|AI self-explains|폭발반경 大→|Pass after retry\s*/",
                      files=list((ROOT / "skills").rglob("*.md")))
         self.assertEqual(found, [], "옛 위험 분류:\n" + "\n".join(found))

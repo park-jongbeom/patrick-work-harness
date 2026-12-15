@@ -213,7 +213,7 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
    - **기존 구현 참조 경로** (Pre-Plan investigation result; "없음" if none)
    - Execution order (based on dependencies)
    - Risks and responses (concrete cause + response method)
-   - **이해도 게이트 발동 판정** (COMPREHEND-GATE-1) — once `### 변경 파일` and `### 이해 브리핑` are written, run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_b_trigger.py" "${CURRENT_SESSION_FILE}"` and copy its one line (「발동 — …」 or 「미발동 — …」). On firing, the comprehension gate is performed as **Gate B** (`/gate-b`) after Gate A approval (the comprehension gate is integrated into Gate B — no separate standalone skill). Criteria → `gate-b/SKILL.md §Step 0`.
+   - **이해도 게이트 발동 판정** (COMPREHEND-GATE-1) — the script's one line (「발동 — …」 or 「미발동 — …」), added in Step 2. On firing, **Gate B** (`/gate-b`) runs after Gate A approval. Criteria → `gate-b/SKILL.md §Step 0`.
    - **미니멀리즘 래더 점검** (R-4-6) — per new file·method·abstraction, the rung number at which it stops (e.g. `MatchScoreCalculator 신규 — 래더 7칸(rung 2·3·4·5 불가 확인)`); the "0-Ladder" result above. If 0 new items, 「N/A (신규 추상화 없음)」 1 line
    - **주장-근거 대조 점검** (HARNESS-CLAIM-EVIDENCE-1) — the "0-Claim" result above. If ⓒ = 0 after promotion, 「주장-근거 대조 ✅ (ⓒ 0건)」 1 line; otherwise list each unpromotable claim as `{주장} — 승격 불가: {사유}` (each must also appear in the risk table)
    - **`### Gate D 예상`** — 1 line: what check will show this works (the dashboard shows it as 검증 계획)
@@ -266,6 +266,7 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + the full Gate A block content (no writing a summary table only)
      - **Intent-field obligation (DASHBOARD-INTENT-1)**: in the header, write 2 lines in plain Korean — `> **세션 주제**: <평이 한 줄>` (banner title)·`> **작업 의도**: <무엇을 왜, 1~2문장>` (banner body). No jargon·filename dumps — the banner 「🎯 지금 하는 작업」 displays these 2 lines as-is (falls back to work_topic·priority_note if absent).
+   - Then run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_b_trigger.py" "${CURRENT_SESSION_FILE}"` and add its line as `### 이해도 게이트 발동 판정` — it reads the file, not your reply, so an earlier run reads the last session's doc.
    > **The dashboard's plan panel reads these headings** (the parser matches loosely and silently omits what it cannot find — a missing risk section reads to a human as *"no risks"*):
    >
    > | Section | Write it as | Shape that parses best |

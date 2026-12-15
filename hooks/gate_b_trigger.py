@@ -12,7 +12,8 @@
 문서와 시험만 고치는 경로도 뺀다.
 
 출력은 한 줄이고 항상 exit 0 이다 — 판정기가 고장 나서 Gate 를 멈추면 안 된다. 읽지 못하면 「판정 불가」를 내고,
-gate-b Step 0 이 같은 기준을 모델이 적용하게 한다.
+gate-b Step 0 이 같은 기준을 모델이 적용하게 한다. 변경 파일 절 자체가 없으면 계획을 문서에 쓰기 전에 돌린 것이라
+다시 돌리라고 적는다(실행 353회 중 28회, 2026-12-15).
 
 사용:
   python3 gate_b_trigger.py [CURRENT_SESSION.md 경로]
@@ -98,14 +99,14 @@ def verdict(content):
     unreadable = {"state": "판정 불가", "reasons": [], "files": 0}
     try:
         from session_dashboard_parsers import _find_section, _plan_block, _sections, parse_comprehension
-        _, body = _find_section(_sections(_plan_block(content or "")), "files")
+        title, body = _find_section(_sections(_plan_block(content or "")), "files")
         files = listed_paths(body)
         rollback = dict(parse_comprehension(content or "")["briefing"]).get("되돌리는 법", "")
     except Exception:
         return unreadable
     reasons = classify(files, rollback)["reasons"]
     if not reasons and not files:       # 목록을 못 읽은 것을 「걸릴 파일 없음」으로 내면 조용히 통과한다
-        return unreadable
+        return dict(unreadable, missing=not title)
     return {"state": "발동" if reasons else "미발동", "reasons": reasons, "files": len(files)}
 
 
@@ -122,6 +123,8 @@ def main(argv=None):
         print("발동 — " + " · ".join(result["reasons"]))
     elif result["state"] == "미발동":
         print(f"미발동 — 변경 파일 {result['files']}개, 해당 없음")
+    elif result.get("missing"):
+        print("판정 불가 — 세션 문서의 Gate A 블록에 변경 파일 절이 없음(계획을 문서에 쓴 뒤 다시 돌린다)")
     else:
         print("판정 불가 — 변경 파일 목록을 읽지 못함")
     return 0
