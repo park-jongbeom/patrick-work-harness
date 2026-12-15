@@ -142,6 +142,31 @@ class TestCommitMsgGuard(unittest.TestCase):
         rc, _ = run_hook('cd repo && git commit -qam "fixed stuff"')
         self.assertEqual(rc, 2, "&& 뒤의 실제 커밋을 놓쳤다")
 
+    # ── 같은 명령에서 방금 만든 저장소 (2026-12-15: 실제 차단 3회가 모두 시험·내보내기용 새 저장소의 커밋이었다) ──
+    def test_commit_into_repo_made_in_same_command_passes(self):
+        shapes = (
+            'cd ~/share-copy && git init -q -b main && git config user.name x && git add -A '
+            '&& git commit -q -m "share: first export"',
+            "T=$(mktemp -d) && cd \"$T\" && git init -q && cat > a.txt <<'EOF'\nx\nEOF\n"
+            'git add -A && git commit -qm "base"',
+            "set -e; R=/tmp/x/repro; rm -rf $R; mkdir -p $R\n"
+            "cd $R && git init -q && git config user.email t@t && git config user.name t\n"
+            "mkdir -p src && echo a > src/a.ts\n"
+            'sleep 1; git add src && git commit -qm "레인 설정"; B=$(git rev-parse --short HEAD)',
+        )
+        for cmd in shapes:
+            with self.subTest(cmd=cmd[:40]):
+                rc, err = run_hook(cmd)
+                self.assertEqual(rc, 0, f"같은 명령에서 git init 한 새 저장소의 커밋을 막았다: {err}")
+
+    def test_commit_before_or_without_init_is_still_checked(self):
+        for cmd in ('git commit -m "fixed stuff" && git init -q other',
+                    'echo "git init" && git commit -m "fixed stuff"',
+                    "cat > notes.md <<'EOF'\ngit init\nEOF\ngit commit -m \"fixed stuff\""):
+            with self.subTest(cmd=cmd[:40]):
+                rc, _ = run_hook(cmd)
+                self.assertEqual(rc, 2, "git init 앞의 커밋이나 문구 속 git init 뒤의 커밋을 통과시켰다")
+
     # ── 윈도의 PowerShell 도구 (2026-11-06: 노트북 프로젝트가 PowerShell 로도 커밋하는데, 가드가 Bash 만 보고 통과시켰다) ──
     def test_powershell_tool_is_checked(self):
         rc, _ = run_hook('git commit -m "fixed stuff"', tool_name="PowerShell")

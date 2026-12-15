@@ -11,6 +11,7 @@
   - `git commit -m "..."` 명령에서 메시지 추출
   - 형식: 타입(범위): 한글 제목
   - 허용 타입: feat, fix, refactor, test, docs, chore, style, perf
+  - 같은 명령에서 먼저 `git init` 한 저장소의 커밋은 보지 않는다 — 시험·내보내기용 새 저장소 (2026-12-15)
 """
 
 import json
@@ -58,7 +59,9 @@ HEREDOC_PATTERN = re.compile(
 
 
 # `git commit` 이 명령 위치(줄 처음·&&·;·|·( 뒤)에 있을 때만 커밋으로 본다 — 파이썬 문자열·echo 인자 안의 문구는 아니다 (2026-10-29)
-COMMAND_POSITION = re.compile(r"(?:^|[;&|(])[ \t]*(?:[A-Z_][A-Z0-9_]*=[^\s'\"()]*[ \t]+)*git\s+commit\b", re.M)
+_AT_COMMAND = r"(?:^|[;&|(])[ \t]*(?:[A-Z_][A-Z0-9_]*=[^\s'\"()]*[ \t]+)*git\s+"
+COMMAND_POSITION = re.compile(_AT_COMMAND + r"commit\b", re.M)
+INIT_POSITION = re.compile(_AT_COMMAND + r"init\b", re.M)
 ANY_HEREDOC = re.compile(r"""<<-?\s*['"]?(\w+)['"]?[^\n]*\n(.*?)\n[ \t]*\1\b""", re.DOTALL)
 
 
@@ -79,7 +82,10 @@ def _drop_foreign_heredocs(command):
 def extract_commit_message(command, cwd=None):
     """명령 위치의 `git commit` 마다 메시지를 찾는다. 첫 번째로 찾은 메시지의 첫 줄을 돌려준다."""
     command = _drop_foreign_heredocs(command)
+    init = INIT_POSITION.search(command)
     for m in COMMAND_POSITION.finditer(command):
+        if init and init.start() < m.start():
+            break   # 같은 명령에서 방금 만든 저장소의 커밋 — 이 프로젝트의 커밋이 아니다
         msg = _extract_from(command[m.start():].lstrip(";&|( \t\n"), cwd)
         if msg:
             return msg
