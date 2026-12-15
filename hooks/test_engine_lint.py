@@ -92,6 +92,9 @@
  42. 큰 변경의 `/code-review`(R-14)는 Gate C 끝에서 돈다 — gate-c Step 1 이 리뷰를 부르고 `코드 리뷰:` 줄을 남기며, gate-d 3-B 는 gate-c 를
      가리키고 같은 이름의 줄을 인용한다 (2026-12-15 — Gate D 에서 돌면 시험 파일이 읽기 전용이라, 리뷰로 코드를 고친 세션 14개 중 6개가
      고친 것의 시험을 다음 세션으로 넘겼다. 줄 이름이 어긋나면 Gate D 가 줄을 못 찾아 리뷰를 한 번 더 돌린다).
+ 43. `RELEASE_POLICY.md` 의 커밋 명령 예시(`git commit -m "…"`) 제목은 한글을 담는다 — CLAUDE.md 의 「한국어 Conventional Commits
+     `타입(범위): 한글 제목`」과 맞춘다 (2026-12-15 — 릴리스 절차 4단계 예시가 영어라, 그 규칙이 생긴 10-15 뒤 한글 없는 커밋 제목
+     58개가 모두 버전 커밋이었고 그 밖의 커밋은 0개였다. audit 가 하루에 세 번 경고했다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -646,6 +649,12 @@ class EngineLint(unittest.TestCase):
         review = gate_d[start:end]
         self.assertIn("gate-c/SKILL.md", review, "gate-d 3-B 가 리뷰를 돌린 Gate C 를 가리키지 않음")
         self.assertIn(label, review, "gate-d 3-B 가 gate-c 와 다른 줄 이름을 찾는다 — 리뷰가 두 번 돈다")
+
+    def test_release_policy_commit_examples_use_korean_titles(self):
+        policy = [ROOT / "RELEASE_POLICY.md"]
+        self.assertTrue(hits(r'git commit -m "', files=policy), "커밋 예시를 못 찾음 — 이 단언의 기준을 고친다")
+        found = hits(r'git commit -m "[^"가-힣]*"', files=policy)
+        self.assertEqual(found, [], "한글 없는 커밋 예시 — CLAUDE.md 는 「타입(범위): 한글 제목」이다:\n" + "\n".join(found))
 
 
 if __name__ == "__main__":

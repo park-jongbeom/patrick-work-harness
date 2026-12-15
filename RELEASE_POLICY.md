@@ -30,7 +30,7 @@
 2. CHANGELOG.md 항목 추가 (Added / Fixed / Changed)
 3. 로컬 정합 검증 (구 CI validate 잡 대체) — 아래 한 줄이 3값 동일을 출력해야 함:
    jq -r '.version' plugin.json .claude-plugin/plugin.json && jq -r '.plugins[0].version' .claude-plugin/marketplace.json
-4. git commit -m "chore: bump version to vX.Y.Z"
+4. git commit -m "chore(release): vX.Y.Z 버전 올림"
 5. git tag vX.Y.Z
 6. git push origin main && git push origin vX.Y.Z
 7. gh release create vX.Y.Z --title "vX.Y.Z — <한 줄 요약>" --notes-file <해당 버전 CHANGELOG 절만 담은 파일>
