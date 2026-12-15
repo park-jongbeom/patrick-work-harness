@@ -27,6 +27,9 @@ COMMIT_MSG_PATTERN = re.compile(
     re.DOTALL,
 )
 
+# -m "$(printf '제목\n\n본문')" 의 printf 첫 인자(서식 문자열) — 같은 -m 위치에서만 읽는다 (2026-12-15)
+PRINTF_ARG = re.compile(r"""\s+(['"])(.*?)\1""", re.DOTALL)
+
 # git commit -F - <<'EOF' … EOF (표준 입력의 heredoc) — 2026-10-29 대조 검증에서 이 형식이 검사 없이 통과하는 것을 찾았다
 FILE_HEREDOC_PATTERN = re.compile(
     r"""git\s+commit\s+.*?(?:-[a-zA-Z]*F\s*-|--file[=\s]-)\s*<<-?\s*['"]?(\w+)['"]?[^\n]*\n(.*?)\n\s*\1\b""",
@@ -121,10 +124,20 @@ def _extract_from(command, cwd=None):
     m = COMMIT_MSG_PATTERN.search(command)
     if m:
         msg = m.group(1).strip()
+        # 셸은 큰따옴표 안의 $·백틱만 펼친다 — 작은따옴표 안은 그 글자가 그대로 제목이다 (2026-12-15)
+        shell_built = command[m.start(1) - 1] == '"' and msg[:1] in ("$", "`")
+        if shell_built and msg.startswith("$(printf"):
+            # 서식 문자열의 첫 줄이 제목이다. `%` 가 있으면 메시지는 뒤 인자에 있다 — 판정 불가 (2026-12-15)
+            p = PRINTF_ARG.match(command, m.start(1) + len("$(printf"))
+            msg = re.split(r"\\n|\n", p.group(2), maxsplit=1)[0].strip() if p else ""
+            if "%" in msg:
+                msg = ""
+        elif shell_built:
+            msg = ""   # $MSG·$(cat 파일)·백틱 — 실제 메시지는 셸이 만든다: 판정 불가 → 통과 (2026-12-15)
         # $(cat <<EOF 패턴이면 첫 줄만
         if "\n" in msg:
             return msg.split("\n")[0].strip()
-        return msg
+        return msg or None
 
     return None
 

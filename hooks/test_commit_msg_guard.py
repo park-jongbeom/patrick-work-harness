@@ -167,6 +167,33 @@ class TestCommitMsgGuard(unittest.TestCase):
                 rc, _ = run_hook(cmd)
                 self.assertEqual(rc, 2, "git init 앞의 커밋이나 문구 속 git init 뒤의 커밋을 통과시켰다")
 
+    # ── 셸이 만드는 메시지 (2026-12-15: `$(printf …)`·`$MSG` 를 글자 그대로 제목으로 읽어 맞는 제목도 막았다) ──
+    def test_printf_message_is_read_from_its_first_line(self):
+        for cmd, want in (
+                ("git commit -q -m \"$(printf 'feat(calc): 덧셈 함수\\n\\nCo-Authored-By: x')\"", 0),
+                ('git commit -m "$(printf "fix(x): 제목\\n\\n본문")"', 0),
+                ("git commit -m \"$(printf 'fixed stuff')\"", 2),
+                ("git commit -m \"$(printf '%s\\n' 'fixed stuff')\"", 0)):
+            with self.subTest(cmd=cmd[:50]):
+                rc, err = run_hook(cmd)
+                self.assertEqual(rc, want, f"printf 서식 문자열의 첫 줄로 판정하지 않았다: {err}")
+
+    def test_shell_built_message_passes_and_heredoc_is_still_read(self):
+        for cmd in ('git commit -m "$MSG"',
+                    'git commit -m "$(cat msg.txt)"',
+                    "git commit -m \"$(cat <<'MSG'\nfix(x): 제목\nMSG\n)\"",
+                    'git commit -m "`cat msg.txt`"'):
+            with self.subTest(cmd=cmd[:40]):
+                rc, err = run_hook(cmd)
+                self.assertEqual(rc, 0, f"셸이 만드는 메시지를 글자 그대로 읽어 막았다: {err}")
+        rc, _ = run_hook("git commit -m \"$(cat <<'EOF'\nfixed stuff\nEOF\n)\"")
+        self.assertEqual(rc, 2, "$(cat <<'EOF' heredoc 의 틀린 제목을 통과시켰다")
+        # 작은따옴표 안의 $·$(printf 는 셸이 펼치지 않는다 — 그 글자가 그대로 제목이 된다
+        for cmd in ("git commit -m '$MSG'", "git commit -m '$(printf \"feat(x): 제목\")'"):
+            with self.subTest(cmd=cmd):
+                rc, _ = run_hook(cmd)
+                self.assertEqual(rc, 2, "작은따옴표 안의 글자 그대로인 틀린 제목을 통과시켰다")
+
     # ── 윈도의 PowerShell 도구 (2026-11-06: 노트북 프로젝트가 PowerShell 로도 커밋하는데, 가드가 Bash 만 보고 통과시켰다) ──
     def test_powershell_tool_is_checked(self):
         rc, _ = run_hook('git commit -m "fixed stuff"', tool_name="PowerShell")
