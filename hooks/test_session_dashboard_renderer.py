@@ -169,10 +169,6 @@ class TestMarkdownBlocksFromReview(unittest.TestCase):
         self.assertIn("<ol><li>b</li></ol>", out)
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class TestGateAPlanPanel(unittest.TestCase):
     """Gate A 계획 패널 (DASHBOARD-PLAN-VIZ-1).
 
@@ -665,3 +661,7 @@ class TestComprehensionPanel(unittest.TestCase):
                                  None, None, bad)
         self.assertIn("활성 세션", page)
         self.assertNotIn('class="comp-panel"', page)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

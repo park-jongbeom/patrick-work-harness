@@ -189,10 +189,6 @@ class TestParsersFromReview(unittest.TestCase):
         self.assertEqual(sdp.split_table_cells("| x \\| y | z |"), ["x | y", "z"])
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class TestParseGateAPlan(unittest.TestCase):
     """Gate A 계획 파싱 (DASHBOARD-PLAN-VIZ-1).
 
@@ -831,3 +827,7 @@ class TestParsePlanProgress(unittest.TestCase):
         import unittest.mock as um
         with um.patch.object(sdp, "split_table_cells", side_effect=RuntimeError):
             self.assertEqual(sdp.parse_plan_progress(_PLAN_CHECKBOX, "S-261122-08"), {"present": False})
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -606,10 +606,6 @@ class TestGateBRounds(ReportCase):
         self.assertEqual(hr._gate_b_asked([{"gate_b": {"confirmed": 2, "none": 4}}]), 2)   # 확인 회차도 멈춘 회차다
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=2)
-
-
 class TestFreshReviewTraces(ReportCase):
     """새 문맥 검토(fresh_review.py) 흔적 — 노트북 보고서만으로 시험 운영을 판정한다(2026-11-10)."""
 
@@ -2074,3 +2070,7 @@ class TestWeeklyTrend(ReportCase):
             hr.main(["--sessions", path, "--out", out])
         with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
             return buf.getvalue(), f.read()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

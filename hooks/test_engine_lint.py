@@ -85,6 +85,9 @@
  40. /init 의 `vault_ref:` 틀에 처음 판(v1.26.0) 뒤에 넣은 키는 /harness-update Axis H 가 이름으로 다룬다 — 이미 블록이 있는 프로젝트에
      새 키를 건네는 길은 그것뿐이다 (2026-12-10 — v1.35.0 의 `archive_note` 가 Axis H 에 없어 갱신해도 홈페이지 두 작업 폴더에 닿지
      않았다).
+ 41. 시험 파일(`hooks/test_*.py`)의 실행 줄(`if __name__ == "__main__":`)은 하나이고 파일의 마지막 문장이다 — 그 아래에 붙인 시험은
+     파일을 바로 돌리면 돌지 않고도 「OK」로 끝나고, 전체 러너는 파일을 불러와 돌려 이것을 못 본다 (2026-12-15 — 세 파일에서 시험
+     324개 중 223개가 이렇게 빠졌고, 작업 기록의 「보고서 시험 59 통과」가 일부만 돌린 수였다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -603,6 +606,23 @@ class EngineLint(unittest.TestCase):
         axis_h = re.search(r"^### Axis H.*?(?=^---)", update, re.S | re.M).group(0)
         missing = sorted(k for k in keys - first if f"`{k}`" not in axis_h)
         self.assertEqual(missing, [], "/harness-update Axis H 가 건네지 않는 새 vault_ref 키 — 블록이 있는 프로젝트에 닿지 않는다")
+
+    def test_test_files_end_with_their_only_run_line(self):
+        files = sorted((ROOT / "hooks").glob("test_*.py"))
+        self.assertGreater(len(files), 0, "hooks/test_*.py 를 하나도 못 찾음")
+        found = []
+        for path in files:
+            body = ast.parse(path.read_text(encoding="utf-8")).body
+            runs = [i for i, node in enumerate(body) if isinstance(node, ast.If)
+                    and any(isinstance(n, ast.Name) and n.id == "__name__" for n in ast.walk(node.test))]
+            rel = path.relative_to(ROOT).as_posix()
+            if not runs:
+                found.append(f"{rel}: 실행 줄이 없다 — 바로 돌리면 시험이 하나도 돌지 않는다")
+            elif runs != [len(body) - 1]:
+                after = body[runs[0] + 1]
+                found.append(f"{rel}:{body[runs[0]].lineno}: 실행 줄 아래 {after.lineno}행부터"
+                             f"({getattr(after, 'name', type(after).__name__)} …)는 바로 돌리면 돌지 않는다")
+        self.assertEqual(found, [], "시험 파일의 실행 줄은 하나이고 맨 끝이어야 한다:\n" + "\n".join(found))
 
 
 if __name__ == "__main__":

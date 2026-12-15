@@ -1481,6 +1481,8 @@ METRICS = [
     ("사용 보고서가 카드 예측을 그 판 뒤의 카드만으로 세고", lambda rows: sum(
         1 for r in rows for h in (r.get("fresh_review") or {}).get("unknown_heads") or [] if h.startswith("PreToolUse:")), None,
      "훅이 막은 명령을 검토 실행으로 센 수 — 갱신한 PC 의 행에서 0 이어야 한다. 카드의 「시각 모름」은 이 표의 「지금」 칸"),
+    ("시험 파일의 실행 줄은 하나이고 파일 맨 끝에", None, None,
+     "엔진 저장소 git log — 시험 파일을 고친 커밋과 그 사이 린트 규칙 41 실패, 아카이브의 파일 하나만 돌린 「N 통과」 줄"),
 ]
 
 
