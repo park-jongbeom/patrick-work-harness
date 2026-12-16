@@ -163,6 +163,10 @@ grep -h "session-dashboard-sync.py" ~/.claude/settings.json .claude/settings.jso
 - **In both cases**, remove every hook entry in the project's `.claude/settings.json` and `.claude/settings.local.json` whose script is a retired hook —
   `comprehension-ledger-stale-guard.py`, `claude-gate-guard.py` or `skill-usage-auto.py` — and list them in the Step 4 approval. Leave every other
   entry untouched.
+- **Hook files stay — this skill never deletes one.** If the user wants a hook's files gone (a retired hook, an earlier per-project copy), give
+  the order: take its settings entry out first, then delete the files from a new session, once no Claude Code session opened before that
+  settings change is still running in the repo. A missing PreToolUse script blocks every tool call, and an older session may still call it — a
+  project that deleted the files first had every Bash and Edit call blocked.
 
 Never write `${CLAUDE_PLUGIN_ROOT}` into a settings file.
 

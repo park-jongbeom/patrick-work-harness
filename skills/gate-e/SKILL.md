@@ -100,7 +100,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    - **One cause, one entry.** If the same cause already has an entry, append a dated `- **재발**: [YYYY-MM-DD] 세션ID — 무엇이 달랐나` line to it instead of a new entry. Two or more 재발 lines on one entry → propose a hook or test in the next Gate A (a rule that keeps recurring as prose belongs in a device).
    - **Do not credit a lesson for a session that went well.** A success is not evidence that a lesson worked; only a run where the lesson changed what happened is.
    - **Append only.** Never rewrite or "tidy" a topic file as a whole — edit only the 상태 line of an older entry.
-   - **범위 defaults to 프로젝트.** Mark 「엔진 후보」 only with a one-line reason; promotion into the harness engine is reviewed in batches at `/audit` or release time, never per entry.
+   - **범위 defaults to 프로젝트.** Mark 「엔진 후보」 only with a one-line reason, no product or customer names — the usage summary (`/harness-feedback`) carries it to the engine, which judges candidates in batches, never per entry.
 
    > No creating a new document per session — always append to an existing topic file.
 

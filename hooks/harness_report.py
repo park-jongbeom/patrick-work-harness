@@ -1525,6 +1525,9 @@ METRICS = [
     ("사용 요약이 새 교훈의 「엔진 후보」", lambda rows: sum(len(r.get("engine_candidates") or []) for r in rows), 5,
      "행에 실린 「엔진 후보」 이유 줄 수 — 빠짐은 이 서버에서 읽을 수 있는 교훈 저장소의 같은 기간 새 「엔진 후보」와 대조, "
      "처리는 DECISION_LOG·SESSION_INDEX next_action 에서 본다"),
+    ("「엔진 후보」 첫 묶음", None, None,
+     "프로젝트 아카이브 — 루트에 Layer 2 문서가 있는 프로젝트의 Gate A 계획 중 `### Layer 2` 절이 있는 수 · 교훈 저장소의 "
+     "Layer 2 누락·훅 파일 먼저 지움 재발 줄 · 받은 보고서 「엔진 후보 교훈」 절의 이유 줄"),
 ]
 
 

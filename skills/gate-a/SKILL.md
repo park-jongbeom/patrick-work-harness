@@ -288,7 +288,7 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
 
 ### Layer 2 documents
 
-If `FEATURE_SPEC.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
+Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.md DOC_INDEX.md 2>/dev/null` at the target repo root — a condition passed over from memory left six such docs stale through Gate D. Any found → a `### Layer 2` section in the plan, separate from the changed-file list: one line per file, the Gate that updates it or 「해당 없음 — 이유」. Then `SKILL_DETAIL.md §Layer 2 Documents`.
 
 ## Gate A Approval Interpretation
 

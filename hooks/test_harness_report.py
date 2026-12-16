@@ -1535,14 +1535,17 @@ class TestLessonTraces(ReportCase):
 
     def test_engine_candidate_reasons_come_from_new_lessons_only(self):
         """ENGINE-CAND-1-a-1 — 이 서버 기록에서 「범위: 엔진 후보:」 줄을 쓴 도구 호출 13건 중 11건이 Bash(heredoc · 파이썬 문자열)였고,
-        3건은 이미 있던 항목을 고친 것(범위 줄만 바꾼 Edit · 범위 줄을 자리 문자열로 쓴 스크립트)이었다(2026-12-15)."""
+        3건은 이미 있던 항목을 고친 것(범위 줄만 바꾼 Edit · 범위 줄을 자리 문자열로 쓴 스크립트)이었다(2026-12-15).
+        heredoc 의 앞 두 항목은 뒤 항목과 날짜가 다르고, 둘째는 「엔진 후보」 뒤에 콜론이 없다 — 같은 날짜·「프로젝트 (…)」 꼴뿐이면
+        항목을 다음 제목에서 자르지 않거나 콜론 조건을 빼도 시험이 통과했다(ENGINE-CAND-1-a-1 Gate D 변이 A·B·E, FIX-B)."""
         topics = os.path.join(self.proj, self.TOPICS)
         edit = assistant(tools=[("w1", "Edit", {"file_path": topics, "old_string": "# 실행 환경\n", "new_string":
                                                 "# 실행 환경\n\n## [2026-10-23] S-9 — 새 교훈\n- **적용 조건**: c\n"
                                                 "- **범위**: 엔진 후보: Edit 로 쓴 이유\n"})])
-        heredoc = (f"cat >> {self.TOPICS} <<'EOF'\n\n## [2026-10-23] S-9 — 둘째\n- **적용 조건**: d\n"
+        heredoc = (f"cat >> {self.TOPICS} <<'EOF'\n\n## [2026-10-24] S-9 — 둘째\n- **적용 조건**: d\n"
                    "- **범위**: 프로젝트 (엔진 후보 아님 — 이 저장소의 시험 도구)\n\n"
-                   "## [2026-10-23] S-9 — 셋째\n- **적용 조건**: e\n- **범위**: 엔진 후보: heredoc 둘째 항목의 이유\nEOF")
+                   "## [2026-10-24] S-9 — 콜론 없는 아님\n- **적용 조건**: d2\n- **범위**: 엔진 후보 아님 — 다른 PC 에는 없는 도구\n\n"
+                   "## [2026-10-23] S-9 — 셋째\n- **적용 조건**: e\n- **범위**: 엔진 후보: heredoc 마지막 항목의 이유\nEOF")
         script = ("python3 - <<'EOF'\np='docs/rules/error_topics/testing.md'; s=open(p).read()\n"
                   "s += \"\\n## [2026-10-24] S-9 — 넷째\\n- **적용 조건**: f\\n- **범위**: 엔진 후보: 문자열 안의 이유\\n\"\n"
                   "open(p,'w').write(s)\nEOF")
@@ -1556,9 +1559,9 @@ class TestLessonTraces(ReportCase):
         self.session([self.start(), edit, self.shell("w2", heredoc), self.shell("w3", script), rescope,
                       self.shell("w5", anchor), old_day])
         row = self.rows()["s1"]
-        self.assertEqual(row["engine_candidates"], [["2026-10-23", "Edit 로 쓴 이유"], ["2026-10-23", "heredoc 둘째 항목의 이유"],
+        self.assertEqual(row["engine_candidates"], [["2026-10-23", "Edit 로 쓴 이유"], ["2026-10-23", "heredoc 마지막 항목의 이유"],
                                                     ["2026-10-24", "문자열 안의 이유"]])
-        self.assertEqual(row["lessons"]["new"], 4)                  # 새 교훈 수는 그대로 — 범위가 「프로젝트」인 항목도 센다
+        self.assertEqual(row["lessons"]["new"], 5)                  # 새 교훈 수는 그대로 — 「엔진 후보」가 아닌 항목도 센다
 
     def test_engine_candidates_reach_the_report_once(self):
         """같은 항목을 다시 써도, 다른 대화가 같은 항목을 실어도 보고서에는 한 번 — 받는 폴더에는 같은 세션이 보낼 때마다 다시 온다."""
