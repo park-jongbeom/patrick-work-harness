@@ -95,6 +95,9 @@
  43. `RELEASE_POLICY.md` 의 커밋 명령 예시(`git commit -m "…"`) 제목은 한글을 담는다 — CLAUDE.md 의 「한국어 Conventional Commits
      `타입(범위): 한글 제목`」과 맞춘다 (2026-12-15 — 릴리스 절차 4단계 예시가 영어라, 그 규칙이 생긴 10-15 뒤 한글 없는 커밋 제목
      58개가 모두 버전 커밋이었고 그 밖의 커밋은 0개였다. audit 가 하루에 세 번 경고했다).
+ 44. `DECISION_LOG.md` 에 2026-12-16 부터 적은 결정은 확인 시점 줄에 `YYYY-MM-DD` 날짜가 있다 — 「다음 릴리스 3회」는 릴리스가 몰려 창이
+     1시간~7일로 들쭉날쭉했고, 날짜 없이 사건만 적은 대기 예측 78건 중 40건은 audit 9(c)가 지난 것을 가리지 못해 중앙값 48일째 비어
+     있었다 (2026-12-16). 옛 항목은 보지 않는다 — 결과를 보기 전에 정한 기준을 뒤에 바꾸지 않는다.
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -655,6 +658,19 @@ class EngineLint(unittest.TestCase):
         self.assertTrue(hits(r'git commit -m "', files=policy), "커밋 예시를 못 찾음 — 이 단언의 기준을 고친다")
         found = hits(r'git commit -m "[^"가-힣]*"', files=policy)
         self.assertEqual(found, [], "한글 없는 커밋 예시 — CLAUDE.md 는 「타입(범위): 한글 제목」이다:\n" + "\n".join(found))
+
+    def test_new_decisions_set_a_dated_check_point(self):
+        text = (ROOT / "DECISION_LOG.md").read_text(encoding="utf-8")
+        entries = [m for m in (re.match(r"### \[(\d{4}-\d{2}-\d{2})\] (.+)", b) for b in re.split(r"\n(?=### \[)", text)) if m]
+        self.assertGreater(len(entries), 0, "결정 항목을 못 나눔 — 이 단언의 기준을 고친다")
+        found = []
+        for m in entries:
+            if m.group(1) < "2026-12-16":
+                continue
+            point = re.search(r"^- \*\*확인 시점\*\*:(.*)$", m.string, re.M)
+            if not point or not re.search(r"\d{4}-\d{2}-\d{2}", point.group(1)):
+                found.append(f"[{m.group(1)}] {m.group(2)[:60]} — 확인 시점:{point.group(1)[:60] if point else ' (줄 없음)'}")
+        self.assertEqual(found, [], "확인 시점에 날짜가 없다 — 「사건 N회 또는 YYYY-MM-DD 중 먼저」로 쓴다:\n" + "\n".join(found))
 
 
 if __name__ == "__main__":
