@@ -325,6 +325,27 @@ if [[ "$INSTALL_HOOKS" == true && -d "${SRC}/hooks" ]]; then
     mkdir -p "$GLOBAL_HOOKS_DIR"
     copy_tree "${SRC}/hooks" "$GLOBAL_HOOKS_DIR" "$([[ -n "$DELETE_OPT" ]] && echo 1 || echo 0)" \
       "__pycache__/" "*.pyc" "test_*.py" ".harness-owned"
+    # 🔴 옛 시험 파일을 지운다 (2026-12-16, INSTALL-OLD-TESTS-1). 시험 파일은 복사하지 않는데, 제외된 이름은 rsync --delete
+    #    와 대체 경로 모두 대상에서도 지우지 않아 한 번 들어간 test_*.py 가 다시 설치해도 남았다(2026-12-08 이 서버 11개).
+    #    위 --delete 와 같은 조건(하네스 폴더)일 때만. 윈도에서 멈추지 않게 python3 으로, 못 지운 파일은 건너뛴다.
+    if [[ -n "$DELETE_OPT" ]]; then
+      OLD_TESTS=$(python3 - "$GLOBAL_HOOKS_DIR" <<'PYEOF'
+import fnmatch, os, sys
+n = 0
+for base, _, files in os.walk(sys.argv[1]):
+    for name in fnmatch.filter(files, "test_*.py"):
+        try:
+            os.remove(os.path.join(base, name))
+            n += 1
+        except OSError:
+            pass
+print(n)
+PYEOF
+)
+      if [[ "$OLD_TESTS" != 0 ]]; then
+        echo "      옛 시험 파일 ${OLD_TESTS}개 지움 (설치하지 않는 test_*.py 가 남아 있었다)"
+      fi
+    fi
     # 스킬이 버전을 읽는 매니페스트(`/harness-update` 의 엔진 버전). rsync --delete 뒤에 두어야 남는다.
     [[ -f "${SRC}/plugin.json" ]] && cp "${SRC}/plugin.json" "${GLOBAL_HOOKS_DIR}/plugin.json"
     # 🔴 표식에 설치 버전을 기록한다 (HARNESS-INSTALL-PROVENANCE-2, 2026-09-24).

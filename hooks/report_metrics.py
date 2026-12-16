@@ -322,6 +322,8 @@ METRICS = [
      "엔진 저장소 git log — 결정 커밋마다 harness_report.py·report_metrics.py 중 무엇을 바꿨나 · 그 기간 audit 10번"),
     ("자율 레인 반복의 사이클 끝 판정은 작업 전부터", _sum("lane_loops"), 5,
      "목표가 있는 「자율 레인 승인」 수 — 멈춤은 세션 행 `lane_verdicts`, 뺀 파일은 그 대화의 `next` 첫 줄을 그 반복의 diff 와 맞댄다"),
+    ("install.sh 는 하네스 훅 폴더에 남은 옛 시험 파일을", None, None,
+     "사용자 확인 — 노트북 install.sh 출력의 「옛 시험 파일 N개 지움」 줄과 설치 폴더의 test_*.py 수"),
 ]
 
 

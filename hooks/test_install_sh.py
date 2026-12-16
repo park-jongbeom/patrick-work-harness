@@ -164,6 +164,32 @@ class TestInstallWithoutRsync(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.hooks_dir, ".harness-owned")))
         self.assertTrue(os.path.exists(os.path.join(self.hooks_dir, "plugin.json")))
 
+    def test_reinstall_removes_old_test_files_from_the_harness_folder(self):
+        """제외 패턴은 지우기에서도 빠져 한 번 들어간 시험 파일이 남았다 — 하네스 폴더면 지운다 (INSTALL-OLD-TESTS-1)."""
+        self.install()
+        old = [os.path.join(self.hooks_dir, "test_old_guard.py"), os.path.join(self.hooks_dir, "fixtures", "test_nested.py")]
+        for path in old:
+            with open(path, "w") as f:
+                f.write("# 옛 시험\n")
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([p for p in old if os.path.exists(p)], [])
+        self.assertIn("옛 시험 파일 2개 지움", out)
+        self.assertTrue(os.path.exists(os.path.join(self.hooks_dir, ".harness-owned")))
+        self.assertTrue(os.path.exists(os.path.join(self.hooks_dir, "lane_card.py")))
+
+    def test_old_test_files_stay_in_a_folder_the_harness_did_not_make(self):
+        """표식 없는 폴더는 덮어쓰기만 한다 — 사용자 파일을 지우지 않는다."""
+        os.makedirs(self.hooks_dir)
+        mine = os.path.join(self.hooks_dir, "test_mine.py")
+        with open(mine, "w") as f:
+            f.write("# 사용자 시험\n")
+        rc, out = self.install()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("하네스가 만든 폴더가 아니다", out)
+        self.assertTrue(os.path.exists(mine))
+        self.assertNotIn("옛 시험 파일", out)
+
     # 훅 파일은 복사의 삭제 단계로 사라지는데 배선이 남으면, Stop 은 응답마다 훅 오류를 남기고 PreToolUse 는 막는다.
     def prepare(self):
         hooks_dir = self.hooks_dir
