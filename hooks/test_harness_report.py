@@ -348,13 +348,16 @@ class TestPredictionsAndOutput(ReportCase):
 
     def test_pending_reads_the_last_line_head_result_line(self):
         """판정 칸은 줄 머리 결과 줄 중 마지막 줄이다 — 항목의 첫 표지를 읽어, 본문에 표지를 적은 항목과 첫 결과 줄에 실험
-        결과를 적은 옛 항목 2건이 대기 예측에서 빠졌다(RESULT-LINE-2)."""
+        결과를 적은 옛 항목 2건이 대기 예측에서 빠졌다(RESULT-LINE-2). 판정 칸 뒤 본문의 표지도 판정이 아니다 — 줄 머리 조건을
+        빼도 앞 세 항목은 같은 답이라, 넷째 항목이 그 조건을 붙잡는다(RESULT-LINE-3)."""
         path = os.path.join(self.root, "DECISION_LOG.md")
         with open(path, "w", encoding="utf-8") as f:
             f.write("### [2026-12-01] 본문 표지\n- **결정**: 줄 머리 `- **결과**:` 를 둔다\n- **결과**:\n\n"
                     "### [2026-12-02] 실험 결과 줄 뒤 판정 칸\n- **결과**: 8/8 통과\n- **확인 시점**: 다음 실험\n- **결과**:\n\n"
-                    "### [2026-12-03] 빈 줄 뒤 판정\n- **결과**:\n- **결과**: 맞음\n")
-        self.assertEqual(hr.pending_entries(path), [("2026-12-01", "본문 표지"), ("2026-12-02", "실험 결과 줄 뒤 판정 칸")])
+                    "### [2026-12-03] 빈 줄 뒤 판정\n- **결과**:\n- **결과**: 맞음\n\n"
+                    "### [2026-12-04] 판정 칸 뒤 본문 표지\n- **결과**:\n- **메모**: 채울 때는 `- **결과**: 맞음` 꼴\n")
+        self.assertEqual(hr.pending_entries(path), [("2026-12-01", "본문 표지"), ("2026-12-02", "실험 결과 줄 뒤 판정 칸"),
+                                                    ("2026-12-04", "판정 칸 뒤 본문 표지")])
 
     def test_report_files_are_written_outside_and_flag_empty_input(self):
         out = tempfile.mkdtemp()                  # 읽는 폴더 밖 — 안에 두면 자기 출력을 대화 기록으로 읽는다
