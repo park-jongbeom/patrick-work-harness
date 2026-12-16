@@ -98,6 +98,9 @@
  44. `DECISION_LOG.md` 에 2026-12-16 부터 적은 결정은 확인 시점 줄에 `YYYY-MM-DD` 날짜가 있다 — 「다음 릴리스 3회」는 릴리스가 몰려 창이
      1시간~7일로 들쭉날쭉했고, 날짜 없이 사건만 적은 대기 예측 78건 중 40건은 audit 9(c)가 지난 것을 가리지 못해 중앙값 48일째 비어
      있었다 (2026-12-16). 옛 항목은 보지 않는다 — 결과를 보기 전에 정한 기준을 뒤에 바꾸지 않는다.
+ 45. `DECISION_LOG.md` 의 결정 항목마다 줄 머리 `- **결과**:` 줄이 하나 이상 있다 — 사용 보고서는 결과 줄이 있고 빈 항목만 대기
+     예측으로 세어, 결과 줄을 빠뜨린 2026-12-10 항목은 예측표·판정 대기 목록·METRICS 짝 시험에 모두 나오지 않았다 (2026-12-16).
+     옛 항목도 본다 — 빈 줄 하나는 결과를 보기 전에 정한 기준을 바꾸지 않는다. 결과 줄을 두 번 쓴 옛 항목이 있어 「하나 이상」이다.
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -671,6 +674,14 @@ class EngineLint(unittest.TestCase):
             if not point or not re.search(r"\d{4}-\d{2}-\d{2}", point.group(1)):
                 found.append(f"[{m.group(1)}] {m.group(2)[:60]} — 확인 시점:{point.group(1)[:60] if point else ' (줄 없음)'}")
         self.assertEqual(found, [], "확인 시점에 날짜가 없다 — 「사건 N회 또는 YYYY-MM-DD 중 먼저」로 쓴다:\n" + "\n".join(found))
+
+    def test_every_decision_has_a_result_line(self):
+        text = (ROOT / "DECISION_LOG.md").read_text(encoding="utf-8")
+        entries = [m for m in (re.match(r"### \[(\d{4}-\d{2}-\d{2})\] (.+)", b) for b in re.split(r"\n(?=### \[)", text)) if m]
+        self.assertGreater(len(entries), 0, "결정 항목을 못 나눔 — 이 단언의 기준을 고친다")
+        found = [f"[{m.group(1)}] {m.group(2)[:60]}" for m in entries if not re.search(r"^- \*\*결과\*\*:", m.string, re.M)]
+        self.assertEqual(found, [], "결과 줄이 없다 — 보고서는 `- **결과**:` 줄이 있고 빈 항목만 대기 예측으로 센다. 판정 전이면 빈 줄로 둔다:\n"
+                         + "\n".join(found))
 
 
 if __name__ == "__main__":
