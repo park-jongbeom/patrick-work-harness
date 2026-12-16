@@ -14,8 +14,8 @@
 
 반복(LANE-LOOP-1-b, 2026-11-24): 「자율 레인 승인: Phase N 까지」면 사이클마다 `card --target N` 으로 카드를 남기고
 판정은 반복이 끝난 뒤 한꺼번에 받는다. 원장 끝에서부터 같은 목표의 카드가 이어지는 동안이 「이 반복」이다.
-`next --target N` 은 계획 문서(plan_tier 1)의 Phase N 까지 완료 기준·사이클 상한·마지막 카드·커밋 안 된 변경을 보고
-계속 / 목표 도달 / 상한 도달 / 멈춤 을 낸다. 판정할 수 없으면 멈춤이다.
+`next --target N` 은 계획 문서(plan_tier 1)의 Phase N 까지 완료 기준·사이클 상한·마지막 카드·커밋 안 된 변경(작업 전부터
+있던 추적 안 된 파일은 빼고)을 보고 계속 / 목표 도달 / 상한 도달 / 멈춤 을 낸다. 판정할 수 없으면 멈춤이다.
 
 사용:
   python3 lane_card.py card [--run] [--target N] [--timeout 600] [--repo .]
@@ -357,7 +357,8 @@ def cmd_card(args):
 def loop_verdict(repo, target, entries):
     """반복을 이을지 — 반환: (판정, 사유, 남은 완료 기준). 판정은 계속·목표 도달·상한 도달·멈춤 중 하나.
 
-    판정할 수 없으면 모두 멈춤이다(계획 문서·Phase·기준·카드가 없거나, 마지막 사이클이 막혔거나, 커밋 안 된 변경).
+    판정할 수 없으면 모두 멈춤이다(계획 문서·Phase·기준·카드가 없거나, 마지막 사이클이 막혔거나, 커밋 안 된 변경
+    — 작업 전부터 있던 추적 안 된 파일은 빼고).
     설정은 HEAD 의 것을 읽는다 — `.claude/` 는 반복 중 바꿀 수 없는 멈춤 범주다.
     """
     from session_dashboard_parsers import parse_plan_progress
@@ -396,17 +397,29 @@ def loop_verdict(repo, target, entries):
     if stuck:
         return "멈춤", f"막힘 — {last.get('session_id')}: " + "; ".join(stuck), []
 
-    rc, status = guard.git("status", "--porcelain")
+    # 파일 하나하나 · 한글 이름 그대로 — 그래야 `?? ` 뒤 글이 preexisting_untracked 의 키(ls-files 표기)와 같다
+    rc, status = guard.git("-c", "core.quotePath=false", "status", "--porcelain", "--untracked-files=all")
     if rc != 0:
         return "멈춤", "git 상태를 읽지 못함", []
-    dirty = [p for p in (line[3:].split(" -> ")[-1].strip('"') for line in status.splitlines() if line.strip())
-             if p not in guard.SESSION_DOCS]
+    # 작업 전부터 있던 추적 안 된 파일은 카드·가드처럼 뺀다(LANE-NEXT-UNTRACKED-1). 기준은 HEAD(사이클 커밋)가 아니라
+    # 마지막 카드의 기준 커밋 — 이번 사이클이 만들고 커밋을 빠뜨린 파일은 그보다 늦어 빠지지 않는다.
+    old = guard.preexisting_untracked(last.get("base", ""))
+    dirty, kept = [], []
+    for line in filter(str.strip, status.splitlines()):
+        shown = line[3:].split(" -> ")[-1]
+        if line.startswith("??") and shown in old:
+            kept.append(old[shown])
+        elif shown.strip('"') not in guard.SESSION_DOCS:
+            dirty.append(shown.strip('"'))
     if dirty:
         return "멈춤", f"커밋 안 된 변경 {len(dirty)}개 — " + ", ".join(dirty[:5]), []
 
     remaining = [f"Phase {n}: {t}" for n, done, t in criteria(text) if n <= target and not done]
     done, total = sum(p["criteria_done"] for p in phases), sum(p["criteria_total"] for p in phases)
     where = f"Phase {target} 까지 완료 기준 {done}/{total} · 사이클 {len(loop)}/{cap}"
+    if kept:
+        more = f" 외 {len(kept) - 3}개" if len(kept) > 3 else ""
+        where += f" · 작업 전부터 있던 추적 안 된 파일 {len(kept)}개 — 커밋 안 된 변경에서 뺌: {', '.join(kept[:3])}{more}"
     if done == total:
         return "목표 도달", where, []
     if len(loop) >= cap:

@@ -429,6 +429,33 @@ class TestNext(LoopCase):
         _, out, _ = self.next()
         self.assertStopped(out, "커밋 안 된 변경")
 
+    def test_untracked_files_from_before_the_base_do_not_stop_the_loop(self):
+        """작업 전부터 있던 추적 안 된 파일(폴더 안 · 한글 이름)은 카드·가드처럼 뺀다 (LANE-NEXT-UNTRACKED-1)."""
+        self.write("old/notes-1.zip", "zip\n")
+        self.write("기획서.zip", "zip\n")
+        time.sleep(1.05)                     # 커밋 시각이 초 단위 — 앞에 둔 파일보다 늦은 기준
+        sh(self.repo, "commit", "-q", "--allow-empty", "-m", "base2")
+        self.set_plan(base=sh(self.repo, "rev-parse", "--short", "HEAD"))
+        self.write("tests/test_slug.py", "def test_slug():\n    assert True\n")   # 기준 뒤에 다시 쓴다 — 작업이 만든 파일
+        self.check("슬러그가 공백을 지운다")
+        self.run_card("card", "--run", "--target", "2")
+        sh(self.repo, "add", "-A", "--", ".", ":(exclude)old", ":(exclude)기획서.zip")   # 사이클 커밋에 작업 전 파일은 넣지 않는다
+        sh(self.repo, "commit", "-q", "-m", "cycle")
+        _, out, _ = self.next()
+        self.assertEqual(out.splitlines()[0], "반복 판정: 계속 — Phase 2 까지 완료 기준 2/3 · 사이클 1/10 · 작업 전부터 있던 "
+                                              "추적 안 된 파일 2개 — 커밋 안 된 변경에서 뺌: old/notes-1.zip, 기획서.zip")
+
+    def test_untracked_file_made_in_the_cycle_still_stops(self):
+        """이번 사이클이 만들고 커밋을 빠뜨린 파일은 작업 전 파일이 아니다 — 기준은 사이클 커밋(HEAD)이 아니라 카드의 기준 커밋."""
+        self.check("슬러그가 공백을 지운다")
+        self.run_card("card", "--run", "--target", "2")
+        self.write("new/notes.txt", "memo\n")
+        time.sleep(1.05)                     # 사이클 커밋이 이 파일보다 늦다 — HEAD 를 기준으로 잡으면 빠진다
+        sh(self.repo, "add", "-A", "--", ".", ":(exclude)new")
+        sh(self.repo, "commit", "-q", "-m", "cycle")
+        _, out, _ = self.next()
+        self.assertStopped(out, "커밋 안 된 변경 1개 — new/notes.txt")    # 폴더 `new/` 가 아니라 파일 이름
+
 
 class TestLoopPending(LoopCase):
 

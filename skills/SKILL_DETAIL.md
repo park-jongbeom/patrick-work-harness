@@ -278,8 +278,9 @@ done without the skills, so those rules were never loaded (2026-11-24).
   3. gate-e steps 1–5 as usual.
   4. Commit this cycle locally — the plan's files and the harness documents this cycle wrote (plan document, archive, the
      card ledger `lane-ledger.jsonl` in `archive_path`, a WORKLOG inside the repository), staged by explicit path (never
-     `git add -A`), in the project's commit format. **Never push.** `next` stops on any uncommitted file outside the three
-     session documents — a forgotten ledger ends the loop after cycle 1.
+     `git add -A`), in the project's commit format. **Never push.** `next` stops on any uncommitted file outside the session
+     documents — untracked files older than the cycle's base commit excepted and named on its first line — so a forgotten
+     ledger ends the loop after cycle 1.
   5. `lane_card.py next --target N` — paste its first line. 「계속」 → call `/gate-a` with the Skill tool for the next cycle.
      목표 도달 · 상한 도달 · 멈춤 → run `lane_card.py pending`, paste it and **STOP**. The user answers 「모두 승인」 or
      「{세션 ID} 지적: 심각|경미 — 내용」; record each card with `lane_card.py verdict --session {세션 ID} --verdict …`.
