@@ -13,7 +13,7 @@ HARNESS-SKILL-ANALYTICS-1 (2026-06-09) — 2가지 갭 보완:
   (b) "언제" 차원 — 시간대(KST) 분포(§6) + 세션별 Gate 시퀀스(§7) 가시화.
 
 표준 라이브러리만 사용 (json·pathlib·argparse·datetime·collections·sys).
-외부 패키지 의존 없음.
+외부 패키지 의존 없음. 「자율 레인 승인」 판단만 같은 폴더의 `gate_transcript` 를 쓴다(AGG-LANE-AC-1).
 """
 from __future__ import annotations
 
@@ -25,6 +25,13 @@ import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 보고서·레인 가드와 같은 승인 판단 — 스킬 본문·압축 요약을 빼고 작업 도중 친 사람 글을 읽는 규칙이 거기 있다.
+from gate_transcript import AUTONOMOUS_APPROVAL, _TAGGED, _queued_human_texts, _user_texts  # noqa: E402
+
+# 사용자가 친 「자율 레인 승인」의 표식 — 스킬 호출과 같은 통로로 오지만 스킬 수·시퀀스에는 넣지 않는다(AGG-LANE-AC-1).
+LANE_APPROVAL = "(자율 레인 승인)"
 
 # 배포본이 싣는 스킬 (2026-09-24 실측으로 맞춤, 2026-11-10 harness-feedback·2026-11-11 commit-up·2026-11-20 vault-ref 추가 — 시험이 skills/ 폴더와 대조한다).
 # 원본 목록에 있던 error-log·export-roles 는 이 배포본에 없고,
@@ -147,6 +154,18 @@ def _collect_invocation(entry: dict, invocations: dict) -> None:
                 key = f"tag:{entry.get('uuid') or ts.isoformat()}:{name}"
                 invocations.setdefault(key, (name, ts, session_id))
 
+    # 소스 4: 사용자가 친 「자율 레인 승인」 — 그 대화의 a→c 는 설계상 Gate B 가 없다(AGG-LANE-AC-1, 2026-12-16).
+    # 스킬 본문(`isMeta`)·압축 요약도 user 줄로 남고 gate-a 본문에 이 글자가 있어 뺀다 — 안 빼면 서버 기록의
+    # a→c 11 대화가 모두 자율로 보였다(빼면 7). 작업 도중 친 사람 글(`queued_command`)은 user 줄로 다시 남지 않아 따로 읽는다.
+    if entry.get("isSidechain"):
+        texts = []
+    elif entry.get("type") == "user" and not isinstance(entry.get("toolUseResult"), dict):
+        texts = [] if (entry.get("isMeta") or entry.get("isCompactSummary")) else _user_texts(entry)
+    else:
+        texts = _queued_human_texts(entry) or []
+    if any(AUTONOMOUS_APPROVAL.search(_TAGGED.sub("", t or "")) for t in texts):
+        invocations.setdefault(f"lane:{entry.get('uuid') or ts.isoformat()}", (LANE_APPROVAL, ts, session_id))
+
 
 def iter_skill_invocations(projects_dir: Path, include_tmp: bool = False):
     """모든 JSONL을 순회하며 스킬 호출을 (project, skill, ts, session_id)로 yield.
@@ -193,7 +212,7 @@ def build_session_sequences(session_events: dict) -> Counter:
 TOP_ANOMALY_EXAMPLES = 5
 
 
-def detect_anomalies(session_sequences: Counter) -> dict:
+def detect_anomalies(session_sequences: Counter, lane_sequences: Counter | None = None) -> dict:
     """세션 Gate 시퀀스를 **인접 신호 기반**으로 분류해 이상 패턴을 집계한다.
 
     정본 흐름은 `gate-a→gate-b→gate-c→gate-d→gate-e` — A 계획, B 이해도, C 구현, D 검증, E 기록.
@@ -202,7 +221,10 @@ def detect_anomalies(session_sequences: Counter) -> dict:
 
     이상 4종:
       - 검증 누락: `gate-c` 직후 `gate-e` (c→e) — 구현 뒤 Gate D 없이 기록
-      - 이해도 생략: `gate-a` 직후 `gate-c` (a→c) — Gate B 없이 구현
+      - 이해도 생략: `gate-a` 직후 `gate-c` (a→c) — Gate B 스킬 호출 없이 구현. 모델이 스킬 없이 처리한 Gate B 도
+        여기 든다(CHECKPOINT-JUDGE-13 원문 7회 모두 그 꼴). 사용자가 「자율 레인 승인」을 친 대화(`lane_sequences`)의
+        a→c 는 설계상 Gate B 가 없어 `lane_a_to_c` 로 따로 센다 — 같은 시퀀스 문자열을 두 쪽 대화가 함께 가질 수 있어
+        문자열이 아니라 대화 수로 나눈다(AGG-LANE-AC-1). 대화 단위라 한 대화에 섞인 보통 회차도 자율로 빠진다.
       - 게이트 건너뜀: `gate-a`·`gate-b` 직후 `gate-e` (a→e, b→e) — 구현·검증 없이 기록
       - 계획 후 미진행: 시퀀스가 `gate-a` 단독 — 계획 적체
     정상으로 제외: 정본 흐름의 반복, `a→audit` 등 Gate 밖 스킬.
@@ -212,6 +234,7 @@ def detect_anomalies(session_sequences: Counter) -> dict:
         "comprehension_skipped": {"sessions": 0, "examples": []},  # a→c
         "gate_skipped": {"sessions": 0, "examples": []},           # a→e, b→e
         "plan_only": {"sessions": 0, "examples": []},              # 단독 a
+        "lane_a_to_c": {"sessions": 0, "examples": []},            # 자율 레인 대화의 a→c — 이상 아님
     }
     for seq_str, count in session_sequences.items():
         seq = seq_str.split("→")
@@ -221,7 +244,11 @@ def detect_anomalies(session_sequences: Counter) -> dict:
         if ("gate-c", "gate-e") in pairs:
             _bump(anomalies["verify_skipped"], seq_str, count)
         if ("gate-a", "gate-c") in pairs:
-            _bump(anomalies["comprehension_skipped"], seq_str, count)
+            on_lane = min((lane_sequences or {}).get(seq_str, 0), count)
+            if count - on_lane:
+                _bump(anomalies["comprehension_skipped"], seq_str, count - on_lane)
+            if on_lane:
+                _bump(anomalies["lane_a_to_c"], seq_str, on_lane)
         if ("gate-a", "gate-e") in pairs or ("gate-b", "gate-e") in pairs:
             _bump(anomalies["gate_skipped"], seq_str, count)
     return anomalies
@@ -245,7 +272,8 @@ def build_recommendations(result: dict) -> list:
     if vs:
         recs.append(f"검증 누락 {vs}세션 (`gate-c→gate-e`) — Gate D 없이 기록, 점검 권장")
     if cs:
-        recs.append(f"이해도 생략 {cs}세션 (`gate-a→gate-c`) — Gate B 없이 구현, 위험 세션인지 확인")
+        recs.append(f"이해도 생략 {cs}세션 (`gate-a→gate-c`) — Gate B 스킬 호출 없이 구현(스킬 없이 처리한 Gate B 포함), "
+                    "원문에서 Gate B 처리 여부 확인")
     if gs:
         recs.append(f"게이트 건너뜀 {gs}세션 (`gate-a`·`gate-b`→`gate-e`) — 구현·검증 없이 기록")
     if po:
@@ -275,7 +303,12 @@ def aggregate(projects_dir: Path, window_start: datetime, include_tmp: bool = Fa
     transcript_count = 0
     event_count = 0
 
+    lane_sessions: set = set()
     for project_name, command_name, ts, session_id in iter_skill_invocations(projects_dir, include_tmp):
+        if command_name == LANE_APPROVAL:   # 승인 표식은 스킬 수·이벤트 수·시퀀스에 넣지 않는다
+            if session_id:
+                lane_sessions.add(session_id)
+            continue
         projects_seen.add(project_name)
         event_count += 1
         if command_name in SHIPPED_SKILLS:
@@ -302,13 +335,14 @@ def aggregate(projects_dir: Path, window_start: datetime, include_tmp: bool = Fa
         "other_commands": other_commands,
         "hour_counter": hour_counter,
         "session_sequences": build_session_sequences(session_events),
+        "lane_sequences": build_session_sequences({s: e for s, e in session_events.items() if s in lane_sessions}),
         "session_count": len(session_events),
         "projects": sorted(projects_seen),
         "transcript_count": transcript_count,
         "event_count": event_count,
     }
     # §8 인사이트 — 이상 시퀀스 탐지 + 종합 최적화 권고 (HARNESS-SKILL-ANALYTICS-2)
-    result["anomalies"] = detect_anomalies(result["session_sequences"])
+    result["anomalies"] = detect_anomalies(result["session_sequences"], result["lane_sequences"])
     result["recommendations"] = build_recommendations(result)
     return result
 
@@ -424,12 +458,13 @@ def format_dashboard(result: dict, month: str, window_start: datetime, window_en
     lines.append("")
     lines.append("## 8. 사용 패턴 인사이트 (이상 시퀀스·최적화 권고, 「분석」)")
     lines.append("")
-    lines.append("> 정본 흐름 `gate-a→gate-b→gate-c→gate-e`(단순)/`…→gate-d→gate-e`(복잡) 대비 인접 신호 기반 이상 탐지 (다트랙 반복 robust).")
+    lines.append("> 정본 흐름 `gate-a→gate-b→gate-c→gate-d→gate-e`(자율 레인은 `gate-a→gate-c→gate-d→gate-e`, Gate D 는 생략 없음) "
+                 "대비 인접 신호 기반 이상 탐지 (다트랙 반복 robust).")
     lines.append("")
     anomalies = result["anomalies"]
     anomaly_specs = [
         ("verify_skipped", "검증 누락 (`gate-c→gate-e` — Gate D 없이 기록)"),
-        ("comprehension_skipped", "이해도 생략 (`gate-a→gate-c` — Gate B 없이 구현)"),
+        ("comprehension_skipped", "이해도 생략 (`gate-a→gate-c` — Gate B 스킬 호출 없이 구현, 스킬 없이 처리한 Gate B 포함)"),
         ("gate_skipped", "게이트 건너뜀 (`gate-a`·`gate-b`→`gate-e` — 구현·검증 없이 기록)"),
         ("plan_only", "계획 후 미진행 (`gate-a` 단독 — 계획 적체)"),
     ]
@@ -444,6 +479,11 @@ def format_dashboard(result: dict, month: str, window_start: datetime, window_en
                 lines.append(f"| {label} | {bucket['sessions']} | {examples} |")
     else:
         lines.append("- 이상 패턴 없음 (전 세션 정본 흐름 정합)")
+    lane = anomalies.get("lane_a_to_c", {})
+    if lane.get("sessions"):
+        lines.append("")
+        lines.append(f"> 자율 레인 {lane['sessions']}세션 (`gate-a→gate-c` — 사용자가 「자율 레인 승인」, 설계상 Gate B 없음)은 "
+                     "이해도 생략에서 뺐다.")
     lines.append("")
     lines.append("### 최적화 권고")
     lines.append("")

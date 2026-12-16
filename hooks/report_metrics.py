@@ -72,8 +72,9 @@ def _later_cycles(rows):
 
 
 def _a_to_c(rows):
-    """Gate A 다음 Gate B 없이 Gate C 로 간 세션 수 — skill_usage_aggregator 의 「이해도 생략(a→c)」과 같은 기준.
-    Gate 순서는 스킬 호출만 센다 — 일괄 중 스킬을 부르지 않고 진행한 Gate 는 보이지 않는다(하한)."""
+    """Gate A 다음 Gate B 스킬 호출 없이 Gate C 로 간 세션 수. Gate 순서는 스킬 호출만 센다 — 자율 레인(설계상 Gate B 없음)과
+    모델이 스킬 없이 처리한 Gate B 도 세니 건너뜀의 하한이 아니다(CHECKPOINT-JUDGE-13). skill_usage_aggregator 의
+    「이해도 생략(a→c)」은 2026-12-16 부터 자율 레인 대화를 따로 센다(AGG-LANE-AC-1) — 이 셈은 판정 끝난 예측 줄 그대로 둔다."""
     count = 0
     for r in rows:
         after_a = False
@@ -119,7 +120,7 @@ METRICS = [
     ("시험 쓰기 가드는", _guard("test-write-guard.py", "ask"), 1, "시험 쓰기 가드의 확인 창 수"),
     ("변조 가드는 세션 중 커밋도", _special("tamper_session_commit"), 10, "세션 커밋 경고 수(오탐 여부는 사람이 판정)"),
     ("이해도 대기 가드는", _special("comprehension_earlier_plan"), 10, "「이전 계획의 미답 질문」 알림 수"),
-    ("사용 집계기는", _sum("c_to_e"), None, "C 직후 E(검증 누락) 수 — 확인 시점 2027-01"),
+    ("사용 집계기는 현행 A→E", _sum("c_to_e"), None, "C 직후 E(검증 누락) 수 — 확인 시점 2027-01"),
     ("「C~E 일괄」「D~E 일괄」", _sum("batch_requests"), 5, "일괄 요청 수(Gate D 실행 여부는 세션의 gates 열)"),
     ("Gate 스킬의 대시보드 배선", None, None, "엔진 저장소의 hooks.json 변경"),
     ("/init 세션 문서 틀", _skill("init"), 1, "/init 실행 수"),
@@ -152,7 +153,7 @@ METRICS = [
     ("Gate E 가드가 이 대화에서 Gate D", _guard("gate-e-sync-guard.py", "block"), 10, "Gate E 가드 차단 수(사유는 메시지 — 오탐은 사람이 판정)"),
     ("제품 저장소 재생 2차", None, None, "범위 가드 절차를 고칠지의 사용자 결정"),
     ("범위 가드 확인 실험", None, None, "일괄 중 FIX-B 이월·Gate B 전 일괄 승인 처리의 사용자 결정"),
-    ("Gate B 전에 받은 일괄 승인은", _a_to_c, None, "Gate A 다음 Gate B 없이 Gate C 로 간 세션 수(스킬 호출 기준, 하한) — 확인 시점 R0 뒤 한 달"),
+    ("Gate B 전에 받은 일괄 승인은", _a_to_c, None, "Gate A 다음 Gate B 스킬 호출 없이 Gate C 로 간 세션 수(자율 레인·스킬 없이 처리한 Gate B 포함) — 확인 시점 R0 뒤 한 달"),
     ("사용 집계기가 플러그인 스킬 이름을", None, None, "다음 월간 집계(skill_usage_aggregator)와 다음 동기화의 린트"),
     ("커밋 메시지 가드가 -am", None, 3, "엔진 저장소 릴리스 — 정당한 커밋이 막힌 경우"),
     ("Gate B 스킵은 증거가 아니다", _gate_b_asked, 20, "Gate B 질문 회차 수 — 결과는 「Gate B 질문 결과」 표, 스킵 행 통과는 대화 기록"),
@@ -328,6 +329,8 @@ METRICS = [
      "엔진 저장소 대화 기록 — 규칙 45 실패 글(막힌 기록이 실제로 결과 줄을 빠뜨린 항목인지) · 그때 결과 줄 없는 항목 수와 보고서 대기 수"),
     ("보고서는 결정 항목의 마지막 줄 머리 결과 줄을", None, None,
      "엔진 저장소 — `pending_entries` 수와 확인 시점 뒤 결과 줄 전수 스캔 수의 차이 · 판정 회차가 대기 목록 밖에서 찾은 미판정 예측"),
+    ("사용 집계기는 자율 레인 대화의 a→c 를", None, None,
+     "서버 대화 기록으로 집계기 재실행 — 「자율 레인」 줄 대화의 승인 원문 · 남은 「이해도 생략」 대화의 Gate B 처리 원문"),
 ]
 
 

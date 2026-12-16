@@ -141,6 +141,63 @@ class TestPluginNamespace(AggregatorTestBase):
         self.assertEqual(r["anomalies"]["comprehension_skipped"]["sessions"], 1)
 
 
+def user_text(text, ts, session="S1", uuid=None, **extra):
+    """사용자 글 한 줄 — `isMeta` 등은 extra 로 준다."""
+    return dict({"type": "user", "uuid": uuid or f"u_{ts.timestamp()}", "sessionId": session,
+                 "timestamp": ts.isoformat().replace("+00:00", "Z"), "message": {"content": text}}, **extra)
+
+
+class TestLaneApproval(AggregatorTestBase):
+    """사용자가 「자율 레인 승인」을 친 대화의 a→c 는 설계상 Gate B 가 없다 — 이해도 생략에서 빼고 따로 센다
+    (AGG-LANE-AC-1, 2026-12-16: 서버 기록 a→c 11 대화 중 7 이 자율 레인이었다)."""
+
+    def _a_lane_c(self, approval_entry, session="S1"):
+        now = datetime.now(timezone.utc)
+        return [skill_entry("gate-a", now, session, tool_id=f"{session}a"), approval_entry(now + timedelta(minutes=1)),
+                skill_entry("gate-c", now + timedelta(minutes=2), session, tool_id=f"{session}c")]
+
+    def anomalies(self):
+        return sua.aggregate(self.root, datetime.now(timezone.utc) - timedelta(days=30))["anomalies"]
+
+    def test_typed_lane_approval_moves_a_to_c_out_of_comprehension_skipped(self):
+        self.write(self._a_lane_c(lambda ts: user_text("자율 레인 승인", ts)))
+        a = self.anomalies()
+        self.assertEqual(a["comprehension_skipped"]["sessions"], 0, a)
+        self.assertEqual(a["lane_a_to_c"]["sessions"], 1, a)
+
+    def test_phrase_inside_skill_body_is_not_an_approval(self):
+        """gate-a 본문에 이 글자가 있고 스킬 본문은 `isMeta` user 줄로 남는다 — 빼지 않으면 모든 a→c 가 자율로 숨는다."""
+        self.write(self._a_lane_c(lambda ts: user_text("「자율 레인 승인」 approves an autonomous-lane plan", ts, isMeta=True)))
+        a = self.anomalies()
+        self.assertEqual(a["comprehension_skipped"]["sessions"], 1, a)
+        self.assertEqual(a["lane_a_to_c"]["sessions"], 0, a)
+
+    def test_same_sequence_is_split_by_conversation_count(self):
+        self.write(self._a_lane_c(lambda ts: user_text("자율 레인 승인", ts, session="L"), session="L"), name="l.jsonl")
+        self.write(self._a_lane_c(lambda ts: user_text("계획대로 구현", ts, session="N"), session="N"), name="n.jsonl")
+        a = self.anomalies()
+        self.assertEqual(a["comprehension_skipped"]["sessions"], 1, a)
+        self.assertEqual(a["lane_a_to_c"]["sessions"], 1, a)
+
+    def test_lane_approval_typed_while_working_counts(self):
+        """작업 도중 친 사람 글은 `queued_command` 첨부로만 남는다."""
+        def queued(ts):
+            return {"type": "attachment", "sessionId": "S1", "uuid": "q1",
+                    "timestamp": ts.isoformat().replace("+00:00", "Z"),
+                    "attachment": {"type": "queued_command", "prompt": "자율 레인 승인", "origin": {"kind": "human"}}}
+        self.write(self._a_lane_c(queued))
+        a = self.anomalies()
+        self.assertEqual(a["comprehension_skipped"]["sessions"], 0, a)
+        self.assertEqual(a["lane_a_to_c"]["sessions"], 1, a)
+
+    def test_approval_marker_is_not_a_skill_or_event(self):
+        self.write(self._a_lane_c(lambda ts: user_text("자율 레인 승인", ts)))
+        r = sua.aggregate(self.root, datetime.now(timezone.utc) - timedelta(days=30))
+        self.assertEqual(r["event_count"], 2)
+        self.assertEqual(dict(r["session_sequences"]), {"gate-a→gate-c": 1})
+        self.assertNotIn(sua.LANE_APPROVAL, r["other_commands"])
+
+
 class TestTmpProjects(AggregatorTestBase):
     """시험용 임시 프로젝트(-tmp-…)는 기본으로 빼고 센다 — harness_report 와 같은 규칙 (2026-10-29)."""
 
