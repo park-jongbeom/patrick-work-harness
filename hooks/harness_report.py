@@ -1236,12 +1236,14 @@ def load_sessions(paths, since=None):
 # ── DECISION_LOG 예측 진행 ─────────────────────────────────────────────
 # 예측표 줄(`METRICS`)과 그 셈 함수는 report_metrics.py 에 있다 — 새 결정의 줄은 거기에 더한다.
 def pending_entries(decision_log):
+    """판정 칸 = 줄 머리 `- **결과**:` 줄 중 마지막 줄(틀에서 확인 시점 뒤 마지막 칸). 항목의 첫 표지를 읽으면 본문에 표지를 적은
+    항목과 첫 결과 줄에 실험 결과를 적은 옛 항목 2건이 대기에서 빠졌다(RESULT-LINE-2). 줄 머리 꼴은 엔진 린트 규칙 45 와 같다."""
     text = open(decision_log, encoding="utf-8").read()
     out = []
     for block in re.split(r"\n(?=### \[)", text):
         m = re.match(r"### \[(\d{4}-\d{2}-\d{2})\] (.+)", block)
-        result = re.search(r"\*\*결과\*\*:[ \t]*(.*)", block)
-        if m and result and not result.group(1).strip():
+        results = re.findall(r"^- \*\*결과\*\*:[ \t]*(.*)", block, re.M)
+        if m and results and not results[-1].strip():
             out.append((m.group(1), m.group(2).strip()))
     return out
 
