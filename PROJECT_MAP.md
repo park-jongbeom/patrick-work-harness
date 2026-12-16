@@ -83,7 +83,7 @@ patrick-work-harness/
 | `gate_b_trigger.py` | Gate B 발동 판정 |
 | `fresh_review.py` | Gate A 새 문맥 검토 준비(시험 운영) |
 | `gate_transcript.py` | 대화 기록에서 Gate 호출·쓰기 판정 |
-| `harness_report.py` · `skill_usage_aggregator.py` | 사용 보고서(수동 실행) |
+| `harness_report.py` · `report_metrics.py` · `report_trend.py` · `skill_usage_aggregator.py` | 사용 보고서(수동 실행) — 예측표 줄 · 주간 추이 |
 | `lane_card.py` · `session_ledger.py` · `report_facts.py` | 자율 레인 카드·세션 원장·변경 사실 |
 | `session_dashboard_parsers.py` · `session_dashboard_renderer.py` | 대시보드 파서·렌더러 |
 | `run_all_tests.py` | 전체 시험 실행 |

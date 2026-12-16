@@ -6,6 +6,7 @@ toolUseID·command·stdout·durationMs), 훅의 exit 2 거부는 도구 결과�
 Stop 훅은 `stop_hook_summary`.
 """
 
+import ast
 import contextlib
 import copy
 import datetime
@@ -23,6 +24,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import harness_report as hr  # noqa: E402
+import report_metrics  # noqa: E402
 
 GUARD = "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/lane-scope-guard.py\""
 TEST_GUARD = "python3 /home/u/.claude/hooks/patrick-work-harness/test-write-guard.py"
@@ -1914,7 +1916,7 @@ class TestMetricsCoverDecisionLog(unittest.TestCase):
 
     def test_every_pending_decision_has_a_row(self):
         missing = [p["title"] for p in hr.prediction_progress(self.LOG, []) if p["source"].startswith("미등록")]
-        self.assertEqual(missing, [], "결정을 적으면 hooks/harness_report.py 의 METRICS 에 "
+        self.assertEqual(missing, [], "결정을 적으면 hooks/report_metrics.py 의 METRICS 에 "
                          "(제목 앞부분, 셈 함수 또는 None, 목표 또는 None, 재료 설명) 한 줄을 더한다:\n" + "\n".join(missing))
 
     def test_every_row_matches_a_title_and_no_title_matches_two_rows(self):
@@ -2173,6 +2175,49 @@ class TestShippedVersions(unittest.TestCase):
 
         with mock.patch.object(hr, "_git", side_effect=short):
             self.assertIsNone(hr.shipped_versions(self.log))   # 짝이 밀린 판보다 결정일 짐작이 낫다
+
+
+class TestReportModules(unittest.TestCase):
+    """보고서를 세 파일로 나눴다(REPORT-SPLIT-1) — 가져오는 방향은 report_trend ← report_metrics ← harness_report 한쪽뿐이고,
+    보고서 모듈의 글은 알림 꼬리표의 주인 후보가 아니다."""
+
+    @staticmethod
+    def imports(name):
+        with open(os.path.join(HERE, name), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        found = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                found.add(node.module.split(".")[0])
+        return found
+
+    def test_split_modules_import_one_way(self):
+        self.assertNotIn("harness_report", self.imports("report_metrics.py"),
+                         "본체를 가져오면 서로 가져오기가 돈다 — 여럿이 쓰는 이름은 쓰는 가장 아래 모듈에 둔다")
+        self.assertEqual(self.imports("report_trend.py") & {"harness_report", "report_metrics"}, set())
+        self.assertIs(hr.METRICS, report_metrics.METRICS, "본체에 METRICS 를 다시 만들지 않는다 — 결정의 줄은 report_metrics.py 에")
+
+    def test_notice_scan_skips_report_modules(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name, body in (("some-guard.py", 'print("[가짜] 막음")\n'),
+                               ("report_metrics.py", 'NOTE = "[예측] 설명 글"\n'),
+                               ("report_trend.py", 'NOTE = "[가짜] 설명 글"\n')):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(body)
+            names = {"some-guard.py", "report_metrics.py", "report_trend.py", "harness_report.py"}
+            with mock.patch.object(hr, "HERE", d), mock.patch.object(hr, "ENGINE_HOOKS", names):
+                owners = hr._notice_owners()
+        self.assertEqual(owners.get("가짜"), "some-guard.py", "보고서 모듈의 글까지 훑으면 두 파일이 되어 주인을 잃는다")
+        self.assertNotIn("예측", owners, "보고서 모듈에만 있는 꼬리표는 주인이 없다")
+
+    def test_runs_as_a_script_from_another_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc = subprocess.run([sys.executable, os.path.join(HERE, "harness_report.py"), "--help"], cwd=d,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8"}, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(proc.returncode, 0, "스크립트로 돌 때 옆 모듈을 가져오지 못했다:\n" + proc.stderr)
 
 
 if __name__ == "__main__":
