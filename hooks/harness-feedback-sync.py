@@ -221,9 +221,24 @@ def redact(text):
     return FILE_TOKEN.sub(lambda m: m.group(0) if m.group(0) in KEPT_NAMES | hr.ENGINE_HOOKS else "<파일>", text)
 
 
+#: 새 문맥 검토 기록 줄에서 보낼 것 — 정해진 이름과 수뿐이다. 받은 기록 155줄 중 70줄에 모델이 덧붙인 계획 내용이 실려 왔고,
+#: 경로·파일 이름만 지우면 70줄 모두에 글이 남았다(SEC-FIX-1, 2026-12-17).
+RECORD_COUNT = re.compile(r"(지적|고침|올림|반박|방향)\s*(\d+)(?:\s*건)?(?:\s*\(\s*(내용\s*\d+|고침\s*\d+\s*·\s*올림\s*\d+))?")
+
+
+def record_counts(text):
+    """기록 줄 → 「지적 N · 고침 M(내용 X) · …」. 이름마다 처음 나온 수만 쓴다. 실패 기록은 이유를 빼고 「실패」."""
+    if text.startswith("실패"):
+        return "실패"
+    parts = {}
+    for label, n, inner in RECORD_COUNT.findall(text):
+        parts.setdefault(label, f"{label} {n}" + (f"({inner})" if inner else ""))
+    return " · ".join(parts.values())
+
+
 def shareable(row):
     """받는 서버로 보낼 행 — 다른 훅의 알림 문구는 빼고(훅 이름과 횟수는 남긴다, 차단 사유 첫 줄만 예외), 엔진 훅 알림과 새 문맥 검토 첫 줄의
-    경로·파일 이름을 지우고, folder 칸(PC 의 전체 경로를 이름으로 바꾼 것)을 비운다. 프로젝트 이름은 남긴다."""
+    경로·파일 이름을 지우고, 검토 기록은 수만 남기고, folder 칸(PC 의 전체 경로를 이름으로 바꾼 것)을 비운다. 프로젝트 이름은 남긴다."""
     import harness_report as hr
 
     out = {**row, "folder": ""}
@@ -234,8 +249,10 @@ def shareable(row):
         notice["text"] = redact(notice["text"]) if engine else ""
         out["max_repeat_notice"] = notice
     fresh = row.get("fresh_review")
-    if fresh and fresh.get("unknown_heads"):
-        out["fresh_review"] = {**fresh, "unknown_heads": [redact(h) for h in fresh["unknown_heads"]]}
+    if fresh:
+        out["fresh_review"] = {**fresh, "records": [record_counts(r) for r in fresh.get("records") or []]}
+        if fresh.get("unknown_heads"):
+            out["fresh_review"]["unknown_heads"] = [redact(h) for h in fresh["unknown_heads"]]
     # 엔진 훅 오류 글·레인 가드 사유(FEEDBACK-DETAIL-1-a) — 엔진 훅의 글만 행에 실리고, 경로·파일 이름은 여기서 지운다
     if row.get("hook_errors"):
         out["hook_errors"] = {name: {**e, "heads": [redact(h) for h in e.get("heads") or []]}

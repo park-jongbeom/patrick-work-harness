@@ -416,6 +416,33 @@ class TestCommands(FeedbackCase):
         self.assertNotIn("someone", text)
         self.assertNotIn("고객", text)
 
+    def test_fresh_review_records_leave_as_counts_only(self):
+        """SEC-FIX-1 — 받은 기록 155줄 중 70줄에 프로젝트의 계획 내용이 붙어 왔다. 안내(SKILL.md)대로 수만 보낸다."""
+        records = ["지적 3 · 고침 2(내용 1 — 고객 주문 표 잠금) · 올림 1(고객 서버 허락) · 반박 0 · 방향 1(고침 1 · 올림 0) — `고객_결제.ts` 고침 9",
+                   "지적 2건, 고침 2 · 올림 0 · 반박 0. 고객 화면 문구",
+                   "지적 8 · 고침 8(내용 4) · 올림 0 · 반박 0 · 방향 2(고침 1 · 올림 1)",
+                   "실패 — 고객 저장소를 읽지 못함"]
+        events = [{"type": "user", "timestamp": now_ts(), "cwd": "/w/proj", "message": {"content": "일"}}]
+        for i, record in enumerate(records):
+            run, edit = ({"type": "assistant", "timestamp": now_ts(), "message": {"content": [
+                {"type": "tool_use", "id": f"{kind}{i}", "name": name, "input": inp}]}} for kind, name, inp in (
+                    ("f", "Bash", {"command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/fresh_review.py" CURRENT_SESSION.md'}),
+                    ("w", "Edit", {"file_path": "/w/proj/CURRENT_SESSION.md", "old_string": "a",
+                                   "new_string": f"- **새 문맥 검토**: {record}\n"})))
+            result = {"type": "user", "timestamp": now_ts(), "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"f{i}", "content": "발동 — R=6\n…"}]}}
+            events += [run, result, edit]
+        self.session("s1", events)
+        self.configured()
+        self.assertEqual(self.run_script("send")[0], 0)
+        with open(os.path.join(self.remote, "harness-inbox", self.received()[0]), encoding="utf-8") as f:
+            text = f.read()
+        fresh = json.loads(text.splitlines()[1])["fresh_review"]
+        self.assertEqual(fresh["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0 · 방향 1(고침 1 · 올림 0)",
+                                            "지적 2 · 고침 2 · 올림 0 · 반박 0", records[2], "실패"])
+        self.assertEqual((fresh["fired"], fresh["recorded"]), (4, 4))            # 회차 수는 그대로다
+        self.assertNotIn("고객", text)
+
     def test_lane_ledger_summaries_go_in_the_meta_and_reach_the_report(self):
         """FEEDBACK-DETAIL-1-b — 카드 원장 요약은 첫 줄(_meta)에 수만 싣는다. 행의 작업 폴더(전체 경로)는 보내지 않는다."""
         sys.path.insert(0, HERE)
