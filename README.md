@@ -112,7 +112,7 @@ Hooks run automatically at session start and around each Claude Code response an
 | `commit-msg-guard.py` | PreToolUse | Validates `git commit -m` messages against Korean Conventional Commits format |
 | `test-write-guard.py` | PreToolUse | During Gate D, asks before any edit to a test file — no passing by weakening tests |
 | `comprehension-pending-guard.py` | PreToolUse · UserPromptExpansion | Blocks `/gate-c`·`d`·`e` while a comprehension question still awaits an answer |
-| `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | Autonomous-lane sessions only: asks before writing a 멈춤 path (`.claude/`, git hooks, schema, `.env*`, configured `protected_paths`); at Gate E compares the real diff with the plan, stops the session on a 멈춤 path or a file outside the plan and flags the rest (fail-closed) |
+| `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | Autonomous-lane sessions only: asks before writing a 멈춤 path (`.claude/`, git hooks, schema, `.env*`, configured `protected_paths`); at Gate E compares the real diff with the plan, stops the session on a 멈춤 path or a file outside the plan and flags the rest, including unplanned edits to the root Layer 2 docs the Gates fill (fail-closed) |
 | `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | When `/gate-a` starts in a conversation that already finished a cycle (Gate E) and carries 100K+ tokens of context, stops once before starting: a confirmation prompt when the model starts Gate A (allow = continue here, deny = `/clear` first), a block when you typed `/gate-a` (continue with `/gate-a 이어서`); silent while an autonomous-lane approval is active |
 
 > **Design note — the harness does not block edits before Gate A approval (2026-09-23).**
@@ -446,7 +446,7 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 | `commit-msg-guard.py` | PreToolUse | `git commit -m` 메시지의 한국어 Conventional Commits 형식 검증 |
 | `test-write-guard.py` | PreToolUse | Gate D 중 시험 파일 편집 전에 확인 — 시험을 약하게 고쳐 통과시키지 못하게 |
 | `comprehension-pending-guard.py` | PreToolUse · UserPromptExpansion | 이해도 질문이 답을 기다리는 동안 `/gate-c`·`d`·`e` 진입 차단 |
-| `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | 자율 레인 세션에서만: 멈춤 경로(`.claude/`·git 훅·스키마·`.env*`·설정의 `protected_paths`) 쓰기 전 확인, Gate E 진입 때 실제 diff 를 계획과 대조해 멈춤 경로나 계획 밖 파일이면 세션을 멈추고 나머지는 표시(확인할 수 없으면 막음) |
+| `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | 자율 레인 세션에서만: 멈춤 경로(`.claude/`·git 훅·스키마·`.env*`·설정의 `protected_paths`) 쓰기 전 확인, Gate E 진입 때 실제 diff 를 계획과 대조해 멈춤 경로나 계획 밖 파일이면 세션을 멈추고 나머지는 표시 — Gate 가 채우는 맨 위 Layer 2 문서를 계획 없이 고친 것도 표시만 한다(확인할 수 없으면 막음) |
 | `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | 앞 회차(Gate E)를 마치고 문맥이 100K 토큰 넘는 대화에서 `/gate-a` 를 부르면 시작하기 전에 한 번 멈춘다 — 모델이 시작할 때는 확인 창(허용 = 이 대화에서 계속, 거부 = `/clear` 뒤 시작), 직접 친 `/gate-a` 는 막기(`/gate-a 이어서` 로 계속). 자율 레인 승인 중에는 멈추지 않는다 |
 
 > **설계 원칙 — 이 하네스는 Gate A 승인 전 편집을 기계로 막지 않는다 (2026-09-23).**

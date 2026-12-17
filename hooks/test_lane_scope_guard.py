@@ -217,6 +217,69 @@ class TestGateE(LaneGuardCase):
         self.write("docs/FEATURE_SPEC.md", "# 다른 자리\n")
         self.assertDenied(self.gate_e(), "계획 밖 파일: docs/FEATURE_SPEC.md")
 
+    LAYER2 = ("API_SPEC.md", "DECISION_LOG.md", "ERROR_HANDLING.md", "TEST_PLAN.md")
+
+    def commit_layer2(self, *names, answers=ANSWERS):
+        """Layer 2 문서가 있는 저장소 — 기준 커밋을 그 뒤로 옮긴다."""
+        for name in names:
+            self.write(name, "# 골격\n")
+        self.write(".claude/harness-answers.yml", answers)
+        sh(self.repo, "add", "-A", "--", ".claude", *names)
+        sh(self.repo, "commit", "-q", "-m", "docs")
+        self.base = sh(self.repo, "rev-parse", "--short", "HEAD")
+        self.set_split_plan(PLANNED)
+        self.implement()
+
+    def test_unplanned_layer2_docs_pass_with_a_flag(self):
+        """Gate C·D 절차가 채우는 문서는 계획에 없이 고쳐도 멈추지 않고 이름을 표시한다(LANE-LAYER2-1).
+
+        왜: 2026-12-16 Gate D 절차대로 `DECISION_LOG.md` 에 결정을 덧붙인 세션이 Gate E 에서 「계획 밖 파일」로 멈췄다.
+        """
+        self.commit_layer2(*self.LAYER2)
+        for name in self.LAYER2:
+            self.write(name, "# 골격\n채움\n")
+        for set_plan in (self.set_split_plan, self.set_plan):      # 새 형식 · 옛 형식
+            with self.subTest(plan=set_plan.__name__):
+                set_plan(PLANNED)
+                result = self.gate_e()
+                self.assertPassedWithFlag(result, "계획 밖 Layer 2 문서 4개")
+                self.assertIn(", ".join(self.LAYER2), result[1]["systemMessage"])
+                self.assertIn("파일 1/5", result[1]["systemMessage"])      # 파일 수에도 안 센다
+
+    def test_planned_layer2_doc_is_counted_as_before(self):
+        self.commit_layer2("DECISION_LOG.md")
+        self.write("DECISION_LOG.md", "# 골격\n채움\n")
+        self.set_split_plan(PLANNED + ["DECISION_LOG.md"])
+        result = self.gate_e()
+        self.assertPassed(result)
+        self.assertIn("파일 2/5", result[1]["systemMessage"])
+        self.assertNotIn("계획 밖 Layer 2", result[1]["systemMessage"])
+
+    def test_layer2_names_still_stop_outside_the_procedure(self):
+        """절차가 하지 않는 일은 그대로 멈춘다 — 다른 폴더 · 삭제 · 새로 만들기 · 이름 바꾸기 · 함께 고친 계획 밖 코드."""
+        self.commit_layer2("DECISION_LOG.md", "docs/DECISION_LOG.md")
+        cases = {
+            "계획 밖 파일: docs/DECISION_LOG.md": lambda: self.write("docs/DECISION_LOG.md", "# 다른 자리\n"),
+            "계획 밖 파일: DECISION_LOG.md": lambda: os.remove(os.path.join(self.repo, "DECISION_LOG.md")),
+            "계획 밖 파일: TEST_PLAN.md": lambda: self.write("TEST_PLAN.md", "# 새로 만듦\n"),
+            "계획 밖 파일: API_SPEC.md": lambda: sh(self.repo, "mv", "DECISION_LOG.md", "API_SPEC.md"),
+            "계획 밖 파일: src/other.py": lambda: (self.write("DECISION_LOG.md", "# 골격\n채움\n"),
+                                              self.write("src/other.py", "x = 2\n")),
+        }
+        for needle, change in cases.items():
+            with self.subTest(needle):
+                sh(self.repo, "reset", "-q", "--hard", self.base)
+                sh(self.repo, "clean", "-fdq")
+                self.set_split_plan(PLANNED)
+                self.implement()
+                change()
+                self.assertDenied(self.gate_e(), needle)
+
+    def test_layer2_doc_the_project_protects_still_stops(self):
+        self.commit_layer2("DECISION_LOG.md", answers=ANSWERS.replace('"config/*.yml"', '"config/*.yml", "DECISION_LOG.md"'))
+        self.write("DECISION_LOG.md", "# 골격\n채움\n")
+        self.assertDenied(self.gate_e(), "멈춤 범주 경로 변경: DECISION_LOG.md")
+
     def test_rename_out_of_protected_path_is_caught_on_the_old_side(self):
         self.implement()
         sh(self.repo, "mv", "migrations/001.sql", "src/schema.sql")

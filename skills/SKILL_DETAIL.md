@@ -213,7 +213,8 @@ autonomous_lane:
 auth/security code; CI (`.github/`, `.gitlab-ci.yml`, `Jenkinsfile`); hooks (`.husky/`, `.git/hooks/`);
 `.claude/`; `.env*`; every test file that already exists at the base commit. With the 멈춤·표시 block the guard
 blocks only the 멈춤 paths (schema and migrations, `.env*`, `.claude/`, git hooks), `protected_paths` and files outside
-the plan (session docs, root `FEATURE_SPEC.md`·`DOC_INDEX.md` and the harness doc paths never count); the other defaults, the file count and `hard_max_lines` become 표시 on the card.
+the plan (session docs, root `FEATURE_SPEC.md`·`DOC_INDEX.md` and the harness doc paths never count; an unplanned edit to an
+existing root `API_SPEC.md`·`TEST_PLAN.md`·`ERROR_HANDLING.md`·`DECISION_LOG.md` is a 표시, not a stop); the other defaults, the file count and `hard_max_lines` become 표시 on the card.
 
 **Why these numbers.** 5 files and 200 lines are starting values chosen from this harness's own
 session archive (599 sessions: 74% already touched ≤ 5 files), not a cited standard. External
@@ -322,6 +323,10 @@ slides (md/html). Session documents (`CURRENT_SESSION.md`, plans, WORKLOG) are n
 ## §Layer 2 Documents (if `--docs=full` was used at `/init`)
 
 Moved out of the Gate skills on 2026-11-05: a project without these files never needs this text. Each file is filled by the Gate named below.
+
+**Autonomous lane**: fill them here too, even when the plan does not list them — it is not a 막힘. The lane guard lets an edit to an
+existing file through and names it on the review card; creating, renaming or deleting one still stops (LANE-LAYER2-1, 2026-12-17 —
+one session was stopped for the ADR Gate D asks for, and three left a document out to avoid that).
 
 ### Gate A
 

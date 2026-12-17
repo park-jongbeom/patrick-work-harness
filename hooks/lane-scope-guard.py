@@ -21,7 +21,7 @@
 새 형식 계획(레인 판정에 `멈춤 트리거` 라벨, LANE-LOOP-1-a 2026-11-23)은 자율 레인을 「목표 Phase 까지 반복」으로
 돌리는 계획이다. 이때는 멈춤 범주 경로(`STOP_PROTECTED`·설정의 `protected_paths`)와 계획 밖 파일만 막고, 기존 시험
 변경·`FLAG_PROTECTED`·파일 수·줄 상한·여러 최상위 모듈은 막지 않고 「표시」로 알린다. 옛 형식은 지금처럼 모두 막는다
-— 프로젝트는 옛 스킬 사본을 돈다.
+— 프로젝트는 옛 스킬 사본을 돈다. Gate 절차가 채우는 문서(`LAYER2_DOCS`)를 계획에 없이 고친 것은 두 형식 모두 표시만 한다.
 
 설정은 기준 커밋의 `.claude/harness-answers.yml` 에서 읽는다(`git show`). 실행 중인 세션이 작업
 트리에서 자기 정책을 풀지 못하게 하려는 것이다. 키·기본값·근거 → skills/SKILL_DETAIL.md §Lane Routing.
@@ -69,6 +69,10 @@ DEFAULT_PROTECTED = STOP_PROTECTED + FLAG_PROTECTED
 #: `FEATURE_SPEC.md`·`DOC_INDEX.md` 는 `/init` Layer 2 — Gate A 가 채우는 기능 명세와 Gate 마다 고치는 상태표다
 #: (LANE-SPECDOC-1: 계획에 안 적은 세션이 Gate E 에서 「계획 밖 파일」로 멈췄다).
 SESSION_DOCS = ("CURRENT_SESSION.md", "SESSION_INDEX.md", "session-dashboard.html", "FEATURE_SPEC.md", "DOC_INDEX.md")
+#: Gate C·D 절차가 채우는 나머지 `/init` Layer 2 문서(맨 위 이름만) — 계획에 없이 고쳐도 멈추지 않고 표시한다(LANE-LAYER2-1).
+#: 왜: 2026-12-16 Gate D 절차대로 `DECISION_LOG.md` 에 결정을 덧붙인 세션이 Gate E 에서 「계획 밖 파일」로 멈췄다.
+#: SESSION_DOCS 에 넣지 않는다 — 검토 카드의 파일 목록에서도 사라져, 모델이 혼자 쓴 결정을 사람이 못 본다.
+LAYER2_DOCS = ("API_SPEC.md", "TEST_PLAN.md", "ERROR_HANDLING.md", "DECISION_LOG.md")
 DOC_PATH_KEYS = ("archive_path", "worklog_path", "learning_path", "process_evolution_path",
                  "error_topics_path", "master_plan_file", "detail_plan_file", "single_plan_file")
 #: 키가 없을 때의 기본 경로. 옛 프로젝트에는 은퇴한 집계 훅이 남긴 기록이 있다.
@@ -261,13 +265,17 @@ def scope_check(plan):
         raise Unverifiable(f"변경 목록을 못 읽음: {e}")
     old = preexisting_untracked(base)
 
-    problems, flags, counted, modules, total_lines, left_out = [], [], set(), set(), 0, []
+    problems, flags, counted, modules, total_lines, left_out, layer2 = [], [], set(), set(), 0, [], []
     soft = flags if split else problems     # 새 형식에서 막지 않고 알리는 검사
     for status, path in changes:
         if any(path == d or path.startswith(d + "/") for d in exempt):
             continue
         if path in old:                      # 작업 전부터 있던 추적 안 된 파일 — 옛 형식에서도 표시만
             left_out.append(old[path])
+            continue
+        # 있던 문서를 고친 것만 — 절차는 이 문서를 지우거나 새로 만들지 않는다
+        if status == "M" and path in LAYER2_DOCS and path not in planned and not is_protected(path, stop_paths):
+            layer2.append(path)
             continue
         is_test = category(path) == "tests"
         if is_protected(path, stop_paths):
@@ -292,6 +300,8 @@ def scope_check(plan):
     if left_out:
         more = f" 외 {len(left_out) - 3}개" if len(left_out) > 3 else ""
         flags.append(f"작업 전부터 있던 추적 안 된 파일 {len(left_out)}개 — 대조에서 뺌: {', '.join(left_out[:3])}{more}")
+    if layer2:
+        flags.append(f"계획 밖 Layer 2 문서 {len(layer2)}개 — Gate 절차가 쓰는 문서라 통과: {', '.join(layer2)}")
     summary = (f"파일 {len(counted)}/{cfg['max_files']}, 줄 {total_lines}/{cfg['hard_max_lines']}, "
                f"기준 커밋 {base}")
     return problems, flags, summary
