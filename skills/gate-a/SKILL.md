@@ -79,7 +79,7 @@ Before session start (before any code change):
 | V2 | Implementation Step count 1~2 +0 / 3~5 +1 | +0~1 |
 | V3 | Multiple repos 1 +0 / 2 +1 / 3+ +2 | +0~2 |
 
-> Volume has **no effect on Opus promotion**. Used only for the Sonnet ↔ Haiku branch. For many files, Anthropic's official recommended "Sonnet orchestrator + Haiku worker parallel" pattern is more cost-efficient than a single Opus.
+> Volume has **no effect on Opus promotion**. Used only for the Sonnet ↔ Haiku branch.
 
 #### D (Determinism / Format Strictness) — Sonnet forcing gate
 
@@ -131,19 +131,17 @@ Summary:
 - `Grep` / `Glob` — search for similar features·same naming·already-existing helpers
 - If needed, `gh search code` or external-library documentation check
 
-Purpose: avoid writing a duplicate implementation, and pass existing patterns to Gate C.
-
 > **💡 Multi-repo exploration subagent delegation (HARNESS-DELEGATE-1)**: When investigating 2+ repositories and raw output is expected to accumulate heavily in main ("intermediate output ≫ conclusion"), delegate the exploration to the `Explore` subagent and **retrieve only the conclusion** — crawler↔API schema comparison, front↔back API contract checks, etc. **For single-file·small exploration, inline is better due to spawn overhead** (no delegation when the verdict gate is unmet). Detail → `CLAUDE_DETAIL.md §Subagent Delegation Guidelines` (a project file — skip if your project has none).
 
-> **What each Step-0 self-check looks at** (consolidated 2026-09-24 — each check used to restate the
-> others' scope, so the same comparison was written three times):
->
-> | Check | Looks at |
-> |---|---|
-> | (before them) duplicate-avoidance | **Internal reuse** only |
-> | `0-Fitness` | **Internal consistency** — plan vs system direction |
-> | `0-Ladder` | **Minimality** — the least code that works |
-> | `0-Claim` | **Epistemic status** — measured (ⓐⓑ) vs inferred (ⓒ) |
+#### 0-Direction. Ask which way before planning
+
+After reading the files, list the ways to do this that end in a **different result for the user** — what gets built, kept, paid for or hard to undo — including a smaller way. Details the user would not notice are yours to decide.
+
+- **Two or more, and no request, earlier answer or recorded decision settles it** → `AskUserQuestion` (no such tool: ask in text and STOP) before writing the plan: 2~3 ways, the recommended one first, each with what it gains and gives up. Plan the way the user picks. The pick is not Gate A approval.
+- **One way, or already settled** → do not ask.
+- **After 「자율 레인 승인」** (`§Lane Loop` included) → do not ask; use that section's choice rule.
+
+Questions about which task to do next, or a missing fact, are separate. Record the way as `### 방향`, right before `### 변경 파일`: `- **고른 길**: … — 근거: 사용자 답 | {기록 출처} | 길이 하나 | 자율 레인` and, if there were others, `- **고르지 않은 길**: … — {이유}`.
 
 #### 0-Fitness. System fitness check (HARNESS-PLAN-AUGMENT-1, 2026-06-09)
 
@@ -183,7 +181,7 @@ For **each factual claim** in the plan — file/line counts, existing behavior, 
 | **ⓑ 파일 인용** | You can state **`파일:줄`** for it, and you actually read that line in this session | Keep — cite `파일:줄` inline |
 | **ⓒ 추론** | **Everything else** — structural plausibility, memory of a prior session, "it must be like this", pattern analogy | **Promote to ⓐ/ⓑ before output** |
 
-> **The decisive test is a single question: 「can you cite `파일:줄` for this?」** If you cannot, it is ⓒ — regardless of how confident it feels. This wording is deliberate: an unfalsifiable instruction ("tag inferences") lets the model label its own inference as ⓑ, which is exactly the failure mode this check exists to catch.
+> **The decisive test is a single question: 「can you cite `파일:줄` for this?」** If you cannot, it is ⓒ — regardless of how confident it feels.
 
 **Promotion**: for each ⓒ, run the command or open the file **now**, then re-tag. If the claim **cannot** be promoted (external condition·future event·another team's state), do not delete it — **state it in the risk table** with the reason it is unverifiable.
 

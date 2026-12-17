@@ -231,7 +231,8 @@ When starting new work:
 
 Claude Code automatically reads `00_MASTER_PLAN.md` · `SESSION_INDEX.md` · `CURRENT_SESSION.md` and builds a change plan.  
 **Gate A tells Claude to stop and wait for your approval before changing code** — a procedure, not a hard block: no hook
-stops an early edit (see the design note above).
+stops an early edit (see the design note above). When two or more ways would end in a different result for you and nothing
+settles which, it asks you which way to take before writing the plan.
 
 How to approve:
 ```
@@ -563,7 +564,7 @@ cd patrick-work-harness
 
 Claude Code가 자동으로 `00_MASTER_PLAN.md`·`SESSION_INDEX.md`·`CURRENT_SESSION.md`를 읽고 변경 계획을 수립합니다.  
 **Gate A 는 코드를 바꾸기 전에 멈추고 사용자 승인을 기다리라고 Claude 에게 지시합니다** — 절차이며, 이른 편집을 막는 훅은
-없습니다(위 설계 원칙 참고).
+없습니다(위 설계 원칙 참고). 결과가 달라지는 길이 둘 이상이고 정해진 것이 없으면, 계획을 쓰기 전에 어느 길로 갈지 먼저 묻습니다.
 
 승인 방법:
 ```

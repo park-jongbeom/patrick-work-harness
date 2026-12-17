@@ -103,6 +103,9 @@
      옛 항목도 본다 — 빈 줄 하나는 결과를 보기 전에 정한 기준을 바꾸지 않는다. 결과 줄을 두 번 쓴 옛 항목이 있어 「하나 이상」이다.
  46. `vault-ref` 의 git 명령 틀은 자리표시(`<…>`)를 작은따옴표로 감싼다 — 노트 이름은 볼트에서 온 글이고, 큰따옴표 안의 `$(…)`·백틱은
      셸이 실행한다 (2026-12-17 — 보안 점검에서 찾아 임시 저장소로 재현했다).
+ 47. gate-a 의 `0-Direction` 은 계획을 쓰는 단계보다 앞에 있고, 묻는 조건·묻지 않는 조건·자율 레인 예외·`### 방향` 기록을 담는다. 자율 레인
+     예외가 가리키는 「Choices the plan leaves open」 규칙은 `SKILL_DETAIL.md` `§Lane Loop` 에 있다 (2026-12-17 — 방향을 언제 묻는지 정한
+     글이 없어 Gate A 272회 중 방식이나 사실을 물은 것이 75회였다. 예외가 빠지면 사람이 없는 반복이 질문에서 멈춘다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -692,6 +695,22 @@ class EngineLint(unittest.TestCase):
         found = [f"{c} — {m}" for c in commands for m in re.findall(r"(?<!')<[^<>]+>(?!')", c)]
         self.assertEqual(found, [], "볼트에서 온 이름은 작은따옴표로 감싼다 — 큰따옴표 안의 `$(…)`·백틱은 셸이 실행한다:\n"
                          + "\n".join(found))
+
+    def test_gate_a_asks_direction_before_the_plan(self):
+        gate_a = (ROOT / "skills" / "gate-a" / "SKILL.md").read_text(encoding="utf-8")
+        start, plan = gate_a.find("#### 0-Direction"), gate_a.find("\n1. **After reading all related files**")
+        self.assertGreater(plan, 0, "gate-a 의 계획 쓰기 단계를 못 찾음 — 이 단언의 기준을 고친다")
+        self.assertTrue(0 <= start < plan, "gate-a 에 계획 쓰기보다 앞선 `0-Direction` 단계가 없음")
+        step = gate_a[start:gate_a.index("\n#### ", start + 1)]
+        needed = {"묻는 조건": "**Two or more", "질문 도구": "`AskUserQuestion`", "묻지 않는 조건": "**One way, or already settled**",
+                  "자율 레인 예외": "**After 「자율 레인 승인」** (`§Lane Loop` included) → do not ask",
+                  "답은 승인이 아님": "not Gate A approval", "기록": "`### 방향`"}
+        missing = [name for name, text in needed.items() if text not in step]
+        self.assertEqual(missing, [], "`0-Direction` 에 빠진 것")
+        detail = (ROOT / "skills" / "SKILL_DETAIL.md").read_text(encoding="utf-8")
+        loop = re.search(r"^## §Lane Loop.*?(?=^## |\Z)", detail, re.S | re.M)
+        self.assertTrue(loop, "SKILL_DETAIL 의 `§Lane Loop` 절을 못 찾음")
+        self.assertIn("**Choices the plan leaves open**", loop.group(0), "자율 레인 예외가 가리키는 선택 규칙이 `§Lane Loop` 에 없음")
 
 
 if __name__ == "__main__":
