@@ -702,7 +702,8 @@ class EngineLint(unittest.TestCase):
         self.assertGreater(plan, 0, "gate-a 의 계획 쓰기 단계를 못 찾음 — 이 단언의 기준을 고친다")
         self.assertTrue(0 <= start < plan, "gate-a 에 계획 쓰기보다 앞선 `0-Direction` 단계가 없음")
         step = gate_a[start:gate_a.index("\n#### ", start + 1)]
-        needed = {"묻는 조건": "**Two or more", "질문 도구": "`AskUserQuestion`", "묻지 않는 조건": "**One way, or already settled**",
+        needed = {"묻는 조건": "**Two or more", "질문 도구": "`AskUserQuestion`",
+                  "묻지 않는 조건": "**One way, or already settled** → do not ask.",
                   "자율 레인 예외": "**After 「자율 레인 승인」** (`§Lane Loop` included) → do not ask",
                   "답은 승인이 아님": "not Gate A approval", "기록": "`### 방향`"}
         missing = [name for name, text in needed.items() if text not in step]

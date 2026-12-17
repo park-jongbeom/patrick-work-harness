@@ -38,9 +38,12 @@ PATH_RULES = (
 IGNORED_PATH = re.compile(r"\.(md|txt|rst)$|(^|/)(docs?|tests?|__tests__|spec|fixtures)/", re.I)
 ROLLBACK_WORDS = re.compile(r"마이그레이션|migration|\bDDL\b|ALTER TABLE|DROP TABLE|운영 DB|운영 데이터|백필|backfill|되돌릴 수 없"
                             r"|복구 불가|복구할 수 없|irreversible|되돌리기 어렵|데이터가 남|배포된|이미 나간", re.I)
-#: 「되돌릴 수 없는 것은 없다」 — gate-a 가 되돌릴 수 없는 것을 적게 해서 부정하는 문장이 흔하다.
-ROLLBACK_DENIAL = re.compile(r"(?:되돌릴 수 없|복구할 수 없|복구 불가)[^.。\n]{0,12}?[은는이가]\s*(?:없|남지 않)"
-                             r"|(?:마이그레이션|migration|DDL)[은는이가]?\s*없", re.I)
+#: 「되돌릴 수 없는 것은(도) 없다」 — gate-a 가 되돌릴 수 없는 것을 적게 해서 부정하는 문장이 흔하다. 없다고 한 대상이 아래 낱말일
+#: 때만 부정이다(앞에 꾸미는 낱말 하나까지). 「되돌릴 수 없는 삭제라 백업도 없다」는 진짜 경고이고, 모르는 낱말이면 경고를 남긴다.
+DENIED = r"(?<![가-힣])(?:아무것|것|부분|일|점|변경|상태|항목|작업|동작|전송|배포)(?:\([^)\n]*\))?"
+ROLLBACK_DENIAL = re.compile(r"(?:(?:되돌릴|복구할) 수 없는|복구 불가(?:능한)?) +(?:(?!\S*[고며데만] )[^\s.。,—]+ +)?"
+                             r"[^\s.。,—]*" + DENIED + r"[은는이가도] *(?:없(?!지 않)|남지 않)"
+                             r"|(?:마이그레이션|migration|DDL)[은는이가도]?\s*없", re.I)
 
 
 def _normalized(path):
