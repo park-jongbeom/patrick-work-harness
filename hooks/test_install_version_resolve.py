@@ -34,6 +34,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _ROOT = Path(__file__).resolve().parent.parent
 INSTALL_SH = _ROOT / "install.sh"
@@ -162,6 +163,46 @@ class TestSuccessPathIntact(VersionResolveTestBase):
         out, _ = self.run_install("--version", "v1.2.3")
         self.assertIn("v1.2.3", out)
         self.assertNotIn("[ERROR]", out, f"조회를 건너뛰지 않았다\n{out}")
+
+
+class TestLookupReplyIsNotTrusted(VersionResolveTestBase):
+    """SEC-FIX-1 — 조회한 답은 밖에서 온 글이다. 버전 모양이 아니면 주소에 넣지 않고, 이름이 정해진 파일을 거치지 않는다."""
+
+    def test_a_file_at_the_old_fixed_name_is_left_alone(self):
+        shared = self.tmp / "shared"
+        shared.mkdir()
+        planted = shared / "harness-latest.json"
+        planted.write_text("keep", encoding="utf-8")
+        self.stub_curl("200", '{"tag_name": "v9.9.9"}')
+        with mock.patch.dict(os.environ, {"TMPDIR": _sh(shared)}):
+            out, _ = self.run_install()
+        self.assertIn("v9.9.9", out)
+        self.assertTrue(planted.is_file(), "남의 파일을 지웠다")
+        self.assertEqual(planted.read_text(encoding="utf-8"), "keep")
+
+    def test_a_tag_that_is_not_a_version_stops_before_any_download(self):
+        self.stub_curl("200", '{"tag_name": "v1/../../../../../other/repo/releases/download/x"}')
+        out, rc = self.run_install()
+        self.assertEqual(rc, 1)
+        self.assertIn("[ERROR] 버전 형식", out)
+        self.assertNotIn("[3/5]", out, "내려받기까지 갔다")
+
+    def test_an_explicit_version_is_checked_too(self):
+        self.stub_curl("200")
+        for bad in ("main", "1.2.3", "v1.2.3/../x", "v1.2.3\nv1.2.4"):
+            with self.subTest(bad):
+                out, rc = self.run_install("--version", bad)
+                self.assertEqual(rc, 1)
+                self.assertIn("[ERROR] 버전 형식", out)
+                self.assertNotIn("[3/5]", out)
+
+    def test_a_reply_without_a_tag_reaches_the_guidance(self):
+        """`set -e` 아래에서 태그를 못 찾은 대입이 안내 없이 스크립트를 끝냈다."""
+        self.stub_curl("200", "{}")
+        out, rc = self.run_install()
+        self.assertEqual(rc, 1)
+        self.assertIn("[ERROR]", out)
+        self.assertIn("--version", out)
 
 
 if __name__ == "__main__":

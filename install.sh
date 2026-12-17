@@ -70,16 +70,19 @@ elif [[ "$VERSION" == "latest" ]]; then
   #    알 수 없었다 — 안내를 적어두고도 도달하지 못하던 자리다.
   #
   #    그래서 ① rc 를 직접 받고 ② HTTP 코드를 따로 받아 **원인을 구분**한다.
-  HTTP_CODE=$(curl -sS -o "${TMPDIR:-/tmp}/harness-latest.json" -w '%{http_code}' \
+  #
+  #    답은 새 이름의 임시 파일에 받는다 — 공용 임시 폴더의 정해진 이름은 남이 먼저 만들어 둘 수 있다(SEC-FIX-1).
+  LATEST_JSON=$(mktemp)
+  HTTP_CODE=$(curl -sS -o "$LATEST_JSON" -w '%{http_code}' \
     "https://api.github.com/repos/${REPO}/releases/latest" 2>/dev/null) || HTTP_CODE="000"
 
   if [[ "$HTTP_CODE" == "200" ]]; then
-    VERSION=$(grep '"tag_name"' "${TMPDIR:-/tmp}/harness-latest.json" \
-      | head -1 | sed 's/.*"tag_name": *"\(.*\)".*/\1/')
+    VERSION=$(grep '"tag_name"' "$LATEST_JSON" \
+      | head -1 | sed 's/.*"tag_name": *"\(.*\)".*/\1/') || VERSION=""
   else
     VERSION=""
   fi
-  rm -f "${TMPDIR:-/tmp}/harness-latest.json"
+  rm -f "$LATEST_JSON"
 
   if [[ -z "$VERSION" ]]; then
     echo ""
@@ -113,6 +116,12 @@ elif [[ "$VERSION" == "latest" ]]; then
     echo ""
     exit 1
   fi
+fi
+# 버전은 아래에서 내려받는 주소와 sed 식에 들어간다 — 모양이 다르면 아무것도 받기 전에 멈춘다(SEC-FIX-1).
+if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "[ERROR] 버전 형식이 v숫자.숫자.숫자 가 아닙니다: $(printf '%q' "$VERSION")"
+  echo "       install.sh --version <태그>   (예: v1.38.2 — 목록: https://github.com/${REPO}/releases)"
+  exit 1
 fi
 echo "[1/5] 설치 버전: ${VERSION}"
 
