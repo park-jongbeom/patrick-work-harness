@@ -512,6 +512,37 @@ class TestNextChecksWhatCameAfterTheCard(LoopCase):
         self.cycle()
         self.assertIn("반복 판정: 계속 — Phase 2 까지 완료 기준 2/3 · 사이클 2/10", self.next()[1])
 
+    def test_cycles_with_different_plans_continue(self):
+        """반복 전체의 변경은 사이클마다의 계획을 모두 합친 것과 맞댄다 — 한 카드의 계획만 보면 다른 사이클의 파일로 멈춘다."""
+        _, first = self.cycle("슬러그가 공백을 지운다")
+        self.set_plan(base=first, sid="T-LOOP-2")
+        self.edit_doc("1. `src/slug.py` (수정)\n2. `tests/test_slug.py` (생성)\n3. `tests/test_old.py` (수정)\n",
+                      "1. `src/extra.py` (생성)\n", rel="CURRENT_SESSION.md")
+        self.write("src/extra.py", "x = 1\n")
+        self.cycle()
+        self.assertEqual([c["planned"] for c in self.ledger()],
+                         [["src/slug.py", "tests/test_old.py", "tests/test_slug.py"], ["src/extra.py"]])
+        self.assertIn("반복 판정: 계속 — Phase 2 까지 완료 기준 2/3 · 사이클 2/10", self.next()[1])
+
+    def test_renamed_file_in_the_plan_continues(self):
+        """카드의 `files` 에는 옛 이름이 없다 — 계획의 두 이름(`planned`)과 맞대야 옛 이름으로 멈추지 않는다."""
+        self.edit_doc("1. `src/slug.py` (수정)\n", "1. `src/slug.py` (이름 바꿈)\n4. `src/slugify.py` (새 이름)\n",
+                      rel="CURRENT_SESSION.md")
+        self.write("src/slug.py", "def slug(s):\n    return s\n")      # 기준 커밋의 내용 그대로 옮긴다
+        sh(self.repo, "mv", "src/slug.py", "src/slugify.py")
+        self.cycle("슬러그가 공백을 지운다")
+        self.assertNotIn("src/slug.py", self.ledger()[0]["files"])
+        self.assertIn("반복 판정: 계속", self.next()[1])
+
+    def test_unreadable_changes_stop(self):
+        """변경 목록을 못 읽으면 통과가 아니라 멈춤이다 — 기준 커밋의 `src` 폴더 기록을 지워 git diff 만 실패하게 한다."""
+        self.cycle("슬러그가 공백을 지운다")
+        tree = sh(self.repo, "rev-parse", f"{self.base}:src")
+        path = os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:])
+        os.chmod(path, 0o600)                # 윈도는 읽기 전용 파일을 못 지운다
+        os.remove(path)
+        self.assertStopped(self.next()[1], "확인 불가 — 변경 목록을 못 읽음")
+
     def test_documents_gate_e_writes_after_the_card_do_not_stop(self):
         """보관 문서와 교훈 — 교훈 폴더는 설정 키가 없어도 기본 경로로 예외다."""
         self.write("docs/archive/ARCHIVE_T-LOOP-1.md", "final_status: ✅E\n")

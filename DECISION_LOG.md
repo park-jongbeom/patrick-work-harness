@@ -1072,7 +1072,7 @@
 - **결과**:
 
 ### [2026-12-17] 자율 레인 반복은 이어 갈지 정할 때 첫 기준 커밋부터의 변경과 설정을 다시 맞댄다 (SEC-FIX-2)
-- **결정**: 수정 → `hooks/lane_card.py` `loop_verdict()` 가 답을 정하기 전에 `scope_check()` 를 한 번 더 부른다 — 기준은 이 반복 첫 카드의 기준 커밋, 계획 파일은 이 반복 카드들의 새 칸 `planned` 를 합친 것. 카드마다 기준 커밋의 `harness-answers.yml` 이 첫 카드 때와 다르면 멈추고, `max_cycles`·계획 문서 경로도 첫 기준 커밋에서 읽는다. `hooks/lane-scope-guard.py` `DOC_PATH_DEFAULTS` 에 `docs/rules/error_topics` 를 더한다. `skills/SKILL_DETAIL.md` §Lane Loop 4번에 멈추는 조건을 적는다. 바꾸지 않음 → Gate E 의 범위 검사 시점, 반복이 아닌 한 번짜리 자율 레인(사람이 카드에서 멈춰 본다)
+- **결정**: 수정 → `hooks/lane_card.py` `loop_verdict()` 가 답을 정하기 전에 `scope_check()` 를 한 번 더 부른다 — 기준은 이 반복 첫 카드의 기준 커밋, 계획 파일은 이 반복 카드들의 새 칸 `planned` 를 합친 것. 카드마다 기준 커밋의 `harness-answers.yml` 이 첫 카드 때와 다르면 멈추고, `max_cycles`·계획 문서 경로도 첫 기준 커밋에서 읽는다. `hooks/lane-scope-guard.py` `DOC_PATH_DEFAULTS` 에 `docs/rules/error_topics` 를 더한다. `skills/SKILL_DETAIL.md` §Lane Loop 4번에 멈추는 조건을 적는다. 바꾸지 않음 → Gate E 의 범위 검사 시점, 반복이 아닌 한 번짜리 자율 레인(사람이 카드에서 멈춰 본다). 같은 날 Gate D 변이 셋(마지막 카드의 계획만 봄 · 카드에 실제 변경 파일을 남김 · 확인 불가를 통과로 봄)이 시험을 통과해, `hooks/test_lane_card.py` 에 시험 3건을 더했다(SEC-FIX-2-T).
 - **근거**: 2026-12-17 보안 점검의 두 건(뿌리가 같다). 임시 저장소 재현에서 카드 뒤 계획 밖 파일 · DB 변경 파일 · `.claude/settings.json` · `max_cycles: 99` · 사이클 사이 설정 커밋 · 풀었다 되돌린 설정 6/6 이 「계속」이었다. 점검 보고서는 마지막 카드의 기준부터 보라고 권했지만, 「계속」 뒤 다음 계획 앞에 끼운 커밋은 새 기준에 묻히므로 첫 기준부터 본다. 교훈 폴더를 더하지 않으면 `error_topics_path` 가 없는 프로젝트에서 교훈을 쓴 사이클이 멈췄다. 이 서버의 카드 12장(모두 반복 아님) 바로 다음 커밋을 재생하면 카드 목록 밖 파일이 있는 것은 2장이고 모두 Layer 2 문서였다.
 - **예측**: (a) 이 판에서 돈 반복의 새 멈춤 가운데 절차가 시킨 문서 때문에 멈춘 것 0. (b) 멈춘 것은 모두 원문에서 카드 뒤 계획 밖 변경이나 설정 변경이 확인된다.
 - **확인 시점**: 이 판 뒤 반복 사이클 20개 또는 2027-03-17 중 먼저 — 카드 원장의 `target` 이 있는 카드와 그 대화의 `next` 출력 원문.
