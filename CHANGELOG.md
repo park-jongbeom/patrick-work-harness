@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-### Changed
+## [1.40.1] - 2026-12-17
+
+### Fixed
 
 - **자율 레인이 Gate 절차가 시킨 문서 때문에 멈추지 않는다** (`hooks/lane-scope-guard.py`, `skills/SKILL_DETAIL.md`) — Gate D 는 새 결정을 `DECISION_LOG.md` 에 덧붙이라고 하는데, 범위 검사는 그 파일이 계획에 없으면 Gate E 에서 세션을 멈췄다. 실사용에서 한 번 멈췄고, 세 번은 멈출까 봐 `TEST_PLAN.md` 를 쓰지 않았다. 이제 저장소 맨 위에 이미 있는 `API_SPEC.md`·`TEST_PLAN.md`·`ERROR_HANDLING.md`·`DECISION_LOG.md` 를 고친 것은 계획에 없어도 통과하고, 검토 카드의 파일 목록과 「표시」 줄에 이름이 나온다. 이 문서를 새로 만들거나 지우거나 이름을 바꾼 것, 다른 폴더의 같은 이름, 설정의 `protected_paths` 에 넣은 것은 그대로 멈춘다. 스킬과 훅을 따로 설치한다면 훅을 먼저 설치한다.
 
