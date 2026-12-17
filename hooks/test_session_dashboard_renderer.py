@@ -15,6 +15,7 @@
 
 import importlib.util
 import os
+import re
 import unittest
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -22,6 +23,7 @@ _SPEC = importlib.util.spec_from_file_location(
 )
 sdr = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(sdr)
+import session_dashboard_parsers as sdr_parsers  # noqa: E402 — 렌더러가 훅 폴더를 경로에 넣은 뒤다
 
 _KEYS = ("session_id", "work_topic", "intent_title", "intent_note", "status",
          "gate_progress", "files_changed", "start_date", "end_date",
@@ -661,6 +663,40 @@ class TestComprehensionPanel(unittest.TestCase):
                                  None, None, bad)
         self.assertIn("활성 세션", page)
         self.assertNotIn('class="comp-panel"', page)
+
+
+class TestDocumentValuesAreEscaped(unittest.TestCase):
+    """SEC-FIX-3 — 세션 문서는 남이 쓴 글일 수 있다. 배너·카드·표에 넣는 값은 태그가 아니라 글자로 보인다."""
+
+    def _page(self, mark):
+        """`mark(이름)` 을 모든 칸에 넣은 화면. 칸 이름은 파서에게 묻는다 — 나중에 는 칸도 이 시험에 걸린다."""
+        current = {k: [mark(k)] if isinstance(v, list) else mark(k)
+                   for k, v in sdr_parsers.parse_current_session("").items()}
+        sessions = {g: [{k: mark(f"{g}_{k}") for k in ("id", "title", "repo", "status")}]
+                    for g in ("active", "completed")}
+        top = {k: mark(k) for k in ("last_updated", "current_title", "priority_note", "last_completed_title",
+                                    "project", "gate_status", "next_action")}
+        # 배너는 앞 값이 있으면 뒤 값을 안 쓴다 — 앞 값을 하나씩 비워 대체값까지 모두 그린다
+        pages = [render(current, sessions, **top)]
+        for blank in (("intent_title", "intent_note"), ("intent_title", "current_title"),
+                      ("intent_title", "current_title", "work_topic")):
+            pages.append(render({k: "" if k in blank else v for k, v in current.items()}, sessions,
+                                **{k: "" if k in blank else v for k, v in top.items()}))
+        names = [*current, *top, *(f"{g}_{k}" for g in sessions for k in sessions[g][0])]
+        return "\n".join(pages), names
+
+    def test_no_value_reaches_the_page_as_a_tag(self):
+        page, names = self._page(lambda name: f"<img src=x id={name}>")
+        self.assertEqual(re.findall(r"<img src=x id=(\w+)>", page), [], "태그째 나온 칸")
+        missing = [n for n in names if f"&lt;img src=x id={n}&gt;" not in page]
+        self.assertEqual(missing, [], "화면에 없는 칸 — 이 시험이 그 칸을 보지 못한다")
+
+    def test_values_are_escaped_exactly_once(self):
+        page, names = self._page(lambda name: f"{name} & \"q\"")
+        self.assertNotIn("&amp;amp;", page)
+        self.assertNotIn("&amp;quot;", page)
+        missing = [n for n in names if f"{n} &amp; &quot;q&quot;" not in page]
+        self.assertEqual(missing, [], "글이 그대로 보이지 않는 칸")
 
 
 if __name__ == "__main__":

@@ -101,6 +101,8 @@
  45. `DECISION_LOG.md` 의 결정 항목마다 줄 머리 `- **결과**:` 줄이 하나 이상 있다 — 사용 보고서는 결과 줄이 있고 빈 항목만 대기
      예측으로 세어, 결과 줄을 빠뜨린 2026-12-10 항목은 예측표·판정 대기 목록·METRICS 짝 시험에 모두 나오지 않았다 (2026-12-16).
      옛 항목도 본다 — 빈 줄 하나는 결과를 보기 전에 정한 기준을 바꾸지 않는다. 결과 줄을 두 번 쓴 옛 항목이 있어 「하나 이상」이다.
+ 46. `vault-ref` 의 git 명령 틀은 자리표시(`<…>`)를 작은따옴표로 감싼다 — 노트 이름은 볼트에서 온 글이고, 큰따옴표 안의 `$(…)`·백틱은
+     셸이 실행한다 (2026-12-17 — 보안 점검에서 찾아 임시 저장소로 재현했다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -681,6 +683,14 @@ class EngineLint(unittest.TestCase):
         self.assertGreater(len(entries), 0, "결정 항목을 못 나눔 — 이 단언의 기준을 고친다")
         found = [f"[{m.group(1)}] {m.group(2)[:60]}" for m in entries if not re.search(r"^- \*\*결과\*\*:", m.string, re.M)]
         self.assertEqual(found, [], "결과 줄이 없다 — 보고서는 `- **결과**:` 줄이 있고 빈 항목만 대기 예측으로 센다. 판정 전이면 빈 줄로 둔다:\n"
+                         + "\n".join(found))
+
+    def test_vault_names_are_single_quoted_in_commands(self):
+        text = (ROOT / "skills" / "vault-ref" / "SKILL.md").read_text(encoding="utf-8")
+        commands = re.findall(r"`(git [^`\n]*<[^`\n]*)`", text)
+        self.assertTrue(commands, "vault-ref 의 git 명령 틀을 못 찾음 — 이 단언의 기준을 고친다")
+        found = [f"{c} — {m}" for c in commands for m in re.findall(r"(?<!')<[^<>]+>(?!')", c)]
+        self.assertEqual(found, [], "볼트에서 온 이름은 작은따옴표로 감싼다 — 큰따옴표 안의 `$(…)`·백틱은 셸이 실행한다:\n"
                          + "\n".join(found))
 
 

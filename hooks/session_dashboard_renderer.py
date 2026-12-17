@@ -44,9 +44,9 @@ def _esc(text):
     """HTML 이스케이프.
 
     계획 본문은 사람이 자유롭게 쓴 산문이라 `<T>`·`&`·`"` 가 그대로 들어온다.
-    이스케이프 없이 끼워 넣으면 화면이 깨지거나 태그가 먹힌다. 배너·표 등
-    기존 필드는 오래 쓰인 경로라 건드리지 않고, **이번에 새로 넣는 계획
-    영역에만** 적용한다(무회귀).
+    이스케이프 없이 끼워 넣으면 화면이 깨지거나 태그가 먹힌다. 세션 문서에서
+    온 값은 배너·카드·표까지 모두 이 함수나 `_md_inline` 을 **한 번만** 거친다
+    — 남이 쓴 문서의 스크립트가 화면에서 실행되지 않게 한다(SEC-FIX-3).
     """
     return _html.escape(str(text if text is not None else ""), quote=True)
 
@@ -776,7 +776,7 @@ def generate_html(
     purpose_note_html = ""
     if purpose_note:
         purpose_note_html = (
-            f'\n                <div class="purpose-note">{purpose_note}</div>'
+            f'\n                <div class="purpose-note">{_esc(purpose_note)}</div>'
         )
 
     # 현재 상태 배지 색상 결정
@@ -795,20 +795,20 @@ def generate_html(
 
         repo_badges = ""
         for repo in session["repo"].split(","):
-            repo_badges += f'<span class="repo-badge">{repo.strip()}</span>\n                            '
+            repo_badges += f'<span class="repo-badge">{_esc(repo.strip())}</span>\n                            '
 
         active_cards += f"""            <div class="session-card">
                 <div class="session-header">
                     <div>
-                        <div class="session-title">{session['title']}</div>
+                        <div class="session-title">{_esc(session['title'])}</div>
                     </div>
-                    <span class="session-id">{session['id']}</span>
+                    <span class="session-id">{_esc(session['id'])}</span>
                 </div>
                 <div class="session-details">
                     <div class="session-detail">
                         <div class="session-detail-label">상태</div>
                         <div class="session-detail-value">
-                            <span class="{gate_badge_class}">{session['status']}</span>
+                            <span class="{gate_badge_class}">{_esc(session['status'])}</span>
                         </div>
                     </div>
                     <div class="session-detail">
@@ -829,20 +829,20 @@ def generate_html(
     for session in sessions["completed"][:4]:  # 최근 4개만
         repo_badges = ""
         for repo in session["repo"].split(","):
-            repo_badges += f'<span class="repo-badge">{repo.strip()}</span>'
+            repo_badges += f'<span class="repo-badge">{_esc(repo.strip())}</span>'
 
         completed_cards += f"""            <div class="session-card">
                 <div class="session-header">
                     <div>
-                        <div class="session-title">{session['title']}</div>
+                        <div class="session-title">{_esc(session['title'])}</div>
                     </div>
-                    <span class="session-id">{session['id']}</span>
+                    <span class="session-id">{_esc(session['id'])}</span>
                 </div>
                 <div class="session-details">
                     <div class="session-detail">
                         <div class="session-detail-label">상태</div>
                         <div class="session-detail-value">
-                            <span class="gate-badge">{session['status']}</span>
+                            <span class="gate-badge">{_esc(session['status'])}</span>
                         </div>
                     </div>
                     <div class="session-detail">
@@ -885,7 +885,7 @@ def generate_html(
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>세션 대시보드{(' — ' + project) if project else ''}</title>
+    <title>세션 대시보드{(' — ' + _esc(project)) if project else ''}</title>
     <style>
 {css}    </style>
 </head>
@@ -897,17 +897,17 @@ def generate_html(
 
         <div class="purpose-banner">
             <div class="purpose-label">🎯 지금 하는 작업</div>
-            <div class="purpose-title">{purpose_text}</div>{purpose_note_html}
+            <div class="purpose-title">{_esc(purpose_text)}</div>{purpose_note_html}
         </div>
 {progress_html}{comp_html}
         <header>
-            <h1>🎓 {(project + ' — ') if project else ''}세션 대시보드</h1>
+            <h1>🎓 {(_esc(project) + ' — ') if project else ''}세션 대시보드</h1>
 
             <div class="meta-info">
                 <div class="meta-item">
                     <div class="meta-label">현재 세션</div>
-                    <div class="meta-value">{current_session['session_id']}</div>
-                    <span class="status-badge {status_color}">{current_session['status']}</span>
+                    <div class="meta-value">{_esc(current_session['session_id'])}</div>
+                    <span class="status-badge {status_color}">{_esc(current_session['status'])}</span>
                 </div>
 
                 <div class="meta-item">
@@ -917,13 +917,13 @@ def generate_html(
 
                 <div class="meta-item">
                     <div class="meta-label">작업 기간</div>
-                    <div class="meta-value">{current_session['start_date']}</div>
+                    <div class="meta-value">{_esc(current_session['start_date'])}</div>
                     <span class="status-badge {status_color}">진행 중</span>
                 </div>
 
                 <div class="meta-item">
                     <div class="meta-label">마지막 동기화</div>
-                    <div class="meta-value">{last_updated}</div>
+                    <div class="meta-value">{_esc(last_updated)}</div>
                 </div>
 {f'''                <div class="meta-item">
                     <div class="meta-label">Gate 상태</div>
@@ -953,27 +953,27 @@ def generate_html(
                 <tbody>
                     <tr>
                         <td><strong>변경 파일</strong></td>
-                        <td>{current_session['files_changed']}</td>
+                        <td>{_esc(current_session['files_changed'])}</td>
                     </tr>
                     <tr>
                         <td><strong>작업 저장소</strong></td>
-                        <td>{''.join([f'<span class="repo-badge">{repo}</span>' for repo in current_session['repos']])}</td>
+                        <td>{''.join([f'<span class="repo-badge">{_esc(repo)}</span>' for repo in current_session['repos']])}</td>
                     </tr>
                     <tr>
                         <td><strong>착수일</strong></td>
-                        <td>{current_session['start_date']}</td>
+                        <td>{_esc(current_session['start_date'])}</td>
                     </tr>
                     <tr>
                         <td><strong>완료일</strong></td>
-                        <td>{current_session['end_date']}</td>
+                        <td>{_esc(current_session['end_date'])}</td>
                     </tr>
                     <tr>
                         <td><strong>검증 결과</strong></td>
-                        <td>{current_session['test_result']}</td>
+                        <td>{_esc(current_session['test_result'])}</td>
                     </tr>
                     <tr>
                         <td><strong>권장 모델</strong></td>
-                        <td>{current_session['model_rec']}</td>
+                        <td>{_esc(current_session['model_rec'])}</td>
                     </tr>
                 </tbody>
             </table>

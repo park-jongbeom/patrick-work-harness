@@ -31,8 +31,11 @@ effort: low
 Date each passage in this order — the first that exists wins:
 
 1. A 「YYYY-MM-DD 기준」 label inside that section or block
-2. The note's last vault commit — `git -C <vault> log -1 --format=%ci -- "<note>"`
+2. The note's last vault commit — `git -C '<vault>' log -1 --format=%ci -- '<note>'`
 3. The file's modified date
+
+Note names come from the vault: in any shell command put them in single quotes, never double — the shell runs `$(…)` and
+backticks inside double quotes. In the git command above, write a quote mark inside the name (`'`, `‘`, `’`) as `*`.
 
 A modified date alone never dates a section: editing another part of the same note changes it. Dated addenda inside the
 block (「**11/20 덧붙임**」, year taken from the 기준 label) move the date forward for the line they are on — a line's
