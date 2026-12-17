@@ -1,4 +1,4 @@
-"""fresh-cycle-notice.py 시험 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 새 대화를 한 줄로 권하고, 막지 않는다 (FRESH-CYCLE-1)."""
+"""fresh-cycle-notice.py 시험 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 시작 전에 한 번 멈춰 새 대화로 옮길지 묻는다 (FRESH-CYCLE-1·2)."""
 
 import json
 import os
@@ -57,31 +57,48 @@ def write(lines, folder):
     return path
 
 
-def run_hook(payload, lines):
+def run_hook(payload, lines, stdin_encoding="utf-8"):
     with tempfile.TemporaryDirectory() as d:
         payload = {**payload, "transcript_path": write(lines, d)}
-        proc = subprocess.run([sys.executable, SCRIPT], input=json.dumps(payload), capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        proc = subprocess.run([sys.executable, SCRIPT], input=json.dumps(payload, ensure_ascii=False), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace",
+                              env={**os.environ, "PYTHONIOENCODING": stdin_encoding})
     out = proc.stdout.strip()
     return proc.returncode, (json.loads(out) if out else None), proc.stderr
 
 
-class TestNotice(unittest.TestCase):
+class TestStopsOnce(unittest.TestCase):
 
-    def test_typed_gate_a_after_a_large_finished_cycle_gets_one_line(self):
+    def test_typed_gate_a_after_a_large_finished_cycle_is_blocked_with_both_ways(self):
+        """직접 친 명령에는 묻기가 없다 — 막고, 이어 가는 말과 옮기는 말을 모두 보인다."""
         rc, out, err = run_hook(TYPED_A, finished_cycle(150_000))
         self.assertEqual((rc, err), (0, ""))
-        self.assertTrue(out["systemMessage"].startswith("[새대화]"))
-        self.assertIn("150K", out["systemMessage"])
-        self.assertIn("/clear", out["systemMessage"])
-        self.assertNotIn("decision", out)            # 막지 않는다
-        self.assertNotIn("hookSpecificOutput", out)
+        self.assertEqual(set(out), {"decision", "reason"})
+        self.assertEqual(out["decision"], "block")
+        self.assertTrue(out["reason"].startswith("[새대화]"))
+        for part in ("150K", "/clear", "`/gate-a 이어서`"):
+            self.assertIn(part, out["reason"])
 
-    def test_model_called_gate_a_too(self):
+    def test_model_called_gate_a_asks(self):
         lines = finished_cycle(150_000) + [skill_call("gate-a", "a2")]
-        rc, out, _ = run_hook(MODEL_A, lines)
-        self.assertEqual(rc, 0)
-        self.assertIn("[새대화]", out["systemMessage"])
+        rc, out, err = run_hook(MODEL_A, lines)
+        self.assertEqual((rc, err), (0, ""))
+        self.assertEqual(set(out), {"hookSpecificOutput"})
+        spec = out["hookSpecificOutput"]
+        self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "ask"))
+        self.assertTrue(spec["permissionDecisionReason"].startswith("[새대화]"))
+        for part in ("150K", "허용", "거부", "/clear", "다시 부르지"):
+            self.assertIn(part, spec["permissionDecisionReason"])
+
+    def test_typed_with_other_arguments_is_still_blocked(self):
+        _, out, _ = run_hook({**TYPED_A, "command_args": "로그인 고치기", "prompt": "/gate-a 로그인 고치기"}, finished_cycle(150_000))
+        self.assertEqual(out["decision"], "block")
+
+    def test_korean_arguments_on_korean_windows(self):
+        """한국어 윈도 파이썬의 표준 입력은 cp949 다 — 그래도 인자의 한글을 제대로 읽는다."""
+        for args, stops in (("로그인 고치기", True), ("이어서", False), ("이어서 고치기", False)):
+            _, out, _ = run_hook({**TYPED_A, "command_args": args}, finished_cycle(150_000), stdin_encoding="cp949")
+            self.assertEqual(out is not None, stops, args)
 
     def test_plugin_prefixed_names(self):
         _, out, _ = run_hook({**TYPED_A, "command_name": "patrick-work-harness:gate-a"}, finished_cycle(150_000))
@@ -97,6 +114,12 @@ class TestSilent(unittest.TestCase):
         self.assertIsNone(run_hook(TYPED_A, [typed("조사"), reply(300_000)])[1])
         mid = [typed("<command-name>/gate-a</command-name>"), skill_call("gate-c", "c1"), tool_ok("c1"), reply(300_000)]
         self.assertIsNone(run_hook(MODEL_A, mid + [skill_call("gate-a", "a2")])[1])
+
+    def test_typed_continue_word_passes(self):
+        """막힌 뒤 `/gate-a 이어서 …` 로 다시 치면 그대로 시작한다 — 따로 기억하는 파일이 없다."""
+        for args in ("이어서", "이어서 로그인 고치기"):
+            payload = {**TYPED_A, "command_args": args, "prompt": "/gate-a " + args}
+            self.assertIsNone(run_hook(payload, finished_cycle(150_000))[1], args)
 
     def test_small_context(self):
         self.assertIsNone(run_hook(TYPED_A, finished_cycle(99_000))[1])
