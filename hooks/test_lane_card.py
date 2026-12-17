@@ -308,6 +308,15 @@ class LoopCase(CardCase):
     def next(self, target=2):
         return self.run_card("next", "--target", str(target))
 
+    def assertStopped(self, out, needle):
+        self.assertTrue(out.startswith("반복 판정: 멈춤 — "), out)
+        self.assertIn(needle, out)
+        self.assertIn("lane_card.py pending", out)
+
+    @staticmethod
+    def capped(n):
+        return LOOP_ANSWERS.replace("  max_lines: 200\n", f"  max_lines: 200\n  max_cycles: {n}\n")
+
 
 class TestLoopCard(LoopCase):
 
@@ -362,11 +371,6 @@ class TestLoopCard(LoopCase):
 
 class TestNext(LoopCase):
 
-    def assertStopped(self, out, needle):
-        self.assertTrue(out.startswith("반복 판정: 멈춤 — "), out)
-        self.assertIn(needle, out)
-        self.assertIn("lane_card.py pending", out)
-
     def test_continue_lists_the_remaining_criteria(self):
         self.cycle("슬러그가 공백을 지운다")
         rc, out, _ = self.next()
@@ -383,9 +387,11 @@ class TestNext(LoopCase):
         self.assertIn("lane_card.py pending", out)
 
     def test_cycle_cap(self):
+        self.write(".claude/harness-answers.yml", self.capped(1))     # 상한은 반복을 시작한 커밋의 것 (SEC-FIX-2)
+        sh(self.repo, "add", ".claude")
+        sh(self.repo, "commit", "-q", "-m", "cap")
+        self.set_plan(base=sh(self.repo, "rev-parse", "--short", "HEAD"))
         self.cycle("슬러그가 공백을 지운다")
-        self.write(".claude/harness-answers.yml", LOOP_ANSWERS.replace("  max_lines: 200\n", "  max_lines: 200\n  max_cycles: 1\n"))
-        self.commit("cap")
         _, out, _ = self.next()
         self.assertTrue(out.startswith("반복 판정: 상한 도달 — Phase 2 까지 완료 기준 2/3 · 사이클 1/1"), out)
         self.assertIn("- Phase 2: 슬러그가 소문자로 바꾼다", out)
@@ -455,6 +461,63 @@ class TestNext(LoopCase):
         sh(self.repo, "commit", "-q", "-m", "cycle")
         _, out, _ = self.next()
         self.assertStopped(out, "커밋 안 된 변경 1개 — new/notes.txt")    # 폴더 `new/` 가 아니라 파일 이름
+
+
+class TestNextChecksWhatCameAfterTheCard(LoopCase):
+    """범위 검사는 사이클 커밋 전에 한 번이다 — 그 뒤 커밋에 들어간 것은 이어 갈지 정할 때 본다 (SEC-FIX-2)."""
+
+    def after_card(self, rel, text, *criteria):
+        """카드를 남긴 뒤 파일 하나를 더 쓰고 사이클 커밋에 함께 넣는다 → next 의 출력."""
+        self.check(*(criteria or ("슬러그가 공백을 지운다",)))
+        self.run_card("card", "--run", "--target", "2")
+        self.write(rel, text)
+        self.commit()
+        return self.next()[1]
+
+    def test_file_outside_the_plan_stops(self):
+        self.assertStopped(self.after_card("src/other.py", "x = 1\n"), "계획 밖 파일: src/other.py")
+
+    def test_stop_path_stops_even_when_the_goal_is_reached(self):
+        out = self.after_card(".claude/settings.json", "{}\n", "슬러그가 공백을 지운다", "슬러그가 소문자로 바꾼다")
+        self.assertStopped(out, "멈춤 범주 경로 변경: .claude/settings.json")
+
+    def test_raised_cycle_cap_is_not_applied(self):
+        out = self.after_card(".claude/harness-answers.yml", self.capped(99))
+        self.assertStopped(out, "멈춤 범주 경로 변경: .claude/harness-answers.yml")
+        self.assertNotIn("/99", out)
+
+    def test_commit_between_cycles_stops_at_the_next_check(self):
+        """「계속」 뒤 다음 계획 앞에 끼운 커밋 — 다음 카드의 기준 커밋에 묻혀 그 카드에는 안 보인다."""
+        self.cycle("슬러그가 공백을 지운다")
+        self.assertIn("반복 판정: 계속", self.next()[1])
+        self.write("src/other.py", "x = 1\n")
+        self.next_cycle(self.commit("between"))
+        self.cycle()
+        self.assertEqual(self.ledger()[1]["scope_problems"], [])
+        self.assertStopped(self.next()[1], "계획 밖 파일: src/other.py")
+
+    def test_settings_loosened_for_one_cycle_stop_even_if_put_back(self):
+        """되돌리면 반복 전체의 차이에는 안 남는다 — 사이클마다 기준 커밋의 설정을 맞댄다."""
+        self.cycle("슬러그가 공백을 지운다")
+        self.write(".claude/harness-answers.yml", self.capped(99))
+        self.next_cycle(self.commit("loosen"))
+        self.run_card("card", "--run", "--target", "2")
+        self.write(".claude/harness-answers.yml", LOOP_ANSWERS)
+        self.commit()
+        self.assertStopped(self.next()[1], "harness-answers.yml 이 바뀐 사이클이 있음 — T-LOOP-2")
+
+    def test_two_clean_cycles_continue(self):
+        _, first = self.cycle("슬러그가 공백을 지운다")
+        self.next_cycle(first)
+        self.cycle()
+        self.assertIn("반복 판정: 계속 — Phase 2 까지 완료 기준 2/3 · 사이클 2/10", self.next()[1])
+
+    def test_documents_gate_e_writes_after_the_card_do_not_stop(self):
+        """보관 문서와 교훈 — 교훈 폴더는 설정 키가 없어도 기본 경로로 예외다."""
+        self.write("docs/archive/ARCHIVE_T-LOOP-1.md", "final_status: ✅E\n")
+        self.assertNotIn("error_topics_path", LOOP_ANSWERS)
+        out = self.after_card("docs/rules/error_topics/testing.md", "## 교훈\n")
+        self.assertIn("반복 판정: 계속", out)
 
 
 class TestLoopPending(LoopCase):

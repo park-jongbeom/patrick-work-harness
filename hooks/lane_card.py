@@ -15,7 +15,8 @@
 반복(LANE-LOOP-1-b, 2026-11-24): 「자율 레인 승인: Phase N 까지」면 사이클마다 `card --target N` 으로 카드를 남기고
 판정은 반복이 끝난 뒤 한꺼번에 받는다. 원장 끝에서부터 같은 목표의 카드가 이어지는 동안이 「이 반복」이다.
 `next --target N` 은 계획 문서(plan_tier 1)의 Phase N 까지 완료 기준·사이클 상한·마지막 카드·커밋 안 된 변경(작업 전부터
-있던 추적 안 된 파일은 빼고)을 보고 계속 / 목표 도달 / 상한 도달 / 멈춤 을 낸다. 판정할 수 없으면 멈춤이다.
+있던 추적 안 된 파일은 빼고)·반복을 시작한 커밋부터의 변경(SEC-FIX-2)을 보고 계속 / 목표 도달 / 상한 도달 / 멈춤 을 낸다.
+판정할 수 없으면 멈춤이다.
 
 사용:
   python3 lane_card.py card [--run] [--target N] [--timeout 600] [--repo .]
@@ -275,6 +276,7 @@ def build_card(repo, run, timeout, target=None):
     return {
         "kind": "card", "card_id": f"{session_id}@{now}", "ts": now, "session_id": session_id,
         "lane": plan["lane"], "base": base, "head": head, "files": sorted(files), "lines": total_lines,
+        "planned": sorted(plan["files"]),      # 반복 판정이 카드 뒤 변경과 맞댄다 — `files` 에는 이름 바꾼 파일의 옛 경로가 없다
         "acceptance": [{"cmd": a["cmd"], "rc": a["rc"]} for a in acceptance],
         "scope_problems": scope_problems, "self_debug": mk["self_debug"], "fix_b": mk["fix_b"],
         "dep": mk["dep"], "flags": flags, "verdict": "대기",
@@ -359,12 +361,14 @@ def loop_verdict(repo, target, entries):
 
     판정할 수 없으면 모두 멈춤이다(계획 문서·Phase·기준·카드가 없거나, 마지막 사이클이 막혔거나, 커밋 안 된 변경
     — 작업 전부터 있던 추적 안 된 파일은 빼고).
-    설정은 HEAD 의 것을 읽는다 — `.claude/` 는 반복 중 바꿀 수 없는 멈춤 범주다.
+    설정은 이 반복 첫 카드의 기준 커밋 것을 읽는다(카드가 없으면 HEAD). 범위 검사는 사이클 커밋 전에 한 번뿐이라, 그 뒤
+    커밋에 들어간 변경은 다음 사이클의 기준에 묻혀 어느 카드에도 안 나온다 — 답을 정하기 전에 반복 전체를 다시 맞댄다(SEC-FIX-2).
     """
     from session_dashboard_parsers import parse_plan_progress
 
     guard = load_guard(repo)
-    answers = guard.answers_at("HEAD")
+    loop = loop_cards(entries, target)
+    answers = guard.answers_at(loop[0].get("base", "") if loop else "HEAD")
     try:
         cap = guard.lane_settings(answers)["max_cycles"]
     except guard.Unverifiable as e:
@@ -381,7 +385,6 @@ def loop_verdict(repo, target, entries):
     if empty:
         return "멈춤", f"완료 기준(체크박스)이 없는 Phase {', '.join(empty)} — 목표를 판정할 수 없음", []
 
-    loop = loop_cards(entries, target)
     if not loop:
         return "멈춤", f"이 반복의 카드가 없음 — Gate E 에서 `card --run --target {target}` 을 먼저", []
     last = loop[-1]
@@ -413,6 +416,19 @@ def loop_verdict(repo, target, entries):
             dirty.append(shown.strip('"'))
     if dirty:
         return "멈춤", f"커밋 안 된 변경 {len(dirty)}개 — " + ", ".join(dirty[:5]), []
+
+    planned = sorted({p for card in loop for p in card.get("planned") or []})
+    try:
+        problems = guard.scope_check({"lane": "자율", "split": True, "base_commit": loop[0].get("base", ""),
+                                      "files": planned})[0]
+    except Exception as e:
+        problems = [f"확인 불가 — {e}"]
+    if problems:
+        return "멈춤", f"카드의 범위 검사 뒤에 들어간 변경 {len(problems)}건 — " + "; ".join(problems[:5]), []
+    # 풀었다가 되돌린 설정은 위의 최종 차이에 안 남는다 — 사이클마다 쓴 설정을 맞댄다
+    changed = [card.get("session_id") or "?" for card in loop if guard.answers_at(card.get("base", "")) != answers]
+    if changed:
+        return "멈춤", "반복 중에 .claude/harness-answers.yml 이 바뀐 사이클이 있음 — " + ", ".join(changed), []
 
     remaining = [f"Phase {n}: {t}" for n, done, t in criteria(text) if n <= target and not done]
     done, total = sum(p["criteria_done"] for p in phases), sum(p["criteria_total"] for p in phases)
