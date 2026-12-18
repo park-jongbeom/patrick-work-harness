@@ -665,6 +665,64 @@ class TestComprehensionPanel(unittest.TestCase):
         self.assertNotIn('class="comp-panel"', page)
 
 
+class TestPlanVerificationBox(unittest.TestCase):
+    """맨 위 「계획 검증」 상자 (DASH-GATEB-VERIFY-1)."""
+
+    BASE = {"ids": ["C1", "C4", "C5"], "reviewer": ["C5"], "undo": "미발동 — 해당 없음",
+            "changed": "", "gate_d": False, "d_summary": "", "unverified": []}
+
+    def render(self, **kw):
+        comp = dict(TestComprehensionPanel.COMP, verify=dict(self.BASE, **kw))
+        return sdr.render_comprehension(comp, True)
+
+    def test_box_sits_above_briefing_cards(self):
+        html = self.render()
+        self.assertLess(html.index("계획 검증 (Gate B)"), html.index("이 계획 이해하기"))
+        self.assertIn("검증 항목 3개", html)
+        self.assertIn("검토자 항목(●): C5", html)
+        self.assertIn("미발동 — 해당 없음", html)
+
+    def test_states(self):
+        """Gate D 전 · 요약 줄 · 요약 줄 없는 Gate D · 검증 못 함이 상자 맨 위."""
+        self.assertIn("Gate D</strong>: Gate D 전", self.render())
+        self.assertIn("통과 7 · 실패 0", self.render(gate_d=True, d_summary="검증 항목: 통과 7 · 실패 0"))
+        self.assertIn("요약 줄 없음", self.render(gate_d=True))
+        html = self.render(gate_d=True, unverified=[("C5", "검증 못 함 — 브라우저 없음")])
+        box = html[html.index("계획 검증 (Gate B)"):]
+        self.assertLess(box.index('class="comp-missing">⚠️ 검증 못 함 — <strong>C5</strong>'),
+                        box.index("검증이 바꾼 것"))
+
+    def test_plan_change_values(self):
+        self.assertIn("검증이 바꾼 것</strong>: 없음", self.render())
+        self.assertIn("검증이 바꾼 것</strong>: 기록 없음", self.render(changed=None))
+        self.assertIn("검증이 바꾼 것</strong>: 실행 순서", self.render(changed="실행 순서"))
+
+    def test_document_text_is_escaped(self):
+        html = self.render(changed="<script>alert(1)</script>",
+                           unverified=[("<img src=x onerror=a()>", "<b>x</b>")])
+        self.assertNotIn("<script>", html)
+        self.assertNotIn("<img", html)
+        self.assertNotIn("<b>x", html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_no_verify_is_unchanged(self):
+        comp = TestComprehensionPanel.COMP
+        self.assertNotIn("계획 검증", sdr.render_comprehension(comp, True))
+        self.assertEqual(sdr.render_comprehension(dict(comp, verify={}), True),
+                         sdr.render_comprehension(comp, True))
+
+    def test_verify_alone_draws_panel(self):
+        empty = {"briefing": [], "missing": [], "questions": [], "verify": dict(self.BASE)}
+        self.assertIn("계획 검증 (Gate B)", sdr.render_comprehension(empty, False))
+
+    def test_box_failure_keeps_cards(self):
+        import unittest.mock as um
+        with um.patch.object(sdr, "_render_plan_verification", side_effect=RuntimeError):
+            html = self.render()
+        self.assertNotIn("계획 검증 (Gate B)", html)
+        self.assertIn('id="brief-0"', html)
+
+
 class TestDocumentValuesAreEscaped(unittest.TestCase):
     """SEC-FIX-3 — 세션 문서는 남이 쓴 글일 수 있다. 배너·카드·표에 넣는 값은 태그가 아니라 글자로 보인다."""
 

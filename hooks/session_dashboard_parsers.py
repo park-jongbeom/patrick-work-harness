@@ -741,7 +741,106 @@ def _parse_comprehension(content, out):
             "where": fields.get("읽을 곳", ""),
             "evaluated": evaluated or "통과" in title,
         })
+    # 새 읽기는 따로 가둔다 — `gate_b_trigger` 도 이 함수의 브리핑으로 되돌리기 판정을 한다.
+    try:
+        verify = _parse_plan_verification(content)
+    except Exception:
+        verify = {}
+    if verify:
+        out["verify"] = verify
     return out
+
+
+# ─────────────────────────────────────────────────────────────────────
+# 계획 검증 Gate B · Gate D 결과 (DASH-GATEB-VERIFY-1, 2026-12-18)
+#
+# v2.0.0 의 Gate B 는 질문 대신 `### 검증 항목` 표와 「계획 변경」 줄을 쓰고,
+# Gate D 는 항목마다 통과·실패·검증 못 함·잘못 켬을 적는다. 사용자는 대시보드
+# 맨 위만 보고 승인하므로 이 결과를 맨 위 이해 패널이 읽는다.
+# ─────────────────────────────────────────────────────────────────────
+
+#: Gate D 요약 줄(gate-d 3-B). 굵게·글머리를 걷은 뒤 맞춘다 — 스킬은 굵은 줄을 시킨다.
+_D_SUMMARY_RE = re.compile(r"^검증 항목\s*[:：]\s*통과\s*\d+")
+_UNVERIFIED = "검증 못 함"
+
+
+def _last_gate_block(content, letter):
+    """`## Gate <letter>` 블록이 여럿이면 **마지막** 본문. 다시 돈 Gate D 의 결과가 새것이다."""
+    heads = list(re.finditer(rf"^##\s+Gate {letter}[^\n]*\n", content, re.MULTILINE))
+    if not heads:
+        return ""
+    rest = content[heads[-1].end():]
+    nxt = re.search(r"^##\s+", rest, re.MULTILINE)
+    return rest[: nxt.start()] if nxt else rest
+
+
+def _parse_plan_verification(content):
+    """새 Gate B 표와 Gate D 결과 → 맨 위 「계획 검증」 상자 값. Gate B 표가 없으면(옛 문서) 빈 dict.
+
+    반환: `{"ids", "reviewer", "undo", "changed", "gate_d", "d_summary", "unverified"}` —
+    `changed` 는 None(「계획 변경」 줄 없음) · ""(없음) · 글(있음의 내용).
+    Gate B 표에서는 「검증 못 함」을 찾지 않는다 — 점검표 원문의 조건문(「못 하면 검증 못 함」)이
+    그대로 옮겨진다. Gate D 는 결과 표 꼴이 정해져 있지 않아(실제 두 건이 다르다) 절 머리·칸 이름에
+    기대지 않고, 블록 안 모든 표 행에서 「검증 못 함」으로 **시작**하는 칸을 찾는다.
+    """
+    import os
+    import sys
+
+    # 실행 cwd 가 이 폴더가 아닐 수 있다 — 렌더러·동기화 진입점과 같은 규약으로 경로를 넣는다.
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from fresh_review import checks, reviewer_rows, verify_block
+
+    rows = checks(content)
+    if not rows:
+        return {}
+    block = verify_block(content)
+    undo = ""
+    for title, body in _sections(block):
+        if "되돌리기 판정" not in title:
+            continue
+        for line in body.splitlines():
+            text = _strip_md(re.sub(r"^[-*+]\s+", "", line.strip()))
+            if text and not text.startswith(("새 문맥 검토", "계획 변경")):
+                undo = text
+                break
+        break
+    changed = None
+    m = re.search(r"\*\*계획 변경\*\*\s*[:：]\s*(.*)", block)
+    if m:
+        value = m.group(1).strip()
+        if value.startswith("없음"):
+            changed = ""
+        elif value.startswith("있음"):
+            changed = value[2:].strip(" —-:：") or "있음"
+        else:
+            changed = value
+
+    d_block = _last_gate_block(content, "D")
+    d_summary, unverified = "", []
+    for line in d_block.splitlines():
+        s = line.strip()
+        if s.startswith("|"):
+            cells = split_table_cells(s)
+            if len(cells) < 2 or not any(_strip_md(c).startswith(_UNVERIFIED) for c in cells[1:]):
+                continue
+            head = _strip_md(cells[0]).split()
+            unverified.append((head[0] if head else "?",
+                               " · ".join(_strip_md(c) for c in cells[1:] if c.strip())))
+            continue
+        text = _strip_md(re.sub(r"^[-*+]\s+", "", s))
+        if _D_SUMMARY_RE.match(text):
+            d_summary = text
+    return {
+        "ids": [_strip_md(r.get("ID", "")) or "?" for r in rows],
+        "reviewer": reviewer_rows(content),
+        "undo": undo,
+        "changed": changed,
+        "gate_d": bool(d_block.strip()),
+        "d_summary": d_summary,
+        "unverified": unverified,
+    }
 
 
 #: 레인 판정 블록의 라벨 (S6, 2026-10-22). SKILL_DETAIL.md §Lane Routing 의 예시와 같아야 한다

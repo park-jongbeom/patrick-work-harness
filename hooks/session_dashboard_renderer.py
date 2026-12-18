@@ -264,6 +264,49 @@ def _md_block_to_html(md):
 _PROCESS_SECTIONS = ("권장 모델", "범위 점검", "점검 결과", "대조 검증", "범위 밖")
 
 
+def _render_plan_verification(v):
+    """맨 위 「계획 검증」 상자 — 새 Gate B 표와 Gate D 결과(DASH-GATEB-VERIFY-1).
+
+    사용자는 맨 위만 보고 승인한다. 그래서 사람이 확인할 것(Gate D 의 검증 못 함)이
+    가장 먼저, 그다음 검증이 계획을 바꿨는지다. 「계획 변경」 줄이 없으면 빈칸이 아니라
+    「기록 없음」이라고 말한다. 값은 모두 `_esc`/`_md_inline` 을 한 번만 거친다(SEC-FIX-3).
+    """
+    lines = [
+        f'<span class="comp-missing">⚠️ 검증 못 함 — <strong>{_esc(vid)}</strong>: '
+        f'{_md_inline(text)}</span>'
+        for vid, text in v.get("unverified") or []
+    ]
+    changed = v.get("changed")
+    if changed is None:
+        changed_html = "기록 없음"
+    elif not changed:
+        changed_html = "없음"
+    else:
+        changed_html = _md_inline(changed)
+    lines.append(f"<strong>검증이 바꾼 것</strong>: {changed_html}")
+    ids = v.get("ids") or []
+    reviewer = v.get("reviewer") or []
+    lines.append(
+        f"<strong>검증 항목 {len(ids)}개</strong>: {_esc(' · '.join(ids))}"
+        f" — 검토자 항목(●): {_esc(' · '.join(reviewer)) if reviewer else '없음'}"
+    )
+    if v.get("undo"):
+        lines.append(f"<strong>되돌리기</strong>: {_md_inline(v['undo'])}")
+    if v.get("d_summary"):
+        d_html = _md_inline(v["d_summary"])
+    elif v.get("gate_d"):
+        d_html = "요약 줄 없음 — 아래 Gate D 전문"
+    else:
+        d_html = "Gate D 전"
+    lines.append(f"<strong>Gate D</strong>: {d_html}")
+    return (
+        '            <div class="comp-item" id="plan-verify" style="margin-bottom: 18px;">\n'
+        '                <div class="comp-item-label">🔎 계획 검증 (Gate B)</div>\n'
+        f'                <div class="comp-item-body">{"<br>".join(lines)}</div>\n'
+        '            </div>\n'
+    )
+
+
 def render_comprehension(comp, plan_present=False):
     """맨 위 이해 패널 — 지금 답할 질문 + 「이 계획 이해하기」 카드.
 
@@ -280,7 +323,8 @@ def render_comprehension(comp, plan_present=False):
     briefing = comp.get("briefing") or []
     missing = comp.get("missing") or []
     questions = comp.get("questions") or []
-    if not (briefing or missing or questions or plan_present):
+    verify = comp.get("verify")
+    if not (briefing or missing or questions or plan_present or verify):
         return ""
 
     def link_where(where):
@@ -303,6 +347,12 @@ def render_comprehension(comp, plan_present=False):
             f'                {where}\n'
             '            </div>\n'
         )
+
+    if verify:
+        try:
+            html += _render_plan_verification(verify)
+        except Exception:  # 상자만 빠지고 브리핑 카드는 그린다
+            pass
 
     html += '            <h2>🧠 이 계획 이해하기</h2>\n'
     if briefing or missing:

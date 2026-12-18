@@ -574,6 +574,104 @@ class TestParseComprehension(unittest.TestCase):
                              {"briefing": [], "missing": [], "questions": []})
 
 
+_VERIFY_DOC = """# 현재 세션 상태
+
+## Gate A — 계획 (2026-12-18)
+
+### 이해 브리핑
+- **왜 바꾸나**: 화면에 없다.
+- **어떻게 동작하나**: 지금 → 바뀐 뒤.
+- **가장 깨지기 쉬운 곳**: 표 꼴.
+- **되돌리는 법**: 커밋을 되돌린다.
+
+## Gate B — 계획 검증 (2026-12-18)
+
+### 검증 항목
+| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |
+|---|---|---|---|---|
+| C1 | 사실 주장 | grep 결과 | 다시 grep | — |
+| C4 | 되돌리기 | git revert | 되돌림 명령을 한 번 실제로 실행, 못 하면 검증 못 함 | — |
+| C5 | 신뢰 경계 | 이스케이프 | `<script>` 시험 | ● |
+
+### 되돌리기 판정
+- 미발동 — 변경 파일 6개, 해당 없음
+- **새 문맥 검토**: 지적 1 · 고침 1(내용 0) · 올림 0 · 반박 0 · 방향 0(고침 0 · 올림 0)
+- **계획 변경**: 없음
+"""
+
+_GATE_D = """
+## Gate D — 검증 (2026-12-18)
+
+### 3-B. 검증 항목
+| ID | 결과 | 증거 |
+|---|---|---|
+| C1 사실 주장 | 통과 | 못 하면 검증 못 함 이라던 조건은 맞지 않았다 |
+| C5 신뢰 경계 | 검증 못 함 — 브라우저 없음 | 대신 단위 시험 · 사용자가 화면 확인 |
+
+**검증 항목: 통과 1 · 실패 0 · 검증 못 함 1 · 잘못 켬 0**
+"""
+
+
+class TestParsePlanVerification(unittest.TestCase):
+    """맨 위 「계획 검증」 상자 값 — 새 Gate B 표와 Gate D 결과 (DASH-GATEB-VERIFY-1)."""
+
+    def verify(self, doc):
+        return sdp.parse_comprehension(doc).get("verify")
+
+    def test_gate_b_only(self):
+        """Gate B 표의 조건문(C4 「못 하면 검증 못 함」)은 검증 못 함이 아니다."""
+        v = self.verify(_VERIFY_DOC)
+        self.assertEqual(v["ids"], ["C1", "C4", "C5"])
+        self.assertEqual(v["reviewer"], ["C5"])
+        self.assertEqual(v["undo"], "미발동 — 변경 파일 6개, 해당 없음")
+        self.assertEqual(v["changed"], "")
+        self.assertEqual((v["gate_d"], v["d_summary"], v["unverified"]), (False, "", []))
+
+    def test_gate_d_unverified_row_and_bold_summary(self):
+        """ID 칸이 「C5 신뢰 경계」 꼴이어도 ID 는 C5. 증거 칸 중간의 「검증 못 함」은 잡지 않는다."""
+        v = self.verify(_VERIFY_DOC + _GATE_D)
+        self.assertEqual(v["unverified"], [
+            ("C5", "검증 못 함 — 브라우저 없음 · 대신 단위 시험 · 사용자가 화면 확인")])
+        self.assertEqual(v["d_summary"], "검증 항목: 통과 1 · 실패 0 · 검증 못 함 1 · 잘못 켬 0")
+        self.assertTrue(v["gate_d"])
+
+    def test_summary_line_shapes(self):
+        line = "검증 항목: 통과 7 · 실패 0 · 검증 못 함 0 · 잘못 켬 0"
+        for shape in (line, "- " + line, f"**{line}**"):
+            with self.subTest(shape=shape):
+                doc = _VERIFY_DOC + "\n## Gate D — 검증\n\n" + shape + "\n"
+                self.assertEqual(self.verify(doc)["d_summary"], line)
+
+    def test_last_gate_d_block_wins(self):
+        first = "\n## Gate D — 검증 (1차)\n\n검증 항목: 통과 0 · 실패 1 · 검증 못 함 0 · 잘못 켬 0\n"
+        v = self.verify(_VERIFY_DOC + first + _GATE_D)
+        self.assertTrue(v["d_summary"].startswith("검증 항목: 통과 1"))
+
+    def test_plan_change_values(self):
+        changed = _VERIFY_DOC.replace("**계획 변경**: 없음", "**계획 변경**: 있음 — 실행 순서를 바꿈")
+        self.assertEqual(self.verify(changed)["changed"], "실행 순서를 바꿈")
+        missing = _VERIFY_DOC.replace("- **계획 변경**: 없음\n", "")
+        self.assertIsNone(self.verify(missing)["changed"])
+
+    def test_old_documents_have_no_verify_key(self):
+        """질문형 Gate B·Gate B 없는 문서는 반환이 지금과 같다."""
+        for doc in (_BRIEF_DOC, _DOC, ""):
+            self.assertNotIn("verify", sdp.parse_comprehension(doc))
+
+    def test_new_block_below_old_block_is_read(self):
+        doc = _VERIFY_DOC.replace(
+            "## Gate B — 계획 검증", "## Gate B — 이해도 게이트\n\n### 질문 1\n\n옛 질문?\n\n## Gate B — 계획 검증")
+        self.assertEqual(self.verify(doc)["ids"], ["C1", "C4", "C5"])
+
+    def test_failure_keeps_briefing(self):
+        """새 읽기의 예외는 `verify` 만 뺀다 — gate_b_trigger 가 같은 함수의 브리핑을 쓴다."""
+        import unittest.mock as um
+        with um.patch.object(sdp, "_parse_plan_verification", side_effect=RuntimeError):
+            c = sdp.parse_comprehension(_VERIFY_DOC)
+        self.assertNotIn("verify", c)
+        self.assertEqual(dict(c["briefing"])["되돌리는 법"], "커밋을 되돌린다.")
+
+
 _LANE_DOC = (
     "# 현재 세션 상태\n\n"
     "> **세션 ID**: T-LANE\n\n"

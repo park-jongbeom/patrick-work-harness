@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **대시보드 맨 위에 계획 검증 결과가 보인다** (`hooks/session_dashboard_parsers.py`, `hooks/session_dashboard_renderer.py`) — 이해 패널이 옛 이해도 질문만 읽어, 새 Gate B 를 돈 세션에서는 맨 위에 검증 결과가 없었다. 이제 브리핑 카드 위 「계획 검증」 상자에 Gate D 의 「검증 못 함」 항목(빨간 글씨)이 가장 먼저 오고, 그 아래 「검증이 바꾼 것」, 검증 항목 수와 검토자(●) 항목, 되돌리기 판정, Gate D 요약 줄(아직이면 「Gate D 전」)이 온다. 새 Gate B 블록이 없는 옛 문서는 화면이 그대로다.
+
 ## [2.0.0] - 2026-12-18
 
 ### Breaking
