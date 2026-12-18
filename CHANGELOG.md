@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-18
+
+### Breaking
+
+- **Gate 순서가 바뀐다 — `/gate-a → /gate-b → 승인 → /gate-c`** (예전: `/gate-a → 승인 → /gate-b → /gate-c`). Gate B 는 Gate A 와 같은 응답에서 계획을 검증하고, 승인 요청은 Gate B 의 끝에 한 번 온다. 「계획대로 구현」「Gate A 승인」은 이제 Gate B 가 아니라 Gate C 를 시작한다. 이 판으로 올리기 전에 승인한 계획(`## Gate B — 계획 검증` 블록이 없는 계획)은 gate-c Step 0 이 Gate B 를 먼저 돌리고 승인을 다시 묻는다.
+- **이해도 Gate B 가 사라진다** — 되돌리기 어려운 변경 앞의 알림·확인 정지와 「게이트 걸어줘」「질문해 줘」 요청은 더 이상 없다. 이해도 대기 가드(`comprehension-pending-guard.py`)도 은퇴해, 다음 `install.sh` 가 배선을 지운다.
+- **Gate D 의 요약 줄 형식이 바뀐다** — 「Code review·security check: PASS / N issues / N/A」 → 「검증 항목: 통과 N · 실패 N · 검증 못 함 N · 잘못 켬 N」. 고정 7항목 인라인 표와 `[/code-review 미가용 — 인라인 대체]` 꼴이 없어졌다.
+- **사용 보고서 「Gate B 질문 결과」 절이 「Gate B 회차 (계획 검증 · 옛 질문형)」으로 바뀌고 앞에 두 칸이 생긴다**, 사용 집계기의 「이해도 생략」 표시는 「Gate B 생략」이 된다(JSON 키 `comprehension_skipped` 는 그대로). 표를 글자로 읽는 스크립트가 있으면 고친다.
+- **`/init` 이 `learning_path` 를 더 묻지 않는다** — 이미 적힌 값은 그대로 두고, 자율 레인 가드는 계속 문서 폴더로 읽는다.
+
 > **올리는 순서**: 훅을 먼저 설치하고(`install.sh` — 은퇴한 이해도 대기 가드의 배선이 이때 지워진다) 스킬을 올린 뒤, 프로젝트마다 `/harness-update` 로 `verify_areas`(작업 영역) 를 선언한다. 선언이 없어도 돌지만 문서·DB·배포·모바일 기본 경로만 알아본다.
 
 ### Changed
