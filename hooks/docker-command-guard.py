@@ -29,6 +29,10 @@ import re
 import shlex
 import sys
 
+# 차단 이유를 Windows cp949 에서도 UTF-8 로 — errors 를 빼면 strict 가 되어 깨진 이모지 하나에 훅이 죽는다
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 try:
     import yaml
     _YAML_AVAILABLE = True
@@ -306,7 +310,7 @@ def violation(cmd, container_patterns, rules=None):
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         allow()
 

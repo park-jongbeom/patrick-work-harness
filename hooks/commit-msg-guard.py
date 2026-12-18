@@ -19,6 +19,10 @@ import os
 import re
 import sys
 
+# 차단 이유를 Windows cp949 에서도 UTF-8 로 — errors 를 빼면 strict 가 되어 깨진 이모지 하나에 훅이 죽는다
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 VALID_TYPES = {"feat", "fix", "refactor", "test", "docs", "chore", "style", "perf"}
 
 # git commit -m "..." 또는 git commit -m '...' 패턴 — `-am`·`-qam` 처럼 붙여 쓴 옵션도 (2026-10-29)
@@ -117,8 +121,8 @@ def _extract_from(command, cwd=None):
         try:
             with open(path, encoding="utf-8") as f:
                 return f.read().strip().split("\n")[0].strip()
-        except OSError:
-            return None   # 읽지 못하면 판정 불가 → 통과
+        except (OSError, ValueError):
+            return None   # 읽지 못하면(없는 파일 · UTF-8 이 아닌 파일 · 깨진 이름) 판정 불가 → 통과
 
     # 일반 -m "..." 패턴
     m = COMMIT_MSG_PATTERN.search(command)
@@ -170,7 +174,7 @@ def allow():
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         allow()
 

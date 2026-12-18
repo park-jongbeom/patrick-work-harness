@@ -98,7 +98,7 @@ def project_dir():
         return os.environ["CLAUDE_PROJECT_DIR"]
     if not sys.stdin.isatty():
         try:
-            cwd = (json.loads(sys.stdin.read() or "{}") or {}).get("cwd")
+            cwd = (json.loads(sys.stdin.buffer.read() or b"{}") or {}).get("cwd")
             if cwd:
                 return cwd
         except (ValueError, AttributeError):

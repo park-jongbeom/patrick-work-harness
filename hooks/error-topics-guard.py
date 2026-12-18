@@ -40,7 +40,7 @@ import tempfile
 
 # Windows(cp949) 콘솔에서 차단 메시지가 깨지지 않게 stderr 를 UTF-8 로 고정.
 if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -359,7 +359,7 @@ def clear_counter(path):
 def main():
     # ── stdin payload (실패해도 진행 — exit 0 폴백) ──
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         payload = {}
 

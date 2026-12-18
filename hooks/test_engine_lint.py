@@ -106,6 +106,9 @@
  47. gate-a 의 `0-Direction` 은 계획을 쓰는 단계보다 앞에 있고, 묻는 조건·묻지 않는 조건·자율 레인 예외·`### 방향` 기록을 담는다. 자율 레인
      예외가 가리키는 「Choices the plan leaves open」 규칙은 `SKILL_DETAIL.md` `§Lane Loop` 에 있다 (2026-12-17 — 방향을 언제 묻는지 정한
      글이 없어 Gate A 272회 중 방식이나 사실을 물은 것이 75회였다. 예외가 빠지면 사람이 없는 반복이 질문에서 멈춘다).
+ 48. `hooks.json` 에 걸린 훅은 표준 입력을 바이트로 읽고(`sys.stdin.buffer`), 종료 코드 2 로 막으며 이유를 stderr 에 쓰는 훅은 stderr 를
+     UTF-8·`backslashreplace` 로 고정한다 — 한국어 윈도는 cp949 라 한글이 든 입력을 못 읽고, 못 읽으면 통과시키는 가드가 조용히 꺼진다 (2026-12-17 — 실제
+     커밋 명령 1,234개를 cp949 로 풀어 1,173개를 못 읽었다. 시험 도우미는 한글을 `\\uXXXX` 로 바꿔 보내 드러나지 않았다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -509,6 +512,23 @@ class EngineLint(unittest.TestCase):
                 if (piped or opened) and "encoding" not in kw:
                     found.append(f"{path.relative_to(ROOT)}:{node.lineno} {name}")
         self.assertEqual(found, [], "인코딩 없이 연 텍스트 — 한국어 윈도에서 cp949 로 읽힌다:\n" + "\n".join(found))
+
+    def test_wired_hooks_read_and_answer_in_utf8(self):
+        wired = sorted(set(re.findall(r"hooks/([\w-]+\.py)", (ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))))
+        self.assertTrue(wired, "hooks.json 에서 훅을 못 찾음 — 이 단언의 기준을 고친다")
+        found = []
+        for name in wired:
+            text = (ROOT / "hooks" / name).read_text(encoding="utf-8")
+            tree = ast.parse(text)
+            parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+            for node in ast.walk(tree):
+                if (isinstance(node, ast.Attribute) and node.attr == "stdin" and getattr(node.value, "id", "") == "sys"
+                        and getattr(parent[node], "attr", "") not in ("buffer", "isatty")):
+                    found.append(f"{name}:{node.lineno} 표준 입력을 글자로 읽는다 — `sys.stdin.buffer`")
+            blocks = re.search(r"exit\(2\)|return 2\b", text) and "file=sys.stderr" in text
+            if blocks and "sys.stderr.reconfigure(encoding=\"utf-8\", errors=\"backslashreplace\")" not in text:
+                found.append(f"{name} 차단 이유를 PC 기본 인코딩으로 쓰거나 strict 로 쓴다 — `sys.stderr.reconfigure(encoding=\"utf-8\", errors=\"backslashreplace\")`")
+        self.assertEqual(found, [], "한국어 윈도(cp949)에서 가드가 꺼지거나 이유가 깨진다:\n" + "\n".join(found))
 
     def test_docs_do_not_claim_the_tooling_blocks_early_edits(self):
         docs = [d for d in (ROOT / "README.md", ROOT / "ARCHITECTURE.md", ROOT / "PROJECT_MAP.md") if d.is_file()]

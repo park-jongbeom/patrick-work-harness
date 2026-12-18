@@ -63,7 +63,7 @@ def is_test_path(path, base=BASE_DIR):
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         return 0
     if payload.get("tool_name") not in WRITE_TOOLS:

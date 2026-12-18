@@ -49,10 +49,12 @@ except Exception:  # 단독 배포 대비 — 같은 정규식
 
 # Windows cp949 콘솔 UnicodeEncodeError 방지 (Python 3.7+)
 # stdout 기본 errors 는 strict 라 비ASCII 출력 시 exit 1 로 죽는다
-# (stderr 는 backslashreplace 라 무관). 본 훅은 PreToolUse
+# (stderr 는 죽지는 않지만 차단 이유가 깨진다). 본 훅은 Stop
 # reward-hacking 검출기 — 크래시 = 가드 무력화.
 # HARNESS-SYNC-RECONCILE-2-b (2026-08-07)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 def _git(args, cwd):
@@ -336,7 +338,7 @@ def read_hook_input():
     차단(exit 2) 뒤 재개된 응답에서 같은 진단이 다시 걸려 **무한 반복**이 된다.
     """
     try:
-        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        raw = sys.stdin.buffer.read() if not sys.stdin.isatty() else b""  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         return {}
     if not raw.strip():

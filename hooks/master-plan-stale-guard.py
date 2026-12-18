@@ -39,6 +39,8 @@ import tempfile
 # 한글 systemMessage 를 Windows cp949 stdout 에서도 내보내도록 고정
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 # 정본 절대경로 — R-4-2-b: 3단 우선순위 (① MASTER_PLAN_GUARD_BASE[테스트] → ② CLAUDE_PROJECT_DIR → ③ 절대경로 폴백)
 _proj = os.environ.get("CLAUDE_PROJECT_DIR")
@@ -203,7 +205,7 @@ def clear_counter(path):
 def main():
     # ── stdin payload (실패해도 진행 — exit 0 폴백) ──
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         payload = {}
 

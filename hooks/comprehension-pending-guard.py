@@ -89,7 +89,7 @@ def reason_text(skill, pending):
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        payload = json.load(sys.stdin.buffer)  # 글자로 읽으면 한국어 윈도는 cp949
     except Exception:
         return 0
     event = payload.get("hook_event_name", "")

@@ -20,7 +20,7 @@ import unittest
 SCRIPT = os.path.join(os.path.dirname(__file__), "commit-msg-guard.py")
 
 
-def run_hook(command=None, tool_name="Bash", raw_stdin=None):
+def run_hook(command=None, tool_name="Bash", raw_stdin=None, io_encoding="utf-8"):
     """훅을 서브프로세스로 실행, (returncode, stderr) 반환."""
     if raw_stdin is None:
         payload = {"tool_name": tool_name, "tool_input": {"command": command or ""}}
@@ -30,7 +30,7 @@ def run_hook(command=None, tool_name="Bash", raw_stdin=None):
         input=raw_stdin,
         capture_output=True, text=True,
         encoding="utf-8", errors="replace",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        env={**os.environ, "PYTHONIOENCODING": io_encoding},
     )
     return proc.returncode, proc.stderr
 
@@ -122,6 +122,15 @@ class TestCommitMsgGuard(unittest.TestCase):
                 f.write("feat(skills): 형식을 지킨 제목\n")
             rc, err = run_hook(f"git commit --file={path}")
             self.assertEqual(rc, 0, err)
+
+    def test_unreadable_message_file_passes_quietly(self):
+        """cp949 로 저장한 메시지 파일·깨진 파일 이름 — 못 읽으면 오류 없이 통과한다(오류로 죽으면 exit 1)."""
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "msg.txt")
+            with open(path, "wb") as f:
+                f.write("로그인 고침".encode("cp949"))
+            for target in (path, os.path.join(d, "a\ud83d.txt")):
+                self.assertEqual(run_hook(f"git commit -F {target}"), (0, ""))
 
     def test_commit_text_inside_data_is_not_a_commit(self):
         """명령 위치가 아닌 곳(파이썬 문자열·echo 인자)의 `git commit …` 은 커밋이 아니다 — 가드 시험을 쓰는 명령에서 오탐이 났다."""
@@ -218,6 +227,23 @@ class TestCommitMsgGuard(unittest.TestCase):
         """깨진 stdin 에 죽지 않는다 — 가드 크래시는 곧 무력화다."""
         rc, _ = run_hook(raw_stdin="{not json")
         self.assertEqual(rc, 0, "깨진 stdin 에서 통과하지 않았다")
+
+    def test_korean_input_on_korean_windows(self):
+        """한국어 윈도 파이썬의 표준 입출력은 cp949 다 — 한글 커밋도 검사하고 차단 이유가 읽힌다.
+
+        Claude Code 는 한글을 `\\uXXXX` 로 바꾸지 않고 UTF-8 그대로 보낸다 — 다른 시험의 도우미는 바꿔 보내 이 경우가 가려진다."""
+        def korean(command):
+            payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+            return run_hook(raw_stdin=json.dumps(payload, ensure_ascii=False), io_encoding="cp949")
+
+        rc, err = korean('git commit -m "로그인 고침"')
+        self.assertEqual(rc, 2, "형식이 틀린 한글 커밋을 통과시켰다")
+        self.assertIn("형식 위반: '로그인 고침'", err)
+        rc, err = korean('git commit -m "fix(login): 로그인 고침"')
+        self.assertEqual(rc, 0, err)
+        # 잘린 이모지(짝 없는 서로게이트)가 든 제목 — 이유를 내보내다 죽으면 exit 1 이라 통과가 된다
+        rc, err = run_hook('git commit -m "로그인 고침 \ud83d"', io_encoding="cp949")
+        self.assertEqual(rc, 2, err)
 
     def test_empty_stdin_passes(self):
         rc, _ = run_hook(raw_stdin="")

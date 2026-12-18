@@ -467,6 +467,19 @@ class TestNonAsciiRepo(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertIn("Pattern B", _system_message(out))
 
+    def test_resumed_stop_with_korean_answer_stays_quiet_on_cp949_stdin(self):
+        # Stop 입력에는 마지막 답의 글이 실린다 — 한글을 못 읽으면 재개된 응답인 줄 몰라 같은 경고를 다시 낸다
+        self._write("tests/FooTest.java", BASE_FOO.replace("  void a()", "  @Disabled\n  void a()"))
+        for resumed in (False, True):
+            payload = {"session_id": "S-ko", "stop_hook_active": resumed, "last_assistant_message": "시험을 마쳤습니다."}
+            proc = subprocess.run(
+                [sys.executable, SCRIPT], cwd=self.repo, input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                env={**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo,
+                     "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "cp949", "PYTHONUTF8": "0"},
+                capture_output=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual("Pattern A" in proc.stdout.decode("utf-8"), not resumed, f"stop_hook_active={resumed}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
