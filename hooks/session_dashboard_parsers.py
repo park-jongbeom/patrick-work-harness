@@ -762,6 +762,8 @@ def _parse_comprehension(content, out):
 #: Gate D 요약 줄(gate-d 3-B). 굵게·글머리를 걷은 뒤 맞춘다 — 스킬은 굵은 줄을 시킨다.
 _D_SUMMARY_RE = re.compile(r"^검증 항목\s*[:：]\s*통과\s*\d+")
 _UNVERIFIED = "검증 못 함"
+#: 「검증 못 함」 칸의 머리(말과 바로 뒤 구분 기호). 상자 앞머리가 이미 「⚠️ 검증 못 함 —」이라 떼지 않으면 같은 말이 두 번 보인다.
+_UNVERIFIED_HEAD = re.compile(r"^검증 못 함[\s—–\-:：·]*")
 
 
 def _last_gate_block(content, letter):
@@ -826,8 +828,10 @@ def _parse_plan_verification(content):
             if len(cells) < 2 or not any(_strip_md(c).startswith(_UNVERIFIED) for c in cells[1:]):
                 continue
             head = _strip_md(cells[0]).split()
-            unverified.append((head[0] if head else "?",
-                               " · ".join(_strip_md(c) for c in cells[1:] if c.strip())))
+            # 칸 경계가 있는 여기서 「검증 못 함」 칸의 머리만 뗀다 — 결과 칸이 몇째 칸이든 같다.
+            parts = [_strip_md(c) for c in cells[1:]]
+            parts = [_UNVERIFIED_HEAD.sub("", t, count=1) if t.startswith(_UNVERIFIED) else t for t in parts]
+            unverified.append((head[0] if head else "?", " · ".join(t for t in parts if t)))
             continue
         text = _strip_md(re.sub(r"^[-*+]\s+", "", s))
         if _D_SUMMARY_RE.match(text):

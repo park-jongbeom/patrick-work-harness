@@ -631,9 +631,21 @@ class TestParsePlanVerification(unittest.TestCase):
         """ID 칸이 「C5 신뢰 경계」 꼴이어도 ID 는 C5. 증거 칸 중간의 「검증 못 함」은 잡지 않는다."""
         v = self.verify(_VERIFY_DOC + _GATE_D)
         self.assertEqual(v["unverified"], [
-            ("C5", "검증 못 함 — 브라우저 없음 · 대신 단위 시험 · 사용자가 화면 확인")])
+            ("C5", "브라우저 없음 · 대신 단위 시험 · 사용자가 화면 확인")])
         self.assertEqual(v["d_summary"], "검증 항목: 통과 1 · 실패 0 · 검증 못 함 1 · 잘못 켬 0")
         self.assertTrue(v["gate_d"])
+
+    def test_unverified_head_is_cut_wherever_the_cell_is(self):
+        """상자 앞머리가 이미 「⚠️ 검증 못 함 —」이다 — 칸 머리를 떼야 같은 말이 한 번 (DASH-UNVERIFIED-DUP-1)."""
+        cases = (
+            ("| C5 | 신뢰 경계 | 검증 못 함 — 브라우저 없음 |", ("C5", "신뢰 경계 · 브라우저 없음")),
+            ("| C5 | 검증 못 함 |", ("C5", "")),
+            ("| C5 | 검증 못 함：브라우저 없음 |", ("C5", "브라우저 없음")),
+        )
+        for row, want in cases:
+            with self.subTest(row=row):
+                doc = _VERIFY_DOC + "\n## Gate D — 검증\n\n| ID | 결과 |\n|---|---|\n" + row + "\n"
+                self.assertEqual(self.verify(doc)["unverified"], [want])
 
     def test_summary_line_shapes(self):
         line = "검증 항목: 통과 7 · 실패 0 · 검증 못 함 0 · 잘못 켬 0"

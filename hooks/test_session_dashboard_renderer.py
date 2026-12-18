@@ -692,6 +692,25 @@ class TestPlanVerificationBox(unittest.TestCase):
         self.assertLess(box.index('class="comp-missing">⚠️ 검증 못 함 — <strong>C5</strong>'),
                         box.index("검증이 바꾼 것"))
 
+    def test_empty_unverified_text_has_no_colon(self):
+        html = self.render(unverified=[("C5", "")])
+        self.assertIn("⚠️ 검증 못 함 — <strong>C5</strong></span>", html)
+
+    def test_parsed_row_says_unverified_once_and_is_escaped(self):
+        """파서가 칸 머리를 뗀 뒤 렌더러가 이스케이프한다 — 두 모듈을 이어서 본다 (DASH-UNVERIFIED-DUP-1)."""
+        import session_dashboard_parsers as parsers
+        doc = ("## Gate A — 계획\n\n### 이해 브리핑\n- **왜 바꾸나**: x\n\n"
+               "## Gate B — 계획 검증\n\n### 검증 항목\n| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n"
+               "|---|---|---|---|---|\n| C5 | 신뢰 경계 | a | b | ● |\n\n"
+               "## Gate D — 검증\n\n| ID | 결과 | 증거 |\n|---|---|---|\n"
+               "| C5 | 검증 못 함 — <script>alert(1)</script> | 대신 한 것: 코드 읽기 |\n")
+        html = sdr.render_comprehension(parsers.parse_comprehension(doc), True)
+        line = html[html.index('class="comp-missing">⚠️'):]
+        line = line[: line.index("</span>")]
+        self.assertEqual(line.count("검증 못 함"), 1)
+        self.assertIn("C5</strong>: &lt;script&gt;alert(1)&lt;/script&gt; · 대신 한 것: 코드 읽기", line)
+        self.assertNotIn("<script>", html)
+
     def test_plan_change_values(self):
         self.assertIn("검증이 바꾼 것</strong>: 없음", self.render())
         self.assertIn("검증이 바꾼 것</strong>: 기록 없음", self.render(changed=None))

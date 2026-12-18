@@ -272,8 +272,8 @@ def _render_plan_verification(v):
     「기록 없음」이라고 말한다. 값은 모두 `_esc`/`_md_inline` 을 한 번만 거친다(SEC-FIX-3).
     """
     lines = [
-        f'<span class="comp-missing">⚠️ 검증 못 함 — <strong>{_esc(vid)}</strong>: '
-        f'{_md_inline(text)}</span>'
+        f'<span class="comp-missing">⚠️ 검증 못 함 — <strong>{_esc(vid)}</strong>'
+        f'{": " + _md_inline(text) if text else ""}</span>'
         for vid, text in v.get("unverified") or []
     ]
     changed = v.get("changed")
