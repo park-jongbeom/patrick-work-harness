@@ -92,6 +92,34 @@ class TestTamperingGuard(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("Pattern A", _system_message(out))
 
+    # ── Pattern A 는 어노테이션 자리만 본다 (TAMPER-ANNOT-1) ──
+    # 가드 자신의 시험에 넣은 예제 문자열이 커밋 전까지 응답마다 경고를 냈다(2026-12-17 ~ 12-18 4회).
+    def test_pattern_a_reads_annotation_position_only(self):
+        os.environ["TEST_TAMPERING_GUARD_REPO_ROOT"] = self.repo
+        spec = importlib.util.spec_from_file_location("ttg", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        caught = ["+  @Disabled", '+    @Disabled("느림")', "+  @Test @Disabled",
+                  "+  @Test(timeout = 5) @Disabled void a() {}", "+\t@Disabled",
+                  "+  @DisabledOnOs(WINDOWS)"]
+        passed = [r'+        self._write("t", BASE.replace("  void a()", "  @Disabled\n  void a()"))',
+                  "+  // @Disabled 예제", "+  # @Disabled", '+  x = "@Disabled"']
+        for line in caught:
+            with self.subTest(line=line):
+                self.assertTrue(mod.detect_pattern_a(line + "\n"))
+        for line in passed:
+            with self.subTest(line=line):
+                self.assertFalse(mod.detect_pattern_a(line + "\n"))
+
+    def test_disabled_inside_test_string_does_not_warn(self):
+        self._write("tests/test_guard_example.py",
+                    "def test_x():\n"
+                    r'    body = BASE.replace("  void a()", "  @Disabled\n  void a()")' "\n"
+                    "    assert body\n")
+        rc, out, err = run_hook(self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Pattern A", _system_message(out))
+
     # ── Pattern B: assert 라인 감소 → 1 ──
     def test_pattern_b_assert_decrease(self):
         self._write("tests/FooTest.java",

@@ -259,8 +259,13 @@ def get_git_diff_dep_decl():
 
 
 def detect_pattern_a(diff):
-    """Pattern A: @Disabled annotation introduced."""
-    if re.search(r'^\+.*@Disabled', diff, re.MULTILINE):
+    """Pattern A: @Disabled annotation introduced.
+
+    Only where an annotation sits — at the start of the line or right after another annotation
+    (`@Test @Disabled`). `@DisabledOnOs(...)` counts too, so no `\\b` after the name. Text inside a
+    string or comment is not an annotation: the guard's own test examples warned every response
+    until commit (TAMPER-ANNOT-1, 2026-12-18). `[ \\t]` keeps the match on one line."""
+    if re.search(r'^\+[ \t]*(?:@[\w.]+(?:\([^)\n]*\))?[ \t]+)*@Disabled', diff, re.MULTILINE):
         return True
     return False
 

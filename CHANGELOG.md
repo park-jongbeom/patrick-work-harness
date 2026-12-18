@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **시험 변조 가드가 시험 코드의 문자열 속 `@Disabled` 를 시험을 끈 것으로 읽던 문제** (`hooks/test-tampering-guard.py`) — 추가된 줄 어디에든 `@Disabled` 글자가 있으면 경고해서, 예제 문자열을 넣은 시험 파일은 커밋할 때까지 응답마다 경고가 났다. 이제 줄 머리나 다른 어노테이션 바로 뒤에 온 것만 잡는다. `@Disabled("이유")` · `@Test @Disabled` · `@DisabledOnOs(...)` 는 그대로 잡는다.
+
 ## [1.40.3] - 2026-12-18
 
 ### Fixed
