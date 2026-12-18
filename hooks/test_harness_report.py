@@ -678,9 +678,10 @@ class TestFreshReviewTraces(ReportCase):
         self.assertEqual(f["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0"])   # 자리표시 줄은 기록이 아니다
 
     def test_gate_b_reasons_count_as_fired(self):
-        """GATE-B-VERIFY-1 — 검토자가 Gate B 로 옮겨 발동 사유가 「되돌리기 어려움(…)」「● 항목(…)」이 됐다. 옛 사유만 보면 「알 수 없음」이 된다."""
-        self.session(self.run_script("f1", "발동 — 되돌리기 어려움(데이터: db/1.sql)")
-                     + self.run_script("f2", "발동 — ● 항목(C2, B1)")
+        """GATE-B-VERIFY-1 — 검토자가 Gate B 로 옮겨 발동 사유가 「되돌리기 어려움(…)」「● 항목(…)」이 됐다. 옛 사유만 보면 「알 수 없음」이 된다.
+        첫 줄은 앞에 묶어 돌린 판정기의 줄이다 — 첫 줄이 「발동 —」이면 사유를 읽지 않고 발동으로 세어 시험이 비었다(EMPTY-TEST-FIX-1)."""
+        self.session(self.run_script("f1", "미발동 — 해당 없음\n발동 — 되돌리기 어려움(데이터: db/1.sql)")
+                     + self.run_script("f2", "미발동 — 해당 없음\n발동 — ● 항목(C2, B1)")
                      + self.run_script("f3", "미실행 — 되돌리기 미발동 · ● 항목 없음 · R=0/3"))
         f = self.rows()["s1"]["fresh_review"]
         self.assertEqual((f["fired"], f["not_run"]), (2, 1))

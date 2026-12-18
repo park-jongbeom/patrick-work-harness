@@ -112,10 +112,17 @@ class TestTamperingGuard(unittest.TestCase):
                 self.assertFalse(mod.detect_pattern_a(line + "\n"))
 
     def test_disabled_inside_test_string_does_not_warn(self):
+        # 예제 파일을 먼저 커밋한다 — 커밋 안 된 새 파일은 `git diff` 에 나오지 않아 가드가 아무것도 보지 않는다(EMPTY-TEST-FIX-1).
+        self._write("tests/test_guard_example.py", "def test_x():\n    assert True\n")
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "add example")
         self._write("tests/test_guard_example.py",
                     "def test_x():\n"
                     r'    body = BASE.replace("  void a()", "  @Disabled\n  void a()")' "\n"
                     "    assert body\n")
+        diff = subprocess.run(["git", "diff", "--", "tests/test_guard_example.py"], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        self.assertIn("@Disabled", diff)                                  # 가드가 읽을 변경에 그 줄이 있다
         rc, out, err = run_hook(self.repo)
         self.assertEqual(rc, 0, out)
         self.assertNotIn("Pattern A", _system_message(out))
