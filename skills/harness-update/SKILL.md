@@ -90,7 +90,7 @@ If `CHANGELOG.md` is absent or the section is empty, output "변경 내역 없�
 
 ## Step 3 — Checklist: what needs applying
 
-Inspect the current repo state across 8 axes (A–H). Mark each ✅ (ok) or ❌ (needs update):
+Inspect the current repo state across 9 axes (A–I). Mark each ✅ (ok) or ❌ (needs update):
 
 | # | Axis | Check | Needs update condition |
 |---|------|-------|------------------------|
@@ -102,6 +102,7 @@ Inspect the current repo state across 8 axes (A–H). Mark each ✅ (ok) or ❌ 
 | F | **Lesson store** | `harness-answers.yml` sets `error_topics_path` or `code_repos`, and that folder has `README.md` (`/init` Step 4-b) | Neither field set, or the folder is absent — the Gate A lesson lookup and `error-topics-guard.py` then find nothing and stay silent |
 | G | **Autonomous-lane setting** | `harness-answers.yml` has an `autonomous_lane:` block | Block absent — every plan then takes the review lane, which is safe but leaves the setting invisible |
 | H | **Vault reference setting** | `harness-answers.yml` has a `vault_ref:` block, and neither `.claude/settings.json` nor `.claude/settings.local.json` has a `SessionStart` entry running a `vault-context.py` outside the harness hooks folder | Block absent, or such an entry exists — an earlier per-project copy of the excerpt hook; next to the harness hook it puts the excerpt in twice — or the block lacks a key from the Axis H added-keys list (neither the key nor its `# key:` comment line) |
+| I | **Verify areas setting** | `harness-answers.yml` has a `verify_areas:` block | Block absent — Gate B then recognises only docs·db·deploy·native mobile folders and lists the rest as 미분류 |
 
 Output the checklist table with ✅/❌ per row, then:
 - If all ✅: "모든 항목 최신 상태 — 갱신 불필요합니다."
@@ -161,7 +162,7 @@ grep -h "session-dashboard-sync.py" ~/.claude/settings.json .claude/settings.jso
   entries.
 
 - **In both cases**, remove every hook entry in the project's `.claude/settings.json` and `.claude/settings.local.json` whose script is a retired hook —
-  `comprehension-ledger-stale-guard.py`, `claude-gate-guard.py` or `skill-usage-auto.py` — and list them in the Step 4 approval. Leave every other
+  `comprehension-ledger-stale-guard.py`, `comprehension-pending-guard.py`, `claude-gate-guard.py` or `skill-usage-auto.py` — and list them in the Step 4 approval. Leave every other
   entry untouched.
 - **Hook files stay — this skill never deletes one.** If the user wants a hook's files gone (a retired hook, an earlier per-project copy), give
   the order: take its settings entry out first, then delete the files from a new session, once no Claude Code session opened before that
@@ -251,6 +252,15 @@ ledger. The lane guard itself arrives with the plugin update; a user who install
   | `archive_note` | v1.35.0 | the vault-relative note (with `.md`) where old open items moved out of the dailies are kept — not under `90 Private` |
 - When the block ends up on, follow `/init` 6-c steps 1 and 3 (read access for the vault folder, check the header).
 
+### Axis I — Verify areas setting
+
+- Block absent → scan the repo as `/init` Step 1 does and propose a `verify_areas:` block (`/init` Step 2 `verify_areas` row: area names,
+  the scan signals, the folders) in the Step 4 approval. Append it with the `/init` Step 3 comment line above it. Never guess an area the
+  scan did not show — the user adds it.
+- Block present → leave it. A name outside the list shows as 「모르는 영역 이름」 when `gate_areas.py` runs; mention it in the approval.
+- A `learning_path` key stays as it is — the comprehension ledger it pointed at is retired (the lane guard still treats the folder as a
+  document folder), and removing it is the user's choice.
+
 ---
 
 ## Step 6 — Update `_engine_version`
@@ -270,6 +280,7 @@ All other fields remain unchanged.
 - [ ] C6: `--check` mode produces no file writes (read-only confirmed by grep)
 - [ ] C7: `harness-answers.yml` sets `error_topics_path` or `code_repos`, and the lesson store `README.md` exists
 - [ ] C8: `harness-answers.yml` has a `vault_ref:` block with every Axis H added key (set or commented), and no project settings file wires a `vault-context.py` outside the harness hooks folder
+- [ ] C9: `harness-answers.yml` has a `verify_areas:` block whose area names are all in the `/init` Step 2 list
 
 ---
 

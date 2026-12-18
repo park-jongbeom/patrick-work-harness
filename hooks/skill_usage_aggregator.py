@@ -215,15 +215,16 @@ TOP_ANOMALY_EXAMPLES = 5
 def detect_anomalies(session_sequences: Counter, lane_sequences: Counter | None = None) -> dict:
     """세션 Gate 시퀀스를 **인접 신호 기반**으로 분류해 이상 패턴을 집계한다.
 
-    정본 흐름은 `gate-a→gate-b→gate-c→gate-d→gate-e` — A 계획, B 이해도, C 구현, D 검증, E 기록.
+    정본 흐름은 `gate-a→gate-b→gate-c→gate-d→gate-e` — A 계획, B 계획 검증(2026-12-18 전에는 이해도), C 구현, D 검증, E 기록.
     D 는 생략할 수 없다(2026-10-22 결정). 인접쌍 검사라 다트랙 반복에 robust하다.
     (S3b, 2026-10-22: 이전 판정은 B=구현·C=검증 체계라 진짜 검증 누락 c→e 를 정상으로 봤다.)
 
     이상 4종:
       - 검증 누락: `gate-c` 직후 `gate-e` (c→e) — 구현 뒤 Gate D 없이 기록
-      - 이해도 생략: `gate-a` 직후 `gate-c` (a→c) — Gate B 스킬 호출 없이 구현. 모델이 스킬 없이 처리한 Gate B 도
+      - Gate B 생략: `gate-a` 직후 `gate-c` (a→c) — Gate B 스킬 호출 없이 구현. 키 이름 `comprehension_skipped` 은 옛 보고서와
+        잇기 위해 그대로 둔다(GATE-B-VERIFY-1). 모델이 스킬 없이 처리한 Gate B 도
         여기 든다(CHECKPOINT-JUDGE-13 원문 7회 모두 그 꼴). 사용자가 「자율 레인 승인」을 친 대화(`lane_sequences`)의
-        a→c 는 설계상 Gate B 가 없어 `lane_a_to_c` 로 따로 센다 — 같은 시퀀스 문자열을 두 쪽 대화가 함께 가질 수 있어
+        a→c 는 옛 판에서 설계상 Gate B 가 없어 `lane_a_to_c` 로 따로 센다(2026-12-18 부터는 자율 레인도 승인 전에 Gate B 가 돈다) — 같은 시퀀스 문자열을 두 쪽 대화가 함께 가질 수 있어
         문자열이 아니라 대화 수로 나눈다(AGG-LANE-AC-1). 대화 단위라 한 대화에 섞인 보통 회차도 자율로 빠진다.
       - 게이트 건너뜀: `gate-a`·`gate-b` 직후 `gate-e` (a→e, b→e) — 구현·검증 없이 기록
       - 계획 후 미진행: 시퀀스가 `gate-a` 단독 — 계획 적체
@@ -272,7 +273,7 @@ def build_recommendations(result: dict) -> list:
     if vs:
         recs.append(f"검증 누락 {vs}세션 (`gate-c→gate-e`) — Gate D 없이 기록, 점검 권장")
     if cs:
-        recs.append(f"이해도 생략 {cs}세션 (`gate-a→gate-c`) — Gate B 스킬 호출 없이 구현(스킬 없이 처리한 Gate B 포함), "
+        recs.append(f"Gate B 생략 {cs}세션 (`gate-a→gate-c`) — Gate B 스킬 호출 없이 구현(스킬 없이 처리한 Gate B 포함), "
                     "원문에서 Gate B 처리 여부 확인")
     if gs:
         recs.append(f"게이트 건너뜀 {gs}세션 (`gate-a`·`gate-b`→`gate-e`) — 구현·검증 없이 기록")
@@ -464,7 +465,7 @@ def format_dashboard(result: dict, month: str, window_start: datetime, window_en
     anomalies = result["anomalies"]
     anomaly_specs = [
         ("verify_skipped", "검증 누락 (`gate-c→gate-e` — Gate D 없이 기록)"),
-        ("comprehension_skipped", "이해도 생략 (`gate-a→gate-c` — Gate B 스킬 호출 없이 구현, 스킬 없이 처리한 Gate B 포함)"),
+        ("comprehension_skipped", "Gate B 생략 (`gate-a→gate-c` — Gate B 스킬 호출 없이 구현, 스킬 없이 처리한 Gate B 포함)"),
         ("gate_skipped", "게이트 건너뜀 (`gate-a`·`gate-b`→`gate-e` — 구현·검증 없이 기록)"),
         ("plan_only", "계획 후 미진행 (`gate-a` 단독 — 계획 적체)"),
     ]
@@ -482,8 +483,8 @@ def format_dashboard(result: dict, month: str, window_start: datetime, window_en
     lane = anomalies.get("lane_a_to_c", {})
     if lane.get("sessions"):
         lines.append("")
-        lines.append(f"> 자율 레인 {lane['sessions']}세션 (`gate-a→gate-c` — 사용자가 「자율 레인 승인」, 설계상 Gate B 없음)은 "
-                     "이해도 생략에서 뺐다.")
+        lines.append(f"> 자율 레인 {lane['sessions']}세션 (`gate-a→gate-c` — 사용자가 「자율 레인 승인」, 2026-12-18 전 판은 설계상 Gate B 없음)은 "
+                     "Gate B 생략에서 뺐다.")
     lines.append("")
     lines.append("### 최적화 권고")
     lines.append("")

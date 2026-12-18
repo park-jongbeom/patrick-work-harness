@@ -22,7 +22,7 @@
 
 `wrote_to` 는 본 대화의 쓰기 도구(Edit·Write·MultiEdit)와 Bash 명령이 어떤 파일에 어떤 글자를 써 넣었는지 본다(2026-10-28).
 
-쓰는 곳: test-write-guard.py(S1), comprehension-pending-guard.py(S3a), lane-scope-guard.py(S7), gate-e-sync-guard.py(Gate D 기록),
+쓰는 곳: test-write-guard.py(S1), lane-scope-guard.py(S7), gate-e-sync-guard.py(Gate D 기록),
 harness_report.py(사용 보고서의 Gate 순서), fresh-cycle-notice.py(앞 회차 여부·`context_tokens` 로 문맥 크기).
 """
 

@@ -23,14 +23,14 @@ Solves the most common problems that arise when using AI coding tools (Claude Co
 | Tests disabled to fake a pass | `test-tampering-guard` Stop hook detects reward-hacking in real time |
 | Completion records scattered and untraceable | Gate E — auto-generates WORKLOG + archive |
 | Documents go stale every session | 5 guard hooks including `master-plan-stale-guard` |
-| A hard-to-undo change passing unread | Gate B (notice) — when a script flags a change as hard to undo, the Gate A approval names it and where it breaks first, and Gate B records what cannot be undone, where it breaks first and how to undo it, then goes on; a stop (「게이트 걸어줘」) or a question only on request |
+| A plan approved without checking what this kind of work breaks | Gate B (plan verification) — before the approval, a script reads the plan's work areas (backend, web, mobile, DB, deploy, batch, CLI, AI, docs — declared per project), only the matching checks are turned on (security, failure and retry, idempotency, concurrency, real-user behaviour …), and a fresh-context reviewer reads the plan when a security·idempotency·concurrency check is on or the change is hard to undo. Gate D then runs each check and says which it could not verify |
 
 #### Process flow
 
 ```
-/gate-a  →  user approval  →  /gate-b  →  /gate-c  →  /gate-d  →  /gate-e
-  plan            ↑            comprehend  implement    verify      record
-            no code change
+/gate-a  →  /gate-b  →  user approval  →  /gate-c  →  /gate-d  →  /gate-e
+  plan     plan verif.        ↑            implement    verify      record
+                         no code change
 ```
 
 Gate D is never skipped. Saying 「C~E 일괄」 (or 「D~E 일괄」) runs C → D → E without stopping in between, except for
@@ -49,29 +49,10 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | Gate | Role | Description |
 |------|------|-------------|
 | A | **Plan** | Per-file change plan — scope, steps, risks. No code until approved. |
-| B | **Comprehend** | Comprehension gate — one question on changes that are hard to undo, chosen by a script. Pass-through otherwise. |
+| B | **Plan verification** | Runs in Gate A's response, before the approval — area checks from `skills/gate-b/CHECKLIST.md`, each answered in the plan with what Gate D will run; conditional fresh-context review. Stops only for the approval. |
 | C | **Implement** | Code implementation — follow Gate A plan exactly. Tests run in Gate D. |
-| D | **Verify** | Test plan · execution · failure classification, and the code-review/security pass. Fills the `## Verification Checklist` marker Gate C leaves. |
+| D | **Verify** | Test plan · execution · failure classification, and each Gate B check run with evidence (or marked 「검증 못 함」). Fills the `## Verification Checklist` marker Gate C leaves. |
 | E | **Record** | WORKLOG + long-form archive. Flip all 3 docs to ✅E. |
-
-#### Inspiration & Attribution
-
-This harness incorporates the **minimalism ladder** decision framework from the open-source project [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) (MIT License, ~48k★).
-
-The ladder philosophy: **"The best code is the code you never wrote."**
-
-When planning features or changes (Gate A), the harness checks 7 rungs top-down before writing new code:
-1. Does it need to exist? → skip (YAGNI)
-2. Already in codebase? → reuse
-3. Stdlib does it? → use stdlib
-4. Native platform feature? → use native
-5. Installed dependency? → use dependency
-6. One line? → one line
-7. Only then → write the minimum that works
-
-The ladder is applied at every Gate A via the `0-Ladder` check step — each new file, method, or abstraction in the plan must justify which rung it stops at before implementation begins.
-
-> **License notice**: The minimalism ladder concept is from `DietrichGebert/ponytail`, used under the MIT License. This harness is itself MIT-licensed (see [License](#license) below).
 
 ---
 
@@ -80,9 +61,9 @@ The ladder is applied at every Gate A via the `0-Ladder` check step — each new
 | Command | Role |
 |---------|------|
 | `/gate-a` | Build a change plan — inspect files · steps · scope, then wait for approval |
-| `/gate-b` | Notice before a hard-to-undo change — no stop; a stop or a question only on request |
+| `/gate-b` | Plan verification before the approval — area checks, hard-to-undo verdict, conditional fresh-context review |
 | `/gate-c` | Implement code — follow the Gate A plan exactly, then wait for confirmation |
-| `/gate-d` | Verify — test plan · execution · failure classification (FIX-B / DEP) · code review |
+| `/gate-d` | Verify — test plan · execution · failure classification (FIX-B / DEP) · Gate B checks |
 | `/gate-e` | Session wrap-up — create WORKLOG · archive · flip 3 docs to ✅E |
 | `/commit-up` | Close the work in one request — slim over-threshold session documents, run the audit only when it is due, commit work and records by explicit path, report. Never pushes |
 | `/audit` | Direction check — 10-item review: priority · Gate process · doc sync |
@@ -111,7 +92,6 @@ Hooks run automatically at session start and around each Claude Code response an
 | `docker-command-guard.py` | PreToolUse | Blocks invalid Docker commands (`-it`, wrong container names, etc.) |
 | `commit-msg-guard.py` | PreToolUse | Validates `git commit -m` messages against Korean Conventional Commits format |
 | `test-write-guard.py` | PreToolUse | During Gate D, asks before any edit to a test file — no passing by weakening tests |
-| `comprehension-pending-guard.py` | PreToolUse · UserPromptExpansion | Blocks `/gate-c`·`d`·`e` while a comprehension question still awaits an answer |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | Autonomous-lane sessions only: asks before writing a 멈춤 path (`.claude/`, git hooks, schema, `.env*`, configured `protected_paths`); at Gate E compares the real diff with the plan, stops the session on a 멈춤 path or a file outside the plan and flags the rest, including unplanned edits to the root Layer 2 docs the Gates fill (fail-closed) |
 | `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | When `/gate-a` starts in a conversation that already finished a cycle (Gate E) and carries 100K+ tokens of context, stops once before starting: a confirmation prompt when the model starts Gate A (allow = continue here, deny = `/clear` first), a block when you typed `/gate-a` (continue with `/gate-a 이어서`); silent while an autonomous-lane approval is active |
 
@@ -232,7 +212,8 @@ When starting new work:
 Claude Code automatically reads `00_MASTER_PLAN.md` · `SESSION_INDEX.md` · `CURRENT_SESSION.md` and builds a change plan.  
 **Gate A tells Claude to stop and wait for your approval before changing code** — a procedure, not a hard block: no hook
 stops an early edit (see the design note above). When two or more ways would end in a different result for you and nothing
-settles which, it asks you which way to take before writing the plan.
+settles which, it asks you which way to take before writing the plan. In the same response Gate B verifies the plan —
+the work areas it touches, the checks those turn on, and a fresh-context review when one is due — and then asks for the approval.
 
 How to approve:
 ```
@@ -243,10 +224,9 @@ or
 계획대로 구현
 ```
 
-#### Gate B → C → D → E (comprehend · implement · verify · record)
+#### Gate C → D → E (implement · verify · record)
 
 ```
-/gate-b   ← comprehension notice before hard-to-undo changes (no stop; a stop or a question only on request)
 /gate-c   ← implement (exactly per Gate A plan)
 /gate-d   ← verify (test plan · execution · failure classification)
 /gate-e   ← record (WORKLOG + archive)
@@ -283,7 +263,7 @@ the only gate that runs tests.)
 report: per session, which harness copy ran (plugin, `install.sh`, or a source copy), the models used, the Gate order,
 and per guard how often it fired, asked, denied, blocked or warned — including whether you allowed or denied each
 confirmation prompt — plus warnings repeated within one session, and how each Gate B round went
-(notice without a stop, confirmed with 「진행」, answered or changed the plan, skipped partway, skipped, or passed with no answer). It also accounts for the context: compactions (auto or
+(plan verification rounds and whether verification changed the plan; for older rounds: notice, confirmed with 「진행」, answered or changed the plan, skipped partway, skipped, or no answer). It also accounts for the context: compactions (auto or
 manual), the context already carried into each Gate A, the share of harness skill bodies up to each compaction, what
 fills the context (tool results per tool, skill bodies, your input, model output — images counted apart), how
 harness skills were loaded again (typed, Skill call with or without arguments, duplicates), and code edits made before
@@ -333,11 +313,6 @@ Version history lives in [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](ht
 
 MIT
 
-**Third-party attributions**
-
-| Component | Source | License |
-|-----------|--------|---------|
-| Minimalism Ladder (7-rung decision framework) | [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) | MIT |
 
 ---
 
@@ -359,14 +334,14 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | 테스트를 무력화해 통과 위장 | `test-tampering-guard` Stop hook 실시간 감지 |
 | 완료 기록이 흩어져 추적 불가 | Gate E — WORKLOG + archive 자동 생성 |
 | 문서가 세션마다 스테일 | `master-plan-stale-guard` 등 5종 가드 훅 |
-| 되돌리기 어려운 변경이 읽히지 않고 통과 | Gate B(알림) — 스크립트가 되돌리기 어렵다고 본 변경은 Gate A 승인 자리에 그 사유와 가장 깨지기 쉬운 곳이 뜨고, Gate B 는 되돌릴 수 없는 것·가장 깨지기 쉬운 곳·되돌리는 법을 남긴 뒤 멈추지 않고 넘어간다. 멈춤(「게이트 걸어줘」)과 질문은 요청할 때만 |
+| 이 종류의 작업이 무엇을 깨뜨리는지 보지 않고 계획이 승인됨 | Gate B(계획 검증) — 승인 전에 스크립트가 계획의 작업 영역(백엔드·웹·모바일·DB·배포·배치·CLI·AI·문서 — 프로젝트마다 선언)을 읽고, 맞는 점검 항목만 켠다(보안·실패와 재시도·멱등성·동시성·실사용 동작 …). 보안·멱등성·동시성 항목이 켜졌거나 되돌리기 어려운 변경이면 새 문맥 검토자가 계획을 읽는다. Gate D 는 항목마다 실행하고 검증하지 못한 것을 따로 적는다 |
 
 #### 프로세스 흐름
 
 ```
-/gate-a  →  사용자 승인  →  /gate-b  →  /gate-c  →  /gate-d  →  /gate-e
-  계획           ↑             이해도      구현     검증+리팩터     기록
-             변경 없음
+/gate-a  →  /gate-b  →  사용자 승인  →  /gate-c  →  /gate-d  →  /gate-e
+  계획      계획 검증        ↑            구현     검증+리팩터     기록
+                         변경 없음
 ```
 
 Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이라고 하면 C → D → E 를 중간 정지 없이 이어 간다. 단 위험 세션
@@ -382,30 +357,10 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 | Gate | 역할 | 설명 |
 |------|------|------|
 | A | **계획** | 파일별 변경 계획 — 범위·Step·위험 점검. 승인 전 코드 변경 없음(절차 규칙이며 사전 차단 훅은 없다 — 위 설계 원칙 참고). |
-| B | **이해도 게이트** | 되돌리기 어려운 변경에만 1문항, 판정은 스크립트. 그 밖에는 pass-through. |
+| B | **계획 검증** | Gate A 응답 안에서 승인 전에 — `skills/gate-b/CHECKLIST.md` 의 영역별 점검 항목에 계획이 답하고 Gate D 가 돌릴 검증을 적는다. 조건부 새 문맥 검토. 승인에서만 멈춘다. |
 | C | **구현** | 코드 구현 — Gate A 계획 그대로. 시험은 Gate D 에서 돈다. |
-| D | **검증 + 리팩터** | 검증 루프, 이후 조건부 리팩터 (코드리뷰 3건 이상 또는 명시적 요청 시 실행). |
+| D | **검증 + 리팩터** | 검증 루프와 Gate B 항목 실행(못 한 것은 「검증 못 함」), 이후 조건부 리팩터 (실패 항목·리뷰 지적 3건 이상 또는 명시적 요청 시 실행). |
 | E | **기록** | WORKLOG + 장문 archive 생성. 3문서 ✅E 전환. |
-
-#### 영감의 원천 및 저작권 고지
-
-이 하네스는 오픈소스 프로젝트 [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail)(MIT 라이선스, ~48k★)의 **미니멀리즘 래더(minimalism ladder)** 의사결정 프레임워크를 적용합니다.
-
-래더 철학: **"가장 좋은 코드는 안 쓴 코드다."**
-
-기능이나 변경을 계획할 때(Gate A) 새 코드를 작성하기 전에 7칸 래더를 위에서 아래로 확인하며 첫 충족 칸에서 멈춥니다:
-
-1. 이 코드가 필요한가? → 필요 없으면 스킵 (YAGNI)
-2. 이미 코드베이스에 있는가? → 재사용
-3. 표준 라이브러리가 이미 할 수 있는가? → 표준 라이브러리 사용
-4. 플랫폼 네이티브 기능이 있는가? → 네이티브 기능 사용
-5. 이미 설치된 의존성이 할 수 있는가? → 의존성 사용
-6. 한 줄로 충분한가? → 한 줄
-7. 이 모두가 아니면 → 최소한으로 동작하는 코드만 작성
-
-래더는 모든 Gate A의 `0-Ladder` 점검 단계에서 적용됩니다 — 계획에 포함된 새 파일·메서드·추상화마다 어느 칸에서 멈추는지 구현 전에 정당화해야 합니다.
-
-> **라이선스 고지**: 미니멀리즘 래더 개념은 `DietrichGebert/ponytail`(MIT 라이선스)에서 가져왔습니다. 이 하네스 자체도 MIT 라이선스입니다(아래 [라이선스](#라이선스-1) 참고).
 
 ---
 
@@ -414,9 +369,9 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 | 커맨드 | 역할 |
 |--------|------|
 | `/gate-a` | 변경 계획 수립 — 파일·Step·범위 점검·승인 대기 |
-| `/gate-b` | 되돌리기 어려운 변경 앞의 알림 — 멈추지 않음, 멈춤·질문은 요청할 때만 |
+| `/gate-b` | 승인 전 계획 검증 — 영역별 점검 항목·되돌리기 판정·조건부 새 문맥 검토 |
 | `/gate-c` | 코드 구현 — Gate A 계획 그대로 구현 후 확인 대기 |
-| `/gate-d` | 검증 — 시험 계획·실행·실패 분류(FIX-B/DEP)·코드리뷰 |
+| `/gate-d` | 검증 — 시험 계획·실행·실패 분류(FIX-B/DEP)·Gate B 항목 |
 | `/gate-e` | 세션 정리 — WORKLOG·archive 생성·3문서 ✅E 갱신 |
 | `/commit-up` | 한 마디로 마무리 — 임계값 넘은 세션 문서 정리, 차례가 됐을 때만 audit, 작업과 기록을 경로 지정해 커밋, 결과 보고. 푸시는 하지 않음 |
 | `/audit` | 방향성 점검 — 우선순위·Gate 프로세스·문서 동기화 10항목 |
@@ -445,7 +400,6 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 | `docker-command-guard.py` | PreToolUse | 잘못된 Docker 명령 실행 차단 (`-it`, 잘못된 컨테이너명 등) |
 | `commit-msg-guard.py` | PreToolUse | `git commit -m` 메시지의 한국어 Conventional Commits 형식 검증 |
 | `test-write-guard.py` | PreToolUse | Gate D 중 시험 파일 편집 전에 확인 — 시험을 약하게 고쳐 통과시키지 못하게 |
-| `comprehension-pending-guard.py` | PreToolUse · UserPromptExpansion | 이해도 질문이 답을 기다리는 동안 `/gate-c`·`d`·`e` 진입 차단 |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | 자율 레인 세션에서만: 멈춤 경로(`.claude/`·git 훅·스키마·`.env*`·설정의 `protected_paths`) 쓰기 전 확인, Gate E 진입 때 실제 diff 를 계획과 대조해 멈춤 경로나 계획 밖 파일이면 세션을 멈추고 나머지는 표시 — Gate 가 채우는 맨 위 Layer 2 문서를 계획 없이 고친 것도 표시만 한다(확인할 수 없으면 막음) |
 | `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | 앞 회차(Gate E)를 마치고 문맥이 100K 토큰 넘는 대화에서 `/gate-a` 를 부르면 시작하기 전에 한 번 멈춘다 — 모델이 시작할 때는 확인 창(허용 = 이 대화에서 계속, 거부 = `/clear` 뒤 시작), 직접 친 `/gate-a` 는 막기(`/gate-a 이어서` 로 계속). 자율 레인 승인 중에는 멈추지 않는다 |
 
@@ -564,7 +518,8 @@ cd patrick-work-harness
 
 Claude Code가 자동으로 `00_MASTER_PLAN.md`·`SESSION_INDEX.md`·`CURRENT_SESSION.md`를 읽고 변경 계획을 수립합니다.  
 **Gate A 는 코드를 바꾸기 전에 멈추고 사용자 승인을 기다리라고 Claude 에게 지시합니다** — 절차이며, 이른 편집을 막는 훅은
-없습니다(위 설계 원칙 참고). 결과가 달라지는 길이 둘 이상이고 정해진 것이 없으면, 계획을 쓰기 전에 어느 길로 갈지 먼저 묻습니다.
+없습니다(위 설계 원칙 참고). 결과가 달라지는 길이 둘 이상이고 정해진 것이 없으면, 계획을 쓰기 전에 어느 길로 갈지 먼저 묻습니다. 같은 응답에서
+Gate B 가 계획을 검증하고(닿는 작업 영역·그 영역이 켜는 점검 항목·필요할 때 새 문맥 검토) 승인을 요청합니다.
 
 승인 방법:
 ```
@@ -575,10 +530,9 @@ Gate A 승인
 계획대로 구현
 ```
 
-#### Gate B → C → D → E (이해도·구현·검증·기록)
+#### Gate C → D → E (구현·검증·기록)
 
 ```
-/gate-b   ← 이해도 알림 (되돌리기 어려운 변경 앞, 멈추지 않음 — 멈춤·질문은 요청할 때만)
 /gate-c   ← 구현 (Gate A 계획 그대로)
 /gate-d   ← 검증 (시험 계획·실행·실패 분류)
 /gate-e   ← 기록 (WORKLOG + archive)
@@ -611,7 +565,7 @@ Gate C 가 남긴 `## Verification Checklist` 표식을 채우는 곳입니다 �
 
 `python3 hooks/harness_report.py` 는 Claude Code 대화 기록(`~/.claude/projects`)을 읽어 보고서를 만든다. 세션마다 어느
 하네스 사본이 돌았는지(플러그인·`install.sh`·원본 사본), 쓰인 모델, Gate 순서, 가드별 발동·묻기·거부·차단·알림 수와
-확인 창에 사용자가 허용했는지 거부했는지, 한 세션 안에서 반복된 경고, Gate B 회차가 어떻게 끝났는지(멈추지 않은 알림·「진행」으로 확인·답하거나 계획 변경·일부 답 뒤
+확인 창에 사용자가 허용했는지 거부했는지, 한 세션 안에서 반복된 경고, Gate B 회차가 어떻게 끝났는지(계획 검증 회차와 검증이 계획을 바꿨는지, 옛 회차는 알림·「진행」으로 확인·답하거나 계획 변경·일부 답 뒤
 스킵·스킵·답 없음)를 센다. 문맥도 센다 — 압축(자동·수동), Gate A 를 부를 때 이미 실려 있던 문맥, 압축까지의 하네스 스킬
 본문 몫, 문맥을 채운 것(도구별 결과·스킬 본문·사용자 입력·모델 출력, 이미지는 따로), 하네스 스킬이 다시 실린 방식(직접
 입력·인자 유무·겹친 적재), Gate A 승인 전이나 Gate 회차 밖에서 한 코드 편집. 이 저장소에서 돌리면 `DECISION_LOG.md` 의
@@ -661,8 +615,3 @@ Gate C 가 남긴 `## Verification Checklist` 표식을 채우는 곳입니다 �
 
 MIT
 
-**서드파티 저작권 고지**
-
-| 구성 요소 | 출처 | 라이선스 |
-|-----------|------|---------|
-| 미니멀리즘 래더 (7칸 의사결정 프레임워크) | [`DietrichGebert/ponytail`](https://github.com/DietrichGebert/ponytail) | MIT |

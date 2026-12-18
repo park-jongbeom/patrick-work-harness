@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+> **올리는 순서**: 훅을 먼저 설치하고(`install.sh` — 은퇴한 이해도 대기 가드의 배선이 이때 지워진다) 스킬을 올린 뒤, 프로젝트마다 `/harness-update` 로 `verify_areas`(작업 영역) 를 선언한다. 선언이 없어도 돌지만 문서·DB·배포·모바일 기본 경로만 알아본다.
+
+### Changed
+
+- **Gate B 가 승인 앞의 계획 검증이 된다** (`skills/gate-b/SKILL.md`, `skills/gate-a/SKILL.md`, `skills/gate-c/SKILL.md`, `skills/SKILL_DETAIL.md`) — 이해도 질문은 약 500회 돌아 계획을 2~3번 바꿨다. 이제 Gate A 가 계획을 쓴 같은 응답에서 Gate B 가 그 계획을 검증하고, 승인은 그 뒤 한 번만 받는다(`/gate-a → /gate-b → 승인 → /gate-c`). Gate B 는 계획이 닿는 작업 영역을 고르고, 영역에 맞는 점검 항목만 켜서 계획 안의 답(계획 문장·`파일:줄`·실행한 명령)과 Gate D 에서 돌릴 검증을 적는다. 프런트 작업에 백엔드 항목이, 모바일 작업에 웹 항목이 켜지지 않는다. 보안·멱등성·동시성 항목(●)이 켜졌거나 되돌리기 어려운 변경이거나 위험 점수가 높으면 계획만 읽는 새 문맥 검토자가 돈다. 검증이 계획을 바꾸면 승인 자리 맨 위에 「검증이 바꾼 것」이 뜬다.
+- **Gate D 가 고정 7항목 표 대신 Gate B 가 켠 항목을 돌린다** (`skills/gate-d/SKILL.md`) — 옛 표는 SQL 주입 76%·API 계약 71%·인증 62% 가 N/A 였다. 이제 항목마다 결과(통과·실패·검증 못 함·잘못 켬)와 증거를 적고, 돌리지 못한 항목은 「검증 못 함 — 이유 · 대신 한 것 · 사용자가 할 확인」으로 따로 남겨 통과로 세지 않는다. Gate C 끝의 `/code-review` 는 그대로 돌되 이 항목을 대신하지 않는다.
+- **사용 보고서가 계획 검증 회차를 따로 센다** (`hooks/harness_report.py`) — 「Gate B 회차」 표에 계획 검증·검증이 바꿈 칸이 생기고, 옛 질문형 칸은 그 전 회차만 센다. 새 문맥 검토의 새 발동 사유도 센다. 사용 집계기의 「이해도 생략」은 「Gate B 생략」으로 이름만 바뀐다(`hooks/skill_usage_aggregator.py`).
+
+### Added
+
+- **작업 영역 판정 스크립트와 영역별 점검표** (`hooks/gate_areas.py`, `skills/gate-b/CHECKLIST.md`) — 영역은 backend·web·mobile·db·deploy·batch·cli·ai·docs 9개와 공통 축(사실 주장·완료 증명·실패하면 남는 것·되돌리기·신뢰 경계·재실행·새 의존성·비밀값 — 비밀값은 옛 표처럼 늘 검사한다). 항목마다 계획에 적을 것·Gate D 검증·적용 조건·근거를 단다. 점검표는 Gate 스킬 밖에 두어 Gate 를 부를 때마다 싣지 않는다.
+- **`verify_areas` 설정** (`skills/init/SKILL.md`, `skills/harness-update/SKILL.md` Axis I) — 프로젝트의 영역과 경로(`backend: ["api/**"]` 꼴)를 `.claude/harness-answers.yml` 에 적는다. `/init` 은 스캔 결과로 후보를 제안한다.
+
+### Removed
+
+- **이해도 대기 가드** (`hooks/comprehension-pending-guard.py`) — 기다릴 이해도 질문이 없어졌다. 다음 `install.sh` 가 이미 설치된 배선을 지우고, `/harness-update` 가 프로젝트 배선을 지운다.
+- **미니멀리즘 래더 점검** (`skills/gate-a/SKILL.md`, `skills/gate-c/SKILL.md`, `README.md`) — 결과를 읽는 코드나 다음 Gate 가 없었다. README 의 영감·출처 절과 표도 함께 뺐다.
+- **`/init` 의 `learning_path` 설정 줄** — 가리키던 이해도 원장은 이미 은퇴했다(이미 적힌 값은 자율 레인 가드가 문서 폴더로 계속 읽는다).
+
 ### Fixed
 
 - **시험 변조 가드가 시험 코드의 문자열 속 `@Disabled` 를 시험을 끈 것으로 읽던 문제** (`hooks/test-tampering-guard.py`) — 추가된 줄 어디에든 `@Disabled` 글자가 있으면 경고해서, 예제 문자열을 넣은 시험 파일은 커밋할 때까지 응답마다 경고가 났다. 이제 줄 머리나 다른 어노테이션 바로 뒤에 온 것만 잡는다. `@Disabled("이유")` · `@Test @Disabled` · `@DisabledOnOs(...)` 는 그대로 잡는다.

@@ -1,18 +1,17 @@
 ---
 name: gate-c
-description: "Code implementation after Gate B completion. Use on '구현', 'Gate C 시작', 'Gate C 진행', etc. — not on '계획대로 구현' (that approves Gate A and starts gate-b)."
+description: "Code implementation after the Gate A approval. Use on '계획대로 구현', 'Gate A 승인', '구현', 'Gate C 시작', 'Gate C 진행', etc."
 effort: medium
 ---
 
 # Gate C Procedure (follow order strictly)
 
-0. **Gate B pending check** — if the Gate B block in `${CURRENT_SESSION_FILE}` has a question whose 평가 is still the placeholder (e.g. 「(답변 후 기록)」), do **not** implement. Return to that question per `gate-b/SKILL.md §Step 0` (a pending confirmation moves on 「진행」, a change, an answer or an explicit 「스킵」). The `comprehension-pending-guard` hook enforces this when installed — it blocks `/gate-c`·`/gate-d`·`/gate-e` (typed or called through the Skill tool) while such a question exists.
+0. **Gate B check** — `${CURRENT_SESSION_FILE}` must hold a `## Gate B — 계획 검증` block with `### 검증 항목`, written before the approval. Missing (an old plan, or Gate A stopped without it) → run `/gate-b` now and STOP for the approval it asks for; do not implement first. The Gate B rows are what Gate D verifies.
 
 1. **Based on the Gate A detailed plan**, implement the code
    - Follow the file list·change direction·execution order approved at Gate A verbatim
    - No additional changes·refactoring·comment cleanup beyond the plan
-   - **Ladder check (R-4-6)**: if an abstraction·helper not in the Gate A plan emerges mid-implementation, it is a ladder rung-1 violation — stop and apply the rung at the actual call site, or escalate per the Advisor rule below. (Restates the `Exceeding change scope` prohibition as a ladder check — no new rule.)
-   - **Escalated review (R-14)**: when the Dashboard's R/V/D row (Gate A's scoring) has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D's inline checklist.
+   - **Escalated review (R-14)**: when the Dashboard's R/V/D row (Gate A's scoring) has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
 
 2. After implementation, summarize the result as text output — include the items below:
    - The actual changed-file list (state the reason if it differs from the Gate A plan)
@@ -35,7 +34,7 @@ If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DET
 ## Scope of 「구현해라」-like Instructions
 
 「구현해」「계획대로 구현」「다음 계획을 구현해라」 reach **Gate C at most** — they never authorize Gate D·E.
-At the Gate A stage, 「계획대로 구현」 is the Gate A approval and starts **gate-b first** (see Step 0 for a pending Gate B question).
+At the Gate A stage, 「계획대로 구현」 is the Gate A approval — Gate B already ran before it, so it starts Gate C (Step 0 checks the Gate B block).
 To run C→D→E without stopping, the user must say so in a sentence that names the range — see §Batch runs.
 
 ## Batch runs (C~E·D~E 일괄)
@@ -47,16 +46,14 @@ The single definition of the batch phrases (gate-d and gate-e only point here). 
   **Gate D is never skipped** — a batch removes the waiting, not the verification.
 - **Authorization**: only a sentence that names the range counts — 「C~E 일괄」「Gate C부터 E까지 한 번에」「D~E 일괄」. 「진행」「구현」
   「계획대로 구현」 alone never authorize a batch (they reach Gate C at most, as above).
-- **Approval that arrives before Gate B**: a batch phrase sent while the session is still in Gate A — together with a scope answer, the
-  plan approval, or a general 「다 진행해」 — does not skip Gate B. Run Gate B first (its pass-through verdict counts); the
-  batch starts at Gate C. 「가드 우회 진행」 lifts only the Gate A size limit.
+- A batch phrase never skips Gate B — it starts at Gate C, after the Gate A·B response. 「가드 우회 진행」 lifts only the Gate A size limit.
 - **Not for hard-trigger sessions**: if the session touches security·auth, DB schema·migrations, a public API contract, destructive or
   irreversible operations, more than one repository, or a change that tests cannot verify — keep every STOP and tell the user why the batch
   was declined. When unsure, decline.
 - **Stop inside a batch**: if Gate D ends with any FIX-B/DEP item, a non-converging verification loop, or a build failure, STOP after Gate D
   and report — do not run Gate E on a failing verification.
 - **Record**: add `> 일괄 실행: C~E (승인 문구: 「…」)` (or `D~E`) at the top of each Gate block written during the batch.
-- The guards still apply during a batch: the comprehension-question guard, the test-write guard in Gate D, the test-tampering guard, and the
+- The guards still apply during a batch: the test-write guard in Gate D, the test-tampering guard, and the
   Gate E guard, which sends the session back when ✅E is written (in `CURRENT_SESSION.md` or `SESSION_INDEX.md`) without the Gate D markers
   (`self-debug N회`·`FIX-B N건`).
 
@@ -65,7 +62,8 @@ The single definition of the batch phrases (gate-d and gate-e only point here). 
 Entered only by 「자율 레인 승인」 on a plan whose `### 레인 판정` reads 자율 (`gate-a/SKILL.md §0-Lane`). `lane-scope-guard.py`
 holds the scope; this section holds the procedure. It runs like a C~E batch (above) with these differences:
 
-- **No Gate B.** Gate C → Gate D → Gate E with no human STOP until the review card in Gate E (`gate-e/SKILL.md` step 0) —
+- **Gate B already ran** before the approval. A new plan inside the loop gets its own Gate B; a 올림 or a changed file list after its review is a 막힘.
+  Gate C → Gate D → Gate E with no human STOP until the review card in Gate E (`gate-e/SKILL.md` step 0) —
   with a target Phase, until the loop ends (`SKILL_DETAIL.md §Lane Loop`). Gate D is never skipped.
 - **One prohibition**: do not edit a test file, an acceptance command, CI config or anything under `.claude/` to make a check pass —
   a check you cannot pass is a 막힘, not something to fix.

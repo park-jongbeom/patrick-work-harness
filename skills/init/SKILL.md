@@ -83,8 +83,7 @@ Ask the user (or infer from Step 1 scan) for the following fields:
 | `session_docs` | Generate ${SESSION_INDEX_FILE} + ${CURRENT_SESSION_FILE} stubs? | `true` |
 | `archive_path` | Absolute path for session archive files | ask user |
 | `worklog_path` | Absolute path for WORKLOG files | ask user |
-| `learning_path` | Directory holding the comprehension ledger (`comprehension_ledger.md`). Relative paths resolve against `CLAUDE_PROJECT_DIR`; absolute paths are used as-is. Omit the field to keep the legacy default | `plans/learning` |
-| `process_evolution_path` | Directory for usage reports you generate by hand with `skill_usage_aggregator.py --output`. Nothing writes here automatically. Same resolution rule as `learning_path`. Omit the field to keep the legacy default | `plans/process_evolution` |
+| `process_evolution_path` | Directory for usage reports you generate by hand with `skill_usage_aggregator.py --output`. Nothing writes here automatically. Relative paths resolve against `CLAUDE_PROJECT_DIR`; absolute paths are used as-is. Omit the field to keep the legacy default | `plans/process_evolution` |
 | `error_topics_path` | Directory where Gate E records error cases and lessons (gate-e Step 3). The Gate A lesson lookup reads it and `error-topics-guard.py` checks it, so leaving the lesson store unset silently turns both off. Relative to `CLAUDE_PROJECT_DIR`. Use this for a single-repo project | `docs/rules/error_topics` |
 | `code_repos` | Multi-repo workspace only (this repo holds plans, the code lives in sibling repos): list of sibling repo directory names; each records into `<parent>/<repo>/docs/rules/error_topics/`. Ignored when `error_topics_path` is set | omit |
 | `plan_tier` | `"2"` (separate index + sub-platform detail-plan doc) or `"1"` (single plan doc with `## Phase N` sections) | proposed by Step 1-c, confirm/override with user |
@@ -95,6 +94,7 @@ Ask the user (or infer from Step 1 scan) for the following fields:
 | `autonomous_lane` | Allow the autonomous lane (`gate-a/SKILL.md §0-Lane`): a plan with an acceptance command and no 멈춤 trigger (push·deploy, data deletion, secrets, schema, several repositories, `.claude/`) runs C→D→E without human stops; other triggers only show on the review card. 「자율 레인 승인: Phase N 까지」 repeats cycles until that Phase's completion criteria are checked (`plan_tier: "1"` only, at most `max_cycles`), committing each cycle locally, and asks for the cards' verdicts at the end. Needs a git repository and `archive_path` (the card ledger lives there). The lane guard comes from the plugin's `hooks.json` or `install.sh` — `/init` does not wire it. Triggers and defaults → `SKILL_DETAIL.md §Lane Routing`, the loop → `§Lane Loop` | `false` |
 | `reply_language` | Language of chat replies: `ko` or `en`. Session docs, plans, reports and commit messages stay Korean either way, and the Korean labels the guards parse never change. Ask once; an existing project switches by editing the key and running `/harness-update` | `ko` |
 | `vault_ref` | Obsidian vault excerpt at session start (`hooks/vault-context.py`) and the `vault-ref` skill in Gate A. Ask whether this project's work is recorded in an Obsidian vault. Yes → the vault folder (several candidates when PCs differ; the `VAULT_REF_PATH` environment variable wins), a hub note, sections to quote (`"<note> :: <head>"`), the daily folder and a daily sub-heading or tag. Never point it at a note under `90 Private` | `false` |
+| `verify_areas` | Work areas and their paths, for Gate B plan verification (`hooks/gate_areas.py` picks a plan's areas from its changed files; `skills/gate-b/CHECKLIST.md` holds each area's checks). Names: `backend` `web` `mobile` `db` `deploy` `batch` `cli` `ai` `docs`. Propose from the Step 1 scan — `react-native`·`expo`·`pubspec.yaml`·`android/`·`ios/` → `mobile`, `react-dom`·`next`·`vite`·`vue`·`svelte` → `web` (Capacitor·Cordova: both), a server framework → `backend`, migrations·`*.sql` → `db`, `Dockerfile`·`.github/workflows/` → `deploy`, scheduled jobs·crawlers → `batch`, LLM SDK calls → `ai`, `*.md` → `docs` — with the folders they live in, and confirm with the user. Without it, only docs·db·deploy·native mobile folders are recognised and the rest shows as 미분류 | proposed by Step 1 scan |
 
 ### Step 3 — Write `.claude/harness-answers.yml` (D-2 provenance sidecar)
 
@@ -112,7 +112,6 @@ phase_model: <answers.phase_model>
 session_docs: <answers.session_docs>
 archive_path: "<answers.archive_path>"
 worklog_path: "<answers.worklog_path>"
-learning_path: "<answers.learning_path>"
 process_evolution_path: "<answers.process_evolution_path>"
 error_topics_path: "<answers.error_topics_path>"   # omit this line when code_repos is used
 # code_repos:                                       # multi-repo workspace only
@@ -131,6 +130,10 @@ autonomous_lane:
   hard_max_lines: 400
   protected_paths: []            # added to the default list; never replaces it
   max_cycles: 10                 # §Lane Loop — cycles in one loop before it stops for the cards
+# verify_areas: hooks/gate_areas.py · skills/gate-b/CHECKLIST.md (keep this comment off the key line)
+# one `<area>: [quoted path globs]` line per area the project has — fnmatch, `*` crosses `/`; a file may match several areas
+verify_areas:
+  <area>: ["<folder>/**"]
 # vault_ref: hooks/vault-context.py · skills/vault-ref (keep this comment off the key line)
 vault_ref:
   enabled: <answers.vault_ref>      # false = no excerpt, nothing printed
@@ -170,7 +173,7 @@ Each Gate is performed via /gate-a ~ /gate-e Skill commands.
 | Gate | Skill | Deliverable | Stop point |
 |------|-------|-------------|------------|
 | A | /gate-a | Per-file detailed change plan | Await user approval |
-| B | /gate-b | Comprehension check | Await the answer when a question fires |
+| B | /gate-b | Plan verification (area checklist) | — runs before the Gate A approval |
 | C | /gate-c | Code implementation | Await user confirmation |
 | D | /gate-d | Verification (plan + execution) | Await user confirmation |
 | E | /gate-e | WORKLOG · archive | — |

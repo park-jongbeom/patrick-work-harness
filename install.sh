@@ -418,11 +418,6 @@ NEW_HOOKS = {
             "matcher": "Bash|PowerShell",
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/commit-msg-guard.py"}]
         },
-        # 이해도 질문이 대기 중이면 gate-c·d·e 진입 차단 — 모델이 Skill 로 부르는 경로
-        {
-            "matcher": "Skill",
-            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/comprehension-pending-guard.py"}]
-        },
         # Gate D(검증) 중 시험 파일 쓰기는 사용자 확인(ask) — 통과를 위한 시험 수정 방지
         {
             "matcher": "Edit|Write|MultiEdit|NotebookEdit",
@@ -444,11 +439,8 @@ NEW_HOOKS = {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
         },
     ],
-    # 같은 차단의 다른 경로 — 사용자가 /gate-c 를 직접 입력하면 PreToolUse 를 거치지 않는다
+    # 사용자가 /gate-e 등을 직접 입력하면 PreToolUse 를 거치지 않는다 — 레인 가드의 같은 검사를 이 경로에도 건다
     "UserPromptExpansion": [
-        {
-            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/comprehension-pending-guard.py"}]
-        },
         {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/lane-scope-guard.py"}]
         },
@@ -512,7 +504,8 @@ def script_of(cmd):
 # 은퇴한 훅의 배선을 지운다 (2026-11-05). 훅 파일은 위 복사의 삭제 단계로 사라지는데 배선이 남으면, Stop 에서는 응답마다
 # 훅 오류가 남고 PreToolUse 에서는 막힌다. 이 설치 폴더를 가리키는 배선만 지운다 — 다른 사본을 가리키는 배선과 같은 항목의
 # 사용자 훅은 사용자 것이다.
-RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "skill-usage-auto.py")
+RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "comprehension-pending-guard.py",
+                 "skill-usage-auto.py")
 retired_scripts = {f"{hooks_dir}/{name}" for name in RETIRED_HOOKS}
 
 def is_retired(hook):

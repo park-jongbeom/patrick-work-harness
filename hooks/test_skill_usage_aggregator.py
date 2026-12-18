@@ -165,6 +165,15 @@ class TestLaneApproval(AggregatorTestBase):
         self.assertEqual(a["comprehension_skipped"]["sessions"], 0, a)
         self.assertEqual(a["lane_a_to_c"]["sessions"], 1, a)
 
+    def test_dashboard_names_the_skip_gate_b(self):
+        """GATE-B-VERIFY-1 — Gate B 는 이해도 질문이 아니라 계획 검증이다. 사람이 읽는 이름만 바꾸고 키는 둔다."""
+        now = datetime.now(timezone.utc)
+        self.write(self._a_lane_c(lambda ts: user_text("계획대로 구현", ts)))
+        r = sua.aggregate(self.root, now - timedelta(days=30))
+        md = sua.format_dashboard(r, now.strftime("%Y-%m"), now - timedelta(days=30), now)
+        self.assertIn("| Gate B 생략 (`gate-a→gate-c`", md)
+        self.assertNotIn("이해도 생략", md + "\n".join(r["recommendations"]))
+
     def test_phrase_inside_skill_body_is_not_an_approval(self):
         """gate-a 본문에 이 글자가 있고 스킬 본문은 `isMeta` user 줄로 남는다 — 빼지 않으면 모든 a→c 가 자율로 숨는다."""
         self.write(self._a_lane_c(lambda ts: user_text("「자율 레인 승인」 approves an autonomous-lane plan", ts, isMeta=True)))

@@ -141,9 +141,8 @@ works and the reason the criterion must stay falsifiable.
 > replaced" history lives here, because it is needed when someone questions the design — not on
 > every Gate A run.
 
-- **"Gate B = same model as A" auto-inheritance — abolished (PROC-MODEL-RUBRIC-1).** Each Gate is
-  scored independently, so an Opus Gate A does not drag Gate B up with it. Gate B defaults to
-  Sonnet per Anthropic's official coding positioning.
+- **"Gate B = same model as A" auto-inheritance — abolished (PROC-MODEL-RUBRIC-1), then moot.** Since GATE-B-VERIFY-1
+  Gate B is plan verification inside Gate A's response, so it has no model of its own; its reviewer is a `Plan` subagent.
 - **"Task complexity (L·M·H) → recommended model" single mapping — abolished (PROC-MODEL-RUBRIC-2).**
   A one-dimensional complexity label cannot stay consistent with R/V/D 3-axis scoring: two tasks
   with the same "M" can differ on every axis. The 3-axis format also makes a follow-up Gate's model
@@ -253,7 +252,7 @@ dashboard fails open; this one decides whether the autonomous lane opens, so it 
 completion criteria, or `next` stops after the first cycle. Before cycle 1 run `lane_card.py pending`: if it lists cards, show
 them and record their verdicts first — unjudged cards with the same target would count as this loop's cycles.
 
-**Each cycle** runs Gate A → C → D → E with no human stop and no Gate B. Call `/gate-c`, `/gate-d` and `/gate-e` with the
+**Each cycle** runs Gate A → B → C → D → E with no human stop — Gate B verifies each new plan, and a 올림 or a changed file list after its review is 막힘. Call `/gate-c`, `/gate-d` and `/gate-e` with the
 Skill tool — the lane's rules live in those skills (gate-c §Autonomous lane: never edit a test, an acceptance command, CI or
 `.claude/` to make a check pass; one retry; 막힘), and the lane guard checks at `/gate-e`. In the second live run C and D were
 done without the skills, so those rules were never loaded (2026-11-24).
@@ -294,7 +293,7 @@ Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
 ## §Code-Review Escalation Rationale (Gate C end · R-14)
 
-`/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than a single-pass 7-item self-check, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and always keep the inline checklist as the guaranteed fallback.
+`/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than the single-pass 7-item self-check Gate D used before GATE-B-VERIFY-1, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and the guaranteed fallback is the Gate B rows Gate D 3-B runs, which do not depend on the Skill.
 
 Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test files as read-only (R-2-G; the test-write guard asks first, the autonomous lane forbids it), so a fix made after a Gate D review rarely brought its test. Across 19 sessions on one machine that delegated the review, 14 changed code because of it: 6 pushed the tests for those fixes to a later session, 4 checked them only with a throwaway script, and 4 wrote them in the same session — one of them had moved the review to the end of Gate C. In the autonomous lane, 2 of 2 Gate D reviews that changed code pushed their tests on. Two projects recorded the same cause in three lessons. Gate C still runs no tests: the review reads the diff, and the tests for its fixes run with the rest in Gate D.
 

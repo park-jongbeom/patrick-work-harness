@@ -47,7 +47,8 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 #: 은퇴한 훅 → 그 훅의 알림 꼬리표(없으면 None). 파일은 없어도 보존된 대화 기록에는 남아 있어 같은 행으로 읽어야 한다.
-RETIRED_HOOKS = {"comprehension-ledger-stale-guard.py": "COMPREHENSION-LEDGER-STALE", "skill-usage-auto.py": None}
+RETIRED_HOOKS = {"comprehension-ledger-stale-guard.py": "COMPREHENSION-LEDGER-STALE", "skill-usage-auto.py": None,
+                 "comprehension-pending-guard.py": "이해도"}
 #: 이 엔진의 훅 파일 이름 — 명령 경로에서 「하네스 훅인가」와 「어느 설치인가」를 가린다
 ENGINE_HOOKS = {os.path.basename(p) for p in glob.glob(os.path.join(HERE, "*.py"))
                 if not os.path.basename(p).startswith("test_")} | set(RETIRED_HOOKS)
@@ -106,7 +107,8 @@ SCRIPT_TAIL = re.compile(r"""['"]{1,3}\)?\s*$""")      # 스크립트 문자열�
 # 셸로 쓴 글만 — 스크립트 문자열 안의 기록은 따옴표나 글자 그대로의 \n 뒤에 붙는다(`rep("…", "- **새 문맥 검토**: …\n…")`, 2026-11-17)
 FRESH_RECORD_SCRIPT = re.compile(r"""(?:^|\\n|["'])[ \t]*[-*][ \t]+\*\*새 문맥 검토\*\*[ \t]*[:：][ \t]*((?:지적[ \t]*\d|실패)(?:(?!\\n)[^\n"'])*)""", re.M)
 #: 검토 스크립트만 쓰는 발동 사유 머리(`fresh_review.decide`) — Gate B 판정기의 「발동 — 운영 DB」 같은 줄과 가린다
-FRESH_OWN = re.compile(r"^발동 — (?:이해도 게이트 발동\(|R=\d|--force)")
+#: 「되돌리기 어려움(」「● 항목(」은 Gate B 로 옮긴 뒤의 사유(GATE-B-VERIFY-1), 「이해도 게이트 발동(」은 그 전 사유다.
+FRESH_OWN = re.compile(r"^발동 — (?:이해도 게이트 발동\(|되돌리기 어려움\(|● 항목\(|R=\d|--force)")
 
 
 def _fresh_fixed_lines():
@@ -181,6 +183,9 @@ GATE_B_SKIP = re.compile(r"스킵|스킴|skip", re.I)       # 「스킴」은 �
 GATE_B_SKIP_MAX = 40                                    # 긴 글 안의 「스킵」은 답이다(실제 스킵은 7~9자였다)
 GATE_B_GO = re.compile(r"(?:(?:계획대로 )?구현|진행|계속|gate[ -]?c(?: 시작)?)(?:해라|해)?[.!]?", re.I)
 GATE_B_PLAN = re.compile(r"\*\*계획 변경\*\*\s*[:：]\s*(있음|없음)")
+#: 계획 검증형 Gate B(GATE-B-VERIFY-1, 2026-12-18) — 회차에 쓴 글에 켠 점검 항목 표가 있다. 그 회차의 「계획 변경」은
+#: 검증이 바꾼 것이라 질문 답이 바꾼 옛 칸(plan_changed·plan_same)과 섞지 않는다.
+GATE_B_VERIFIED = re.compile(r"^###[ \t]+검증 항목", re.M)
 
 
 def as_text(value):
@@ -292,7 +297,8 @@ def gate_b_rounds(path):
 
     칸: none 질문 없음 · notified 알림형 회차(멈추지 않고 세 줄만 남김) · confirmed 확인형 회차를 「진행」으로 넘김 · answered 답함(확인형에서 묻거나 바꾼 것 포함) ·
     partial 일부 답 뒤 스킵 · skipped 답 없이 스킵 · unanswered 답도 스킵도 없이 끝남,
-    plan_changed·plan_same 평가 아래 적은 「계획 변경」(있음이 하나라도 있으면 있음).
+    plan_changed·plan_same 평가 아래 적은 「계획 변경」(있음이 하나라도 있으면 있음),
+    verified 계획 검증 회차(쓴 글에 `### 검증 항목` 표) · verified_changed·verified_same 그 회차의 「계획 변경」.
 
     한계: Skill·슬래시 호출 없이 진행한 회차는 못 본다(하한). 「답함」은 글자만 본다 — 되묻기나 불만도 답으로 센다(상한).
     """
@@ -304,6 +310,12 @@ def gate_b_rounds(path):
     def close():
         nonlocal current
         if current is None:
+            return
+        if current["verified"]:
+            counts["verified"] += 1
+            if current["plan"]:
+                counts["verified_changed" if "있음" in current["plan"] else "verified_same"] += 1
+            current = None
             return
         if not current["asked"]:
             counts["notified" if current["notified"] else "none"] += 1
@@ -320,7 +332,7 @@ def gate_b_rounds(path):
         close()
         if letter == "b":
             current = {"asked": False, "waiting": False, "answers": 0, "skipped": False, "plan": set(),
-                       "confirm": False, "confirmed": False, "notified": False}
+                       "confirm": False, "confirmed": False, "notified": False, "verified": False}
 
     def waiting():
         current["asked"] = current["waiting"] = True
@@ -354,6 +366,7 @@ def gate_b_rounds(path):
                                 if block.get("name") in WRITE_TOOLS and GATE_B_PLACEHOLDER.search(text):
                                     waiting()
                                 current["plan"].update(GATE_B_PLAN.findall(text))
+                                current["verified"] = current["verified"] or bool(GATE_B_VERIFIED.search(text))
                                 current["notified"] = current["notified"] or bool(GATE_B_NOTICE.search(text))
             elif _is_typed_prompt(event):
                 text = " ".join(_texts(content)).strip()
@@ -1666,29 +1679,33 @@ def render(data, progress, projects_dir, since, ledgers=None):
             led = "—" if led is None else f"{led['lines']} · {led['findings']} · {led['cross_lines']}({led['cross_zero']})"
             lines.append(f"| {r['project']} | `{r['session'][:8]}` | {r['last'][:10]} | {r['gates'] or '없음'} | {written} | "
                          f"{r['c_to_e']} | {'—' if r.get('d_without_ledger') is None else r['d_without_ledger']} | {led} |")
-    lines += ["", "## Gate B 질문 결과 (회차별 사람의 응답)", "",
+    lines += ["", "## Gate B 회차 (계획 검증 · 옛 질문형)", "",
+              "- 계획 검증 = 2026-12-18 뒤의 Gate B — 회차에 켠 점검 항목 표(`### 검증 항목`)를 썼다. 「검증이 바꿈」은 그 회차의 「계획 변경」 있음/없음이다.",
+              "- 나머지 칸은 그 전의 이해도 Gate B 회차다(질문·확인·알림).",
               "- Gate 순서가 아니라 질문에 어떻게 응답했는지 본다. Skill·슬래시 호출 없이 진행한 회차는 빠진다(하한).",
               "- 「답함」은 글자만 본다 — 되묻기나 불만도 답으로 센다(상한). 답의 정오와 사람의 실제 이해는 재지 않는다.",
               "- 스킵 수 하나로 판단하지 않는다 — 낮아도 의례일 수 있고 높아도 정당할 수 있다. 계획 변경 칸은 gate-b Step 3 이 적기 시작한 뒤 회차부터 쌓인다.", "",
               "- 확인(진행) = 확인형 Gate B(2026-11-10~)에서 세 줄을 보고 「진행」으로 넘긴 회차. 그 자리에서 묻거나 계획을 바꾸면 「답함」이다.",
               "- 알림 = 알림형 Gate B(2026-11-17~)에서 멈추지 않고 세 줄만 남긴 회차. 「게이트 걸어줘」로 멈추면 확인 쪽으로 센다.", "",
-              "| 프로젝트 | 세션 | 마지막 활동 | 질문 없음 | 알림 | 확인(진행) | 답함 | 일부 답 뒤 스킵 | 스킵 | 답 없음 | 계획 변경 있음/없음 |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| 프로젝트 | 세션 | 마지막 활동 | 계획 검증 | 검증이 바꿈 있음/없음 | 질문 없음 | 알림 | 확인(진행) | 답함 | 일부 답 뒤 스킵 | 스킵 | 답 없음 | 계획 변경 있음/없음 |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     gate_b_cols = ("none", "notified", "confirmed", "answered", "partial", "skipped", "unanswered")
     gate_b_total = collections.Counter()
     for r in sorted(sessions, key=lambda r: r["last"], reverse=True):
         g = r.get("gate_b") or {}
         if g:
             gate_b_total.update(g)
-            lines.append(f"| {r['project']} | `{r['session'][:8]}` | {r['last'][:10]} | "
+            lines.append(f"| {r['project']} | `{r['session'][:8]}` | {r['last'][:10]} | {g.get('verified', 0)} | "
+                         f"{g.get('verified_changed', 0)}/{g.get('verified_same', 0)} | "
                          + " | ".join(str(g.get(k, 0)) for k in gate_b_cols)
                          + f" | {g.get('plan_changed', 0)}/{g.get('plan_same', 0)} |")
-    lines.append("| 합계 | | | " + " | ".join(str(gate_b_total[k]) for k in gate_b_cols)
+    lines.append(f"| 합계 | | | {gate_b_total['verified']} | {gate_b_total['verified_changed']}/{gate_b_total['verified_same']} | "
+                 + " | ".join(str(gate_b_total[k]) for k in gate_b_cols)
                  + f" | {gate_b_total['plan_changed']}/{gate_b_total['plan_same']} |")
     reviewed = [r for r in sessions if r.get("fresh_review")]
     if reviewed:
-        lines += ["", "## 새 문맥 검토 (Gate A, 시험 운영)", "",
-                  "- 발동·강제·미실행·실패는 `fresh_review.py` 출력 첫 줄, 검토는 `[새 문맥 검토]` Agent 호출 수, 기록은 Gate A 블록에 쓴 줄이다.",
+        lines += ["", "## 새 문맥 검토 (Gate B 계획 검증 — 2026-12-18 전에는 Gate A)", "",
+                  "- 발동·강제·미실행·실패는 `fresh_review.py` 출력 첫 줄, 검토는 `[새 문맥 검토]` Agent 호출 수, 기록은 세션 문서에 쓴 줄이다(지금은 Gate B 블록, 그 전에는 Gate A 블록).",
                   "- 발동했는데 기록이 없으면 건너뛴 회차다. 토큰·시간은 바로 끝난 호출은 결과에서, 뒤에서 돈 호출은 완료 알림에서 읽는다.", "",
                   "| 프로젝트 | 세션 | 발동 | 강제 | 미실행 | 실패 | 알 수 없음 | 검토 | 토큰(중앙) | 시간(중앙, 초) | 기록 |",
                   "|---|---|---|---|---|---|---|---|---|---|---|"]

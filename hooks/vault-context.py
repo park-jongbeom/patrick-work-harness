@@ -57,16 +57,37 @@ def _scalar(value):
     return re.split(r"\s+#", v, 1)[0].strip()
 
 
-def load_config(project):
-    """`vault_ref:` 블록 → dict. 블록이 없으면 None. 들여쓴 `키: 값`, `키:` 아래 `- 항목`, `[a, b]` 를 읽는다."""
+def _flow_items(raw):
+    """`[a, "b", c]  # 주석` → 항목 글 목록. 따옴표 밖의 첫 `]` 에서 끝낸다 — 뒤 주석까지 함께 자르면 마지막 항목에
+    `]` 가 붙어 그 경로 패턴이 아무것에도 맞지 않는다(GATE-B-VERIFY-1 코드 리뷰)."""
+    items, cur, quote = [], "", None
+    for ch in raw[1:]:
+        if quote:
+            cur += ch
+            quote = None if ch == quote else quote
+        elif ch in ("'", '"'):
+            cur, quote = cur + ch, ch
+        elif ch == "]":
+            break
+        elif ch == ",":
+            items.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return items + [cur]
+
+
+def load_config(project, key="vault_ref"):
+    """`vault_ref:` 블록(또는 `key` 이름의 최상위 블록) → dict. 블록이 없으면 None. 들여쓴 `키: 값`, `키:` 아래 `- 항목`,
+    `[a, b]` 를 읽는다. `gate_areas.py` 가 `verify_areas:` 블록을 같은 해석기로 읽는다(GATE-B-VERIFY-1)."""
     try:
         text = (Path(project) / ".claude" / "harness-answers.yml").read_text(encoding="utf-8")
     except OSError:
         return None
-    m = re.search(r"^vault_ref:[ \t]*(?:#[^\n]*)?\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)", text, re.M)
+    m = re.search(r"^" + re.escape(key) + r":[ \t]*(?:#[^\n]*)?\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)", text, re.M)
     if not m:
         return None
-    cfg, key = {}, None
+    cfg, key = {}, None             # 여기서부터 key 는 블록 안의 칸 이름이다
     for line in m.group(1).splitlines():
         if not line.strip() or line.strip().startswith("#"):
             continue
@@ -81,7 +102,7 @@ def load_config(project):
             continue
         key, raw = kv.group(1), kv.group(2).strip()
         if raw.startswith("["):
-            cfg[key] = [_scalar(x) for x in raw.strip("[]").split(",") if x.strip()]
+            cfg[key] = [_scalar(x) for x in _flow_items(raw) if x.strip()]
         elif raw and not raw.startswith("#"):
             cfg[key] = _scalar(raw)
         else:

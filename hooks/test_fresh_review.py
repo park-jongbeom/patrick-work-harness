@@ -69,12 +69,12 @@ class TestWhenToReview(unittest.TestCase):
     def test_ordinary_plan_is_not_reviewed(self):
         rc, out, written, _ = run(doc())
         self.assertEqual(rc, 0)
-        self.assertEqual(out.strip(), "미실행 — 이해도 게이트 미발동 · R=0")
+        self.assertEqual(out.strip(), "미실행 — 되돌리기 미발동 · ● 항목 없음 · R=0")
         self.assertIsNone(written)
 
     def test_plan_that_is_hard_to_undo_is_reviewed(self):
         out = run(doc(files=("db/migrations/0001.sql",)))[1]
-        self.assertTrue(out.startswith("발동 — 이해도 게이트 발동(데이터: db/migrations/0001.sql)"), out)
+        self.assertTrue(out.startswith("발동 — 되돌리기 어려움(데이터: db/migrations/0001.sql)"), out)
         self.assertIn(fr.MARKER, out)
         self.assertIn('subagent_type "Plan"', out)
         # 하위 에이전트가 뒤에서 돌면 Agent 호출이 곧바로 돌아온다 — 결과 전에 승인을 청하지 않게 한다
@@ -82,7 +82,7 @@ class TestWhenToReview(unittest.TestCase):
 
     def test_plan_with_high_reasoning_depth_is_reviewed(self):
         self.assertTrue(run(doc(r=6))[1].startswith("발동 — R=6"))
-        self.assertTrue(run(doc(r=3))[1].startswith("미실행 — 이해도 게이트 미발동 · R=3"))
+        self.assertTrue(run(doc(r=3))[1].startswith("미실행 — 되돌리기 미발동 · ● 항목 없음 · R=3"))
 
     def test_undecidable_gate_b_falls_back_to_r_and_says_so(self):
         """판정기가 변경 파일 목록을 못 읽으면(백틱 없음) R 만 본다 — 출력 줄에 그 상태가 남는다."""
@@ -90,12 +90,12 @@ class TestWhenToReview(unittest.TestCase):
             return doc(r=r).replace("1. `src/a.py` (수정)", "1. src/a.py (수정)")
 
         self.assertTrue(run(unlisted(6))[1].startswith("발동 — R=6"))
-        self.assertEqual(run(unlisted(0))[1].strip(), "미실행 — 이해도 게이트 판정 불가 · R=0")
+        self.assertEqual(run(unlisted(0))[1].strip(), "미실행 — 되돌리기 판정 불가 · ● 항목 없음 · R=0")
 
     def test_recorded_plan_is_not_reviewed_again_unless_forced(self):
         recorded = doc(files=("db/migrations/1.sql",), extra="- **새 문맥 검토**: 지적 1 · 고침 1 · 올림 0 · 반박 0")
         self.assertTrue(run(recorded)[1].startswith("미실행 — 이미 검토함"))
-        self.assertTrue(run(recorded, "--force")[1].startswith("발동 — 이해도 게이트 발동"))
+        self.assertTrue(run(recorded, "--force")[1].startswith("발동 — 되돌리기 어려움"))
         self.assertTrue(run(doc(), "--force")[1].startswith("발동 — --force"))
 
     def test_failed_review_does_not_block_the_next_run(self):
@@ -124,6 +124,62 @@ class TestWhenToReview(unittest.TestCase):
         ok = re.findall(r"`(- \*\*새 문맥 검토\*\*: [^`]+)`", out)[0]
         self.assertTrue(ok.endswith("· 방향 D(고침 R · 올림 U)"), ok)   # 올림은 사용자가 「진행」만 해도 생긴다 — 고침과 나눈다
         self.assertNotIn("왜 바꾸나**:", fr.PROMPT)                          # 검토자 지시문에 목표를 싣지 않는다
+
+
+def gate_b(rows, record=""):
+    """Gate B 계획 검증 블록 — `### 검증 항목` 표(ID·항목·계획의 답·Gate D 검증·검토자)."""
+    table = "\n".join(f"| {i} | 항목{i} | 답에만 있는 문장{i} | 검증{i} | {mark} |" for i, mark in rows)
+    return (doc().replace("## Gate B\n다음 블록의 문장\n", "")
+            + "## Gate B — 계획 검증 (2026-12-18)\n\n### 검증 영역\n- 영역 — 없음 (기본 경로)\n\n"
+            + "### 검증 항목\n| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n" + table
+            + f"\n\n### 되돌리기 판정\n- 미발동 — 해당 없음\n{record}\n")
+
+
+class TestGateBChecks(unittest.TestCase):
+    """GATE-B-VERIFY-1: 검토는 Gate B 로 옮겼다 — 보안·멱등·동시 같은 ● 항목이 켜지면 돌고, 쓴 사람의 답은 넘기지 않는다."""
+
+    def test_a_reviewer_row_alone_fires_the_review(self):
+        self.assertTrue(run(gate_b([("C1", "—"), ("B4", "●"), ("C5", "●")]))[1].startswith("발동 — ● 항목(B4 · C5)"))
+
+    def test_rows_without_the_mark_do_not_fire(self):
+        self.assertEqual(run(gate_b([("C1", "—"), ("D2", "기계")]))[1].strip(), "미실행 — 되돌리기 미발동 · ● 항목 없음 · R=0")
+
+    def test_a_conditional_cell_copied_as_is_does_not_fire_but_asks_to_decide(self):
+        """늘 켜지는 C4 의 점검표 칸이 「되돌리기 어려우면 ●」다 — 그대로 옮긴 칸을 ● 로 세면 모든 계획에서 검토자가 돈다(코드 리뷰 지적)."""
+        out = run(gate_b([("C1", "—"), ("C4", "되돌리기 어려우면 ●"), ("B5", "SSRF 면 ●")]))[1].strip()
+        self.assertEqual(out, "미실행 — 검토자 칸 미정(C4 · B5) — 조건을 판정해 ● 또는 — 로 고치고 다시 돌린다")
+        self.assertTrue(run(gate_b([("C4", "되돌리기 어려우면 ●"), ("B4", "●")]))[1].startswith("발동 — ● 항목(B4)\n"))
+
+    def test_heading_with_trailing_text_is_the_same_section(self):
+        text = gate_b([("B4", "●")]).replace("### 검증 항목\n", "### 검증 항목 (1개)\n")
+        self.assertTrue(run(text)[1].startswith("발동 — ● 항목(B4)"))
+
+    def test_an_old_gate_b_block_above_does_not_hide_the_new_one(self):
+        """세션 문서 위쪽에 옛 이해도 Gate B 블록이 남아 있으면 첫 블록만 읽는 파서가 새 ● 항목과 기록을 못 본다(코드 리뷰 지적)."""
+        old = "## Gate B — 이해도 게이트 (2026-12-01)\n- 미발동 통과\n\n"
+        text = gate_b([("B4", "●")])
+        text = text.replace("## Gate B — 계획 검증", old + "## Gate B — 계획 검증", 1)
+        self.assertTrue(run(text)[1].startswith("발동 — ● 항목(B4)"))
+        recorded = gate_b([("B4", "●")], record="- **새 문맥 검토**: 지적 1 · 고침 1(내용 0) · 올림 0 · 반박 0")
+        recorded = recorded.replace("## Gate B — 계획 검증", old + "## Gate B — 계획 검증", 1)
+        self.assertTrue(run(recorded)[1].startswith("미실행 — 이미 검토함"))
+
+    def test_reviewer_gets_the_checks_but_not_the_authors_answers(self):
+        text = fr.review_input(gate_b([("C1", "—"), ("B4", "●")]))
+        self.assertIn("### 켠 점검 항목", text)
+        self.assertIn("| B4 | 항목B4 | 검증B4 |", text)
+        self.assertNotIn("답에만 있는 문장", text)
+        self.assertNotIn("계획의 답 |", text.split("### 켠 점검 항목")[1].splitlines()[1])
+
+    def test_a_record_in_the_gate_b_block_stops_a_second_run(self):
+        recorded = gate_b([("B4", "●")], record="- **새 문맥 검토**: 지적 1 · 고침 1(내용 0) · 올림 0 · 반박 0")
+        self.assertTrue(run(recorded)[1].startswith("미실행 — 이미 검토함"))
+        self.assertTrue(run(recorded, "--force")[1].startswith("발동 — ● 항목(B4) · --force"))
+
+    def test_the_record_goes_under_the_gate_b_hard_to_undo_line(self):
+        out = run(gate_b([("B4", "●")]))[1]
+        self.assertIn("Gate B 블록의 `### 되돌리기 판정` 바로 아래", out)
+        self.assertNotIn("이해도 게이트 발동 판정", out)
 
 
 class TestReviewerInput(unittest.TestCase):

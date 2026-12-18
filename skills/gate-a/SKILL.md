@@ -96,7 +96,7 @@ Before session start (before any code change):
 | Gate | Decision rule (in priority order) |
 |------|-----------------------------------|
 | **A** (plan) | (1) R ≥ 6 → Opus 5.5 (2) R = 0 + V ≤ 1 + D = 0 → Haiku 5.5 (3) otherwise → **Sonnet 5.5 (default)** |
-| **B** (comprehension) | (1) gate fires (`gate-b/SKILL.md §Step 0`) → **Sonnet 5.5** — drafting the question from the plan's briefing and giving feedback on the answer (2) pass-through → — (no model needed) |
+| **B** (plan verification) | — runs in Gate A's response with Gate A's model; its reviewer is a `Plan` subagent (`gate-b/SKILL.md`) |
 | **C** (implement) | (1) **default Sonnet 5.5** — Anthropic official coding positioning·instruction-following advantage·overengineering avoidance fit the smallest-diff guard (2) Opus promotion = only when a Gate A unresolved R decision is delegated to C (1-line reason mandatory) (3) Haiku downgrade = R=0 + V≤1 + D≥1 (repeated-pattern application·CRUD mass production — SWE-bench Haiku 91%·RouteLLM basis) |
 | **D** (verify) | (1) API/DB/SEC coupling or self-debug branch → Sonnet 5.5 (2) Simple regression re-confirm (already PASS) → Haiku 5.5 |
 | **E** (cleanup) | always Haiku 5.5 |
@@ -147,26 +147,6 @@ Questions about which task to do next, or a missing fact, are separate. Record t
 
 After reading all related files, check that the change does not conflict with the existing stack·layer·canonical pattern, does not regress a Phase (`CLAUDE.md §MVP 데모 로드맵 가드레일`), and breaks no prohibition (smallest diff·YAGNI·key hardcoding). Consistent → write nothing. A violating or suspect axis → state it with the response (scope adjustment or `AskUserQuestion`).
 
-#### 0-Ladder. Minimalism ladder check (R-4-6, 2026-06-23 · ponytail OSS)
-
-> Source: `DietrichGebert/ponytail` (OSS, MIT) decision ladder — "the best code is the code you never wrote". Canonical rule = `CLAUDE.md §Prohibited` minimalism ladder.
-
-For **each new file·method·abstraction** the plan introduces, apply the 7-rung ladder top-down and **stop at the first rung that satisfies the task**, then record that rung number:
-
-1. Does this need to exist? → **skip it** if not (YAGNI)
-2. Already in this codebase? → **reuse** (no rewrite)
-3. Stdlib does it? → **use stdlib**
-4. Native platform feature? → **use native**
-5. Installed dependency? → **use existing package**
-6. One line? → **one line**
-7. Only then → **the minimum that works**
-
-If a planned new-code item can stop at rung 1~5, **remove it from the plan** (or replace it with reuse/stdlib/native/dependency). The ladder runs **after** understanding the problem (read the code the change touches·trace the real flow), not instead of it.
-
-**Safety guardrail (non-negotiable)**: trust-boundary validation·data-loss handling·security·accessibility are **never** trimmed at any rung, regardless of which rung applies.
-
-Verdict: record the per-new-item rung number in the required output item "미니멀리즘 래더 점검". If 0 new items (reuse/edit-only), 「N/A (신규 추상화 없음)」 1 line.
-
 #### 0-Claim. Claim↔evidence cross-check (HARNESS-CLAIM-EVIDENCE-1, 2026-08-07)
 
 > **When**: immediately before Step 1 outputs the plan text (after the sentences exist).
@@ -204,15 +184,13 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
      | `- **되돌리는 법**:` | What exactly to revert, what state/data is left behind, and anything that cannot be undone |
 
      Write for a reader who has **not** read the rest of the plan: plain Korean, 2~4 sentences per item. **No** session IDs, rule numbers (R-12 etc.), claim tags (ⓐⓑⓒ), or bare `파일:줄` lists — name a file only when the reader needs it, and say what it does. Empty phrases (「안정성을 높인다」「구조를 개선한다」) do not count; each item must contain something a person could check. Trivial plans (docs·config) may use 1 sentence per item but must not omit the section.
-     Why: this section is the source of Gate B's questions and what the reader sees first — the top card of the session dashboard.
+     Why: this is what the reader sees first — the top card of the session dashboard.
    - **레인 판정** — the 0-Lane result, right after the briefing (only when the lane is enabled; see 0-Lane)
    - Changed-file list (number·path·change type)
    - Per-file detailed change content: current code structure → post-change structure, key decisions
    - **기존 구현 참조 경로** (Pre-Plan investigation result; "없음" if none)
    - Execution order (based on dependencies)
    - Risks and responses (concrete cause + response method)
-   - **이해도 게이트 발동 판정** (COMPREHEND-GATE-1) — the script's one line (「발동 — …」 or 「미발동 — …」), added in Step 2. On firing, **Gate B** (`/gate-b`) runs after Gate A approval. Criteria → `gate-b/SKILL.md §Step 0`.
-   - **미니멀리즘 래더 점검** (R-4-6) — per new file·method·abstraction, the rung number at which it stops (e.g. `MatchScoreCalculator 신규 — 래더 7칸(rung 2·3·4·5 불가 확인)`); the "0-Ladder" result above. If 0 new items, 「N/A (신규 추상화 없음)」 1 line
    - **주장-근거 대조 점검** (HARNESS-CLAIM-EVIDENCE-1) — the "0-Claim" result above. If ⓒ = 0 after promotion, 「주장-근거 대조 ✅ (ⓒ 0건)」 1 line; otherwise list each unpromotable claim as `{주장} — 승격 불가: {사유}` (each must also appear in the risk table)
    - **`### Gate D 예상`** — 1 line: what check will show this works (the dashboard shows it as 검증 계획)
    - **Per-Gate recommended model table** — apply the Step 0-A-b rule **independently to each Gate** (no inheritance from Gate A):
@@ -221,7 +199,7 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
 
      | Gate | 권장 모델 | 분해 (R / V / D) | 비용 정당화 (Opus 한정, R-13) |
      |------|----------|-----------------|----------------------|
-     | B | {Sonnet 5.5 / —} | 이해도 게이트 발동 판정(발동·미발동) | — |
+     | B | — | Gate A 와 같은 응답(계획 검증) | — |
      | C | {Opus 5.5 / Sonnet 5.5 / Haiku 5.5} | R={항목 1줄 또는 0} / V={점수 분해} / D={항목 1줄 또는 0} | (Opus면) "R{N}건 — {항목 나열}" / (그 외) — |
      | D | {…} | R={API/DB/SEC 결합 여부} / V=— / D={회귀 가드 多 여부} | … |
      | E | Haiku 5.5 | — | — |
@@ -264,7 +242,6 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + the full Gate A block content (no writing a summary table only)
      - **Intent-field obligation (DASHBOARD-INTENT-1)**: in the header, write 2 lines in plain Korean — `> **세션 주제**: <평이 한 줄>` (banner title)·`> **작업 의도**: <무엇을 왜, 1~2문장>` (banner body). No jargon·filename dumps — the banner 「🎯 지금 하는 작업」 displays these 2 lines as-is (falls back to work_topic·priority_note if absent).
-   - Then run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_b_trigger.py" "${CURRENT_SESSION_FILE}"` and add its line as `### 이해도 게이트 발동 판정` — it reads the file, not your reply, so an earlier run reads the last session's doc.
    > **The dashboard's plan panel reads these headings** (the parser matches loosely and silently omits what it cannot find — a missing risk section reads to a human as *"no risks"*):
    >
    > | Section | Write it as | Shape that parses best |
@@ -280,9 +257,9 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
    > Keep the ⓐ/ⓑ/ⓒ tags from `0-Claim` in the plan text — the panel counts ⓒ and flags it amber,
    > which is the one number a reviewer should check first.
 
-3. **Fresh-context review** (trial) — run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/fresh_review.py" "${CURRENT_SESSION_FILE}"` and follow its output.
+3. **Gate B in this same response** — invoke `/gate-b` (plan verification). It reads the plan from `${CURRENT_SESSION_FILE}`, so run it only after Step 2 wrote the file; it runs the area, hard-to-undo and fresh-review scripts and ends the response with the approval request. No Skill tool → `Read` `gate-b/SKILL.md` and follow it.
 
-4. STOP — await user document review·approval
+4. STOP — Gate B's final output asks for the approval; do not start gate-c before it
 
 ### Layer 2 documents
 
@@ -299,20 +276,10 @@ Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.
 At every Gate transition, the items below must be updated:
 - `| 현재 Gate |`, `| Gate 진행 |` (✅⏸☐), next action — keep these Korean labels; the guards and the dashboard parse them literally
 - **R/V/D decomposition** — Step 0-A-a 3-axis scoring result (e.g. `R=0 / V=2: 변경파일 3 +1 + Step 3 +1 + 단일저장소 +0 / D=1: smallest diff +1`)
-- **Per-Gate recommended model** (B/C/D/E each, the Step 0-A-b result — e.g. `B: Sonnet 5.5 / C: Haiku 5.5 / D: Sonnet 5.5 / E: Haiku 5.5`)
+- **Per-Gate recommended model** (B/C/D/E each, the Step 0-A-b result — e.g. `B: — / C: Haiku 5.5 / D: Sonnet 5.5 / E: Haiku 5.5`)
 
 ---
 
 ## This Gate response's mandatory final output
 
-After completing the entire Gate A procedure (plan output + plan document(s) update), output the block below at the **very end** of the response.
-Omitting it or replacing it with other content is a **PROC violation**.
-
-```
----
-**다음 단계**: Gate A 검토 후 「Gate A 승인」또는 「계획대로 구현」으로 승인하면 `/gate-b` (Gate B 이해도 게이트)가 시작됩니다.
-```
-
-When the comprehension-gate verdict is 「발동」, add this line inside the block, after 다음 단계 — the approval is where the user sees it, since Gate B no longer stops: `**되돌리기 어려운 변경**: <발동 사유> — 승인하면 Gate B 에서 멈추지 않고 구현까지 갑니다. 멈춰 확인하려면 「게이트 걸어줘」.` Under it: `**가장 깨지기 쉬운 곳**: <the briefing item in one sentence>`.
-
-When the plan's lane is 자율, add this line inside the block, after 다음 단계: `**자율 레인**: 「자율 레인 승인」이면 사람 정지 없이 구현·검증하고 검토 카드를 받습니다. 「자율 레인 승인: Phase N 까지」면 그 Phase 까지 반복합니다. 「Gate A 승인」은 검토 레인입니다.`
+Gate A prints no closing block of its own — Gate B runs in the same response and its final output (`gate-b/SKILL.md`) ends it with the approval request, the hard-to-undo line and the lane line. Ending the response without Gate B's block is a **PROC violation**.

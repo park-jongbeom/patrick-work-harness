@@ -19,7 +19,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
    - Test file list (new/modified distinction, paths)
    - Per-file test cases: state input·condition·expected result at the `describe` / `it` unit
    - Mocking strategy (mock target·return value·reason)
-   - Coverage goal — classify each case as happy / edge / error. **A failure·error-path test ≥1 is mandatory per non-trivial logic unit** (operational reality scenarios: timeout·null/empty input·malformed response·auth/permission failure·duplicate/concurrent request·DB constraint violation·external API 4xx/5xx), or if the unit has no failure path, an **explicit 1-line N/A reason**. Listing only happy paths is a PROC candidate (Markdown-only·grep-verification sessions are N/A)
+   - Coverage goal — classify each case as happy / edge / error. **Failure·error-path tests come from the Gate B rows C2·C3** (and the area rows that name a failure); a unit with no failure path gets an **explicit 1-line N/A reason**. Listing only happy paths is a PROC candidate
    - Execution command (the `CLAUDE.md §Build·Test` command verbatim — see §Execution Commands)
    - **Past lessons** — after writing the plan, before running it: `python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<2~4 words: what this run starts·stops·drives — server, browser, DB, test runner>"`. One line per entry in the Gate D block: `- 교훈 조회 (질의: …): [날짜] 세션ID — 적용: … / 해당 없음: …`, or `일치 없음` / `조회 실패`. Same rules as `gate-a` 0-C
 
@@ -50,32 +50,17 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 
    → If even 1 failure exists, it must be recorded in the table format above (table omission = PROC candidate). If all pass, 「실패 0건」 suffices.
 
-## 3-B. Code Review·Security Check (ECC code-review + security-review)
+## 3-B. Gate B Rows (plan verification checks)
 
-**Escalated review (R-14)**: when Gate A's R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here in place of the 7-item table — do not run it again. No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). Skill unavailable, or not triggered (most sessions) → the inline checklist below.
+**Escalated review (R-14)**: when Gate A's R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here — do not run it again. No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). The review reads the diff; it never stands in for the rows below, which run and leave evidence.
 
 > Why at Gate C, and why escalate → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
 
-**Inline checklist (default path, and fallback when `/code-review` is unavailable)** — check the 7 items below against the Gate C changed files, and record the result at the end of the summary output.
-
-**[Code Review]**
-
-| Item | Check content | N/A allowed condition |
-|------|---------------|----------------------|
-| API contract | Do new·modified endpoints·interfaces match your project's API contract doc (e.g. `<front-repo>/docs/04_BACKEND_COOPERATION.md`) | Session with no API change |
-| Error handling | Are exception·null·failure paths handled (unhandled promise, NPE, unhandled exception, etc.) | Markdown-only repository |
-| Duplication·pattern | Did you reuse the existing helper found in Gate A Pre-Plan; is there no duplication of the same logic | Always applied |
-
-**[Security Check]**
-
-| Item | Check content |
-|------|---------------|
-| Hardcoded secrets | Are API keys·tokens·passwords·DB credentials not exposed in source/config |
-| SQL injection | Is user input not concatenated into a query without parameter binding |
-| Auth/authorization | Is an auth guard applied to new endpoints·routes |
-| Input validation | Is validation·escaping applied to external input (request body·query·filename) |
-
-> Markdown-only repository·Skill-file modification sessions may record the security check as "N/A".
+**Gate B rows** — for each row of the Gate B block's `### 검증 항목` table, run its `Gate D 검증` cell and write the result with evidence (command, test name, file·line). Results: 통과 · 실패 · 검증 못 함 · 잘못 켬.
+- **검증 못 함** — `검증 못 함 — 이유 · 대신 한 것 · 사용자가 할 확인`. It never counts as passed. A ● row that is 검증 못 함 goes to the top of the summary.
+- **잘못 켬** — `잘못 켬 — 이유`: the row was on but its condition did not hold in the real change (the GATE-B-VERIFY-1 prediction counts these).
+- A failing row is a failure like a failing test — 2-B loop, then FIX-B/DEP. After a 2-B loop changed code, re-check the ● rows.
+- No Gate B block (a plan from before GATE-B-VERIFY-1) → run the common axes C1–C8 of `skills/gate-b/CHECKLIST.md` instead.
 
 4. **Summarize the result as text output** — include the items below:
    - Total test pass/fail count
@@ -84,7 +69,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
    - DEP: dependency-target session/code + when verifiable
    - Classification count line, verbatim format `FIX-B N건 · DEP N건` (write 0 for none), also copied into the Gate D block of ${CURRENT_SESSION_FILE} — the same guard reads `FIX-B N건`
    - Build success or not
-   - **Code review·security check: PASS / N issues / N/A** (3-B result summary — if the `/code-review` escalation fired and the Skill was available, prefix with `[/code-review 위임]` and cite the finding count/severity it returned instead of the inline 7-item table; if escalation fired but the Skill was unavailable and the inline checklist ran instead, prefix with `[/code-review 미가용 — 인라인 대체]`)
+   - **검증 항목: 통과 N · 실패 N · 검증 못 함 N · 잘못 켬 N** (3-B), ● 검증 못 함 rows first. If `/code-review` ran, add its line prefixed `[/code-review 위임]` (finding count/severity) — the prefix goes on that line only
 
    > **Counts come from a generated facts block, not from memory** (2026-10-15 — final reports said "5 files" for 4 hooks + 4 tests and "all new tests fail on old code" for 17 of 19). Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/report_facts.py" --base <Gate C base commit>` (add `--junit <xml>` when the test runner writes JUnit, and `--fail-on-base "<test command>" --base-junit <xml>` to get the per-test "fails on old code" table) and paste the block into the result. Every number in this summary — changed files, pass/fail counts, "N of M new tests fail on the base" — is copied from that block. Write N/M instead of 「모두·전부·all」. If a number cannot be produced by a command, say so instead of estimating.
    >
@@ -92,8 +77,8 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 
 5. **Conditional Refactor** — perform only when at least one of the following applies:
    - The user explicitly requests refactoring
-   - §3-B code review found **3+ issues** (1~2 issues are handled by a Gate C follow-up inline fix or §5 handoff registration)
-   - Gate A's R total ≥ 6 + 1+ §3-B issues
+   - §3-B found **3+ failing rows or review findings** (1~2 issues are handled by a Gate C follow-up inline fix or §5 handoff registration)
+   - Gate A's R total ≥ 6 + 1+ §3-B failure
    - Performance optimization is explicitly required
 
    If none apply, skip refactor and proceed to Step 6.

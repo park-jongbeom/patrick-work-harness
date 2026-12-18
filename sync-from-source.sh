@@ -158,6 +158,8 @@ if [[ -d "$HOOKS_SRC" ]]; then
     --exclude="claude-gate-guard.py" \
     --exclude="comprehension-ledger-stale-guard.py" \
     --exclude="test_comprehension_ledger_stale_guard.py" \
+    --exclude="comprehension-pending-guard.py" \
+    --exclude="test_comprehension_pending_guard.py" \
     --exclude="skill-usage-auto.py" \
     --exclude="test_skill_usage_auto.py"
   # Sanitize: replace absolute paths in staged hook files

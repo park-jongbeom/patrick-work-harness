@@ -566,6 +566,17 @@ class TestGateBRounds(ReportCase):
                          filled("없음"), gate("c")])
         self.assertEqual(r, {"answered": 2, "plan_changed": 1, "plan_same": 1})
 
+    def test_plan_verification_round_is_counted_apart(self):
+        """계획 검증 Gate B(GATE-B-VERIFY-1) — 쓴 글에 `### 검증 항목` 표가 있으면 옛 질문형 칸과 따로 센다.
+        그 회차의 「계획 변경」이 옛 plan_changed 에 섞이면 옛 예측(질문이 계획을 바꾼 비율)의 셈이 흐려진다."""
+        def verified(value):
+            return assistant(tools=[("e1", "Edit", {"file_path": "/w/CURRENT_SESSION.md", "old_string": "x",
+                                                    "new_string": "## Gate B — 계획 검증 (2026-12-18)\n### 검증 항목\n"
+                                                                  f"| ID | 항목 |\n- **계획 변경**: {value}\n"})])
+        r = self.rounds([gate("b"), verified("있음 — C3 재시도 방법을 적음"), gate("c"),
+                         gate("b"), verified("없음"), gate("c"), gate("b"), said(self.PASSED), gate("c")])
+        self.assertEqual(r, {"verified": 2, "verified_changed": 1, "verified_same": 1, "none": 1})
+
     def test_session_without_gate_b_has_no_rounds(self):
         self.assertEqual(self.rounds([gate("a"), gate("c")]), {})
 
@@ -576,9 +587,9 @@ class TestGateBRounds(ReportCase):
         self.session([gate("b"), said(self.ASKED), user("스킵하고 구현해라"), gate("c")])
         data = hr.collect(self.root)
         md = hr.render(data, None, self.root, None)
-        self.assertIn("## Gate B 질문 결과", md)
-        # 질문 없음 · 확인(진행) · 답함 · 일부 답 뒤 스킵 · 스킵 · 답 없음 · 계획 변경
-        self.assertRegex(md, r"\| 합계 \|.*\| 0 \| 0 \| 0 \| 0 \| 1 \| 0 \| 0/0 \|")
+        self.assertIn("## Gate B 회차 (계획 검증 · 옛 질문형)", md)
+        # 계획 검증 · 검증이 바꿈 · 질문 없음 · 알림 · 확인(진행) · 답함 · 일부 답 뒤 스킵 · 스킵 · 답 없음 · 계획 변경
+        self.assertRegex(md, r"\| 합계 \| \| \| 0 \| 0/0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 1 \| 0 \| 0/0 \|")
 
     def test_confirmation_round_closes_on_a_go_word(self):
         """확인형 Gate B(2026-11-10) — 되돌리기 어려운 변경 앞에서 한 번 멈추고 「진행」 한 마디로 넘어간다. 시험이 아니다."""
@@ -614,7 +625,7 @@ class TestGateBRounds(ReportCase):
         self.session([gate("b"), said(self.NOTICE), gate("c")])
         md = hr.render(hr.collect(self.root), None, self.root, None)
         self.assertIn("| 질문 없음 | 알림 | 확인(진행) |", md)
-        self.assertRegex(md, r"\| 합계 \| \| \| 0 \| 1 \| 0 \|")
+        self.assertRegex(md, r"\| 합계 \| \| \| 0 \| 0/0 \| 0 \| 1 \| 0 \|")
 
     def test_question_rounds_feed_the_pending_prediction(self):
         self.assertEqual(hr._gate_b_asked([{"gate_b": {"none": 3, "answered": 1, "partial": 1, "skipped": 2, "unanswered": 1}},
@@ -665,6 +676,15 @@ class TestFreshReviewTraces(ReportCase):
         self.assertEqual(f["reviews"], 2)
         self.assertEqual((sorted(f["tokens"]), sorted(f["ms"])), ([40000, 100000], [180000, 360000]))
         self.assertEqual(f["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0"])   # 자리표시 줄은 기록이 아니다
+
+    def test_gate_b_reasons_count_as_fired(self):
+        """GATE-B-VERIFY-1 — 검토자가 Gate B 로 옮겨 발동 사유가 「되돌리기 어려움(…)」「● 항목(…)」이 됐다. 옛 사유만 보면 「알 수 없음」이 된다."""
+        self.session(self.run_script("f1", "발동 — 되돌리기 어려움(데이터: db/1.sql)")
+                     + self.run_script("f2", "발동 — ● 항목(C2, B1)")
+                     + self.run_script("f3", "미실행 — 되돌리기 미발동 · ● 항목 없음 · R=0/3"))
+        f = self.rows()["s1"]["fresh_review"]
+        self.assertEqual((f["fired"], f["not_run"]), (2, 1))
+        self.assertNotIn("unknown", f)
 
     def test_a_command_a_hook_blocked_is_not_a_review_run(self):
         """REPORT-COUNT-1 — 받은 기록의 「알 수 없음」 13건 중 7건이 프로젝트 훅이 막아 돌지 않은 명령이었다. 다시 친 명령만 센다."""
@@ -1895,8 +1915,9 @@ class TestJsonDenyAttribution(ReportCase):
         self.assertEqual(g["lane-scope-guard.py"]["deny"], 1)
 
     def test_comprehension_guard_deny_counts_for_its_guard(self):
-        comp = _guard_module("comprehension-pending-guard.py")
-        g = self.denied(comp.reason_text("gate-c", ["Q1"]))
+        """은퇴한 이해도 대기 가드(GATE-B-VERIFY-1)의 옛 거부 글도 그 가드에 센다 — 파일이 없어 꼬리표는 은퇴 목록에서 온다."""
+        g = self.denied("[이해도] Gate B 확인이 응답을 기다리고 있어 /gate-c 단계를 시작하지 않습니다 — Q1. "
+                        "「진행」이라고 답하거나 바꿀 것·답을 적어 주세요.")          # 그 가드가 내던 글 그대로
         self.assertEqual(g["comprehension-pending-guard.py"]["deny"], 1)
 
     def test_lane_notice_without_a_command_goes_to_the_lane_guard(self):

@@ -156,8 +156,8 @@ METRICS = [
     ("Gate B 전에 받은 일괄 승인은", _a_to_c, None, "Gate A 다음 Gate B 스킬 호출 없이 Gate C 로 간 세션 수(자율 레인·스킬 없이 처리한 Gate B 포함) — 확인 시점 R0 뒤 한 달"),
     ("사용 집계기가 플러그인 스킬 이름을", None, None, "다음 월간 집계(skill_usage_aggregator)와 다음 동기화의 린트"),
     ("커밋 메시지 가드가 -am", None, 3, "엔진 저장소 릴리스 — 정당한 커밋이 막힌 경우"),
-    ("Gate B 스킵은 증거가 아니다", _gate_b_asked, 20, "Gate B 질문 회차 수 — 결과는 「Gate B 질문 결과」 표, 스킵 행 통과는 대화 기록"),
-    ("Gate B 는 되돌리기 어려운 변경에만", _gate_b_asked, 10, "Gate B 질문 회차 수 — 답함·스킵은 「Gate B 질문 결과」 표"),
+    ("Gate B 스킵은 증거가 아니다", _gate_b_asked, 20, "Gate B 질문 회차 수 — 결과는 「Gate B 회차」 표, 스킵 행 통과는 대화 기록"),
+    ("Gate B 는 되돌리기 어려운 변경에만", _gate_b_asked, 10, "Gate B 질문 회차 수 — 답함·스킵은 「Gate B 회차」 표"),
     ("이해도 원장 만료 알림 훅과", None, None, "R0 뒤 사용 보고서의 훅 오류 수"),
     ("자체 점검 결함을 고친다", None, None, "R0 뒤 사용 보고서의 Gate 순서와 가드 차단 수"),
     ("skill-usage-auto 훅과 빈 문서를 뺀다", None, None, "R0 뒤 사용 보고서의 훅 오류 수"),
@@ -350,6 +350,10 @@ METRICS = [
      "한국어 윈도 PC 의 커밋이 있는 세션 — 형식이 틀린 한글 커밋 중 `commit-msg-guard.py` 가 막지 않은 수(노트북 원문에서) · 차단 이유가 깨졌다는 사용자 지적"),
     ("시험 변조 가드는 어노테이션 자리의", None, None,
      "서버 대화 기록의 Pattern A 경고 — 문자열 · 주석 속 글자로 난 수, 그때 시험 파일 diff 에 시험을 끄는 어노테이션이 있었는데 경고가 없었던 수"),
+    ("Gate A 의 미니멀리즘 래더 점검을", None, None,
+     "서버 대화 기록의 새 문맥 검토 결과 원문·Gate C `코드 리뷰:` 줄 — 「이미 있는 것을 두고 새로 만들었다」 지적 비율(이 판 앞뒤 같은 수), 계획 밖 새 추상화 사람 지적"),
+    ("Gate B 를 승인 앞의 영역별 계획 검증으로", lambda rows: sum((r.get("gate_b") or {}).get("verified", 0) for r in rows), 20,
+     "계획 검증 Gate B 회차 수(「Gate B 회차」 표) — 잘못 켬·검증 못 함은 그 회차 세션 문서의 Gate D 블록, 「검증이 바꾼 것」은 승인 블록"),
 ]
 
 

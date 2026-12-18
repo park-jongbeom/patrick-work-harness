@@ -24,7 +24,8 @@
  12. 한 스킬 안에 같은 코드 블록(3줄 이상)이 두 번 나오지 않는다.
  13. 스킬이 주는 CURRENT_SESSION 틀은 훅이 읽는 한글 라벨(`**세션 ID**`·`**현재 상태**`)을 쓰고 영문 라벨을 쓰지 않는다
      (S5b, 2026-10-22 — /init 틀이 영문이라 그 틀대로 쓴 문서는 가드·대시보드가 세션을 못 찾았다).
- 14. `/gate-x ← 역할` 표기는 현행 역할(A 계획·B 이해도·C 구현·D 검증·E 기록)과 맞는다 (S5b — README 사용법이 B=구현 옛 체계였다).
+ 14. `/gate-x ← 역할` 표기는 현행 역할(A 계획·B 계획 검증·C 구현·D 검증·E 기록)과 맞는다 (S5b — README 사용법이 B=구현 옛 체계였다.
+     B 는 2026-12-18 이해도 → 계획 검증, GATE-B-VERIFY-1).
  15. gate-a 의 `### 레인 판정` 예시는 `parse_lane_decision` 이 새 형식(멈춤·표시 트리거)의 「자율」로 읽는다 (S6, 2026-10-22,
      LANE-LOOP-1-c 2026-11-24 — 레인 범위 훅이 이 파서로
      계획을 읽으므로, 스킬이 가르치는 형식과 파서가 어긋나면 자율 레인이 아무 말 없이 영영 열리지 않거나 잘못 열린다).
@@ -37,14 +38,11 @@
      settings.json 의 훅에서 이 변수를 거부한다: 「only available in hooks defined in a plugin's hooks/hooks.json file」. `/init` 이
      그렇게 배선한 훅은 한 번도 돌지 않고 응답마다 훅 오류만 남겼다).
 
- 20. gate-b 는 스킵을 증거로 쓰지 않는다 — Step 1 은 스킵 행을 No record 로 보고, Step 4 는 행을 남기지 않는다 (2026-11-05 — 스킵 행이
-     26분 뒤 「유효」로 읽혀 큰 폭발반경 변경이 질문 없이 통과했다).
- 21. gate-b 의 근거 문구는 독자가 따라갈 수 있고 효과를 부풀리지 않는다 — 없는 내부 노트를 가리키거나, 계획을 펴 둔 질문을 인출 연습이라고
-     말하지 않는다 (2026-11-05).
+ 20·21. (2026-12-18 삭제 — 이해도 질문·원장이 사라져 대상이 없다, GATE-B-VERIFY-1.)
 
- 22. Gate B 의 발동 판정은 스크립트가 낸다 — gate-a·gate-b 가 `gate_b_trigger.py` 를 부르고, 옛 3단계 위험 분류를 쓰지 않는다 (2026-11-05 —
-     표에 migration 이 있어도 모델이 운영 마이그레이션을 「일반」으로 판정했다). gate-a 는 계획을 문서에 쓰는 Step 2 뒤에 부른다
-     (2026-12-15 — 쓰기 전에 돌려 실행 353회 중 28회가 「판정 불가」).
+ 22. Gate B 의 판정은 스크립트가 낸다 — gate-b 가 `gate_areas.py`(영역)·`gate_b_trigger.py`(되돌리기)·`fresh_review.py`(검토자)를 부르고,
+     옛 3단계 위험 분류를 쓰지 않는다 (2026-11-05 — 표에 migration 이 있어도 모델이 운영 마이그레이션을 「일반」으로 판정했다). gate-a 는
+     계획을 문서에 쓰는 Step 2 뒤에 `/gate-b` 를 부른다 (2026-12-15 — 쓰기 전에 돌려 실행 353회 중 28회가 「판정 불가」).
 
  23. 은퇴한 훅은 돌아오지 않는다 — 파일·hooks.json·NEW_HOOKS 에 없고, install.sh 가 남은 배선을 지우고, sync-from-source.sh 가 원본에서 다시 들여오지
      않고, /harness-update 가 프로젝트 배선을 지운다 (2026-11-05). 스킬은 은퇴한 훅을 쓰는 것처럼 말하지 않는다.
@@ -52,7 +50,8 @@
  24. 스킬은 `git restore .` 를 지시하지 않는다 — Gate C 의 구현은 커밋 전이라 함께 사라진다 (2026-11-05).
  25. 프로젝트가 채우는 Build · Test 표는 /harness-update 가 덮어쓰는 HARNESS 구역 밖에 있고, 옛 구역의 표는 덮어쓰기 전에 옮긴다 (2026-11-05).
  26. 공개 스크립트에 작업 서버의 절대경로를 박지 않는다 — install.sh·sync-from-source.sh 는 배포되지 않아 규칙 2 가 보지 않는다 (2026-11-05).
- 27. gate-b 는 미발동이면 멈추지 않고 gate-c 로 이어 간다. 미발동이 대부분이라 빈 정지가 회차마다 말 한마디를 쓴다 (2026-11-05).
+ 27. gate-b 는 마지막에 Gate A 승인을 기다린다 — 계획과 구현 사이의 정지는 그 하나다 (2026-12-18, GATE-B-VERIFY-1 — 예전에는
+     미발동이면 gate-c 로 이어 갔다. Gate B 가 승인 앞으로 옮겨 승인 자리가 곧 Gate B 의 끝이다).
 
  28. Gate 산출물은 대시보드 위쪽이 보이거나, 훅·파서가 읽거나, 다음 Gate 가 쓸 때만 둔다 — 읽는 곳 없다고 확인한 항목이 돌아오지 않는다 (2026-11-05, 사용자는
      대시보드 맨 위로 판단한다).
@@ -109,6 +108,10 @@
  48. `hooks.json` 에 걸린 훅은 표준 입력을 바이트로 읽고(`sys.stdin.buffer`), 종료 코드 2 로 막으며 이유를 stderr 에 쓰는 훅은 stderr 를
      UTF-8·`backslashreplace` 로 고정한다 — 한국어 윈도는 cp949 라 한글이 든 입력을 못 읽고, 못 읽으면 통과시키는 가드가 조용히 꺼진다 (2026-12-17 — 실제
      커밋 명령 1,234개를 cp949 로 풀어 1,173개를 못 읽었다. 시험 도우미는 한글을 `\\uXXXX` 로 바꿔 보내 드러나지 않았다).
+ 49. 스킬·README 에 은퇴한 미니멀리즘 래더(포니테일)의 낱말이 돌아오지 않는다 — `ponytail`·`미니멀리즘 래더`·`0-Ladder`·`R-4-6`
+     (2026-12-18, LADDER-REMOVE-1 — 결과를 읽는 코드도 사람 확인도 없는 산출물이었다).
+ 50. `skills/gate-b/CHECKLIST.md` 의 절 이름(`## <name> —`)은 `common` 과 `gate_areas.AREAS` 와 같고, 항목 ID 는 한 번씩만 나온다 —
+     영역 스크립트가 켠 영역에 점검표 절이 없으면 그 영역의 검증이 조용히 빠진다 (2026-12-18, GATE-B-VERIFY-1).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -169,7 +172,8 @@ def repo_names():
     return names, paths
 #: Gate A~E 본문 바이트 합의 상한. 2026-11-05 축소 뒤 값에 여유를 조금 둔 것이다.
 GATE_SKILLS_BUDGET = 79_000
-RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "skill-usage-auto.py")
+RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "comprehension-pending-guard.py",
+                 "skill-usage-auto.py")
 BATCH_DEFINITION_HEADING = "## Batch runs (C~E·D~E 일괄)"
 DEFINED_BATCHES = {"C~E", "D~E"}
 AUTONOMOUS_HEADING = "## Autonomous lane (자율 레인)"
@@ -177,7 +181,7 @@ HOOK_EVENTS = ("PreToolUse", "PostToolUse", "Stop", "UserPromptExpansion", "User
 STUB_LABELS = ("> **세션 ID**:", "> **현재 상태**:")
 ENGLISH_STUB_LABELS = r"\*\*Session ID\*\*|\*\*Status\*\*:|\|\s*(?:Current Gate|Gate Progress|Start Date)\s*\|"
 GATE_ROLE_WORDS = {
-    "a": ("plan", "계획"), "b": ("comprehen", "이해도"), "c": ("implement", "구현"),
+    "a": ("plan", "계획"), "b": ("plan verif", "계획 검증"), "c": ("implement", "구현"),
     "d": ("verif", "test", "검증", "시험"), "e": ("record", "session wrap", "기록", "세션 정리"),
 }
 
@@ -319,7 +323,7 @@ class EngineLint(unittest.TestCase):
                 m = re.search(r"/gate-([a-e])\s*←\s*(.+)", line)
                 if m and not m.group(2).lower().startswith(GATE_ROLE_WORDS[m.group(1)]):
                     bad.append(f"{path.relative_to(ROOT)}:{i}: {line.strip()[:100]}")
-        self.assertEqual(bad, [], "Gate 역할 표기가 현행 체계(A 계획·B 이해도·C 구현·D 검증·E 기록)와 다름:\n" + "\n".join(bad))
+        self.assertEqual(bad, [], "Gate 역할 표기가 현행 체계(A 계획·B 계획 검증·C 구현·D 검증·E 기록)와 다름:\n" + "\n".join(bad))
 
     def test_gate_a_lane_example_parses_as_autonomous(self):
         import importlib.util
@@ -379,25 +383,15 @@ class EngineLint(unittest.TestCase):
         found = hits(r'"command":\s*"(?:[^"\\\n]|\\.)*\$\{CLAUDE_PLUGIN_ROOT\}', files=list((ROOT / "skills").rglob("*.md")))
         self.assertEqual(found, [], "settings.json 훅 예시에 ${CLAUDE_PLUGIN_ROOT} — Claude Code 가 실행을 거부한다:\n" + "\n".join(found))
 
-    def test_gate_b_skip_is_not_evidence(self):
-        text = GATE_B.read_text(encoding="utf-8")
-        step1 = re.search(r"^## Step 1\..*?(?=^## )", text, re.S | re.M).group(0)
-        step4 = re.search(r"^## Step 4\..*?(?=^## )", text, re.S | re.M).group(0)
-        self.assertRegex(step1, r"미답 — 사용자 스킵.*\*\*No record\*\*", "Step 1 이 스킵 행을 증거에서 빼지 않음")
-        self.assertRegex(step4, r"\*\*Skipped gate → no row", "Step 4 가 스킵의 기록 방식을 정하지 않음")
-
-    def test_gate_b_basis_is_followable_and_not_overstated(self):
-        found = hits(r"MIT 2025|internal research note|Dunlosky|[Ff]orce (?:actual )?retrieval|forced through", files=[GATE_B])
-        self.assertEqual(found, [], "gate-b 근거 문구:\n" + "\n".join(found))
-
     def test_gate_b_verdict_comes_from_the_script(self):
-        for name in ("gate-a", "gate-b"):
-            text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
-            self.assertIn("gate_b_trigger.py", text, name + " 가 판정 스크립트를 부르지 않음")
+        gate_b = GATE_B.read_text(encoding="utf-8")
+        for script in ("gate_areas.py", "gate_b_trigger.py", "fresh_review.py"):
+            self.assertIn(script, gate_b, "gate-b 가 판정 스크립트를 부르지 않음: " + script)
         gate_a = (ROOT / "skills" / "gate-a" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("2. Update the plan document", gate_a, "gate-a Step 2 머리를 못 찾음 — 이 단언의 기준을 고친다")
-        self.assertGreater(gate_a.find("gate_b_trigger.py"), gate_a.find("2. Update the plan document"),
-                           "gate-a 가 계획을 문서에 쓰기(Step 2) 전에 판정 스크립트를 부름 — 판정기는 파일을 읽는다")
+        step2 = gate_a.find("2. Update the plan document")
+        self.assertGreaterEqual(step2, 0, "gate-a Step 2 머리를 못 찾음 — 이 단언의 기준을 고친다")
+        self.assertGreater(gate_a.find("invoke `/gate-b`", step2), step2,
+                           "gate-a 가 계획을 문서에 쓴(Step 2) 뒤에 /gate-b 를 부르지 않음 — 판정기는 파일을 읽는다")
         found = hits(r"Large blast radius|General risk|general risk or large|AI self-explains|폭발반경 大→|Pass after retry\s*/",
                      files=list((ROOT / "skills").rglob("*.md")))
         self.assertEqual(found, [], "옛 위험 분류:\n" + "\n".join(found))
@@ -420,7 +414,8 @@ class EngineLint(unittest.TestCase):
 
     def test_skills_do_not_talk_as_if_retired_mechanisms_run(self):
         skills = [f for f in (ROOT / "skills").rglob("*.md") if f.parent.name != "harness-update"]
-        found = hits(r"comprehension-ledger-stale|skill-usage-auto|SM-2|double the previous", files=skills)
+        found = hits(r"comprehension-ledger-stale|comprehension-pending|comprehension-question guard|skill-usage-auto|SM-2|"
+                     r"double the previous", files=skills)
         self.assertEqual(found, [], "은퇴한 장치를 말함:\n" + "\n".join(found))
 
     def test_skills_do_not_order_a_destructive_restore(self):
@@ -449,9 +444,10 @@ class EngineLint(unittest.TestCase):
         found = hits(r"/(?:media|mnt|srv)/\w[\w.-]*/\w", files=[ROOT / "install.sh", ROOT / "sync-from-source.sh"])
         self.assertEqual(found, [], "작업 서버 경로:\n" + "\n".join(found))
 
-    def test_gate_b_pass_through_continues_to_gate_c(self):
+    def test_gate_b_ends_on_the_gate_a_approval(self):
         step5 = re.search(r"^## Step 5\..*?(?=^---)", GATE_B.read_text(encoding="utf-8"), re.S | re.M).group(0)
-        self.assertRegex(step5, r"미발동.*invoke `/gate-c`", "미발동 회차가 멈춘다")
+        self.assertIn("STOP for the Gate A approval", step5, "gate-b 가 승인을 기다리지 않는다 — 계획이 검증 뒤 승인 없이 구현으로 간다")
+        self.assertNotRegex(step5, r"invoke `/gate-c`", "gate-b 가 승인 없이 gate-c 로 이어 간다")
 
     def test_gate_outputs_without_a_reader_stay_out(self):
         gone = (r"OSS 카탈로그|0-OSS|External-dependency mapping|재사용 후보|refactor expectation|시스템 적합성 점검|"
@@ -675,7 +671,7 @@ class EngineLint(unittest.TestCase):
         self.assertIn("/code-review", step1, "gate-c Step 1 이 확대 리뷰를 부르지 않음 — 고친 것의 시험이 Gate D 에서 막힌다")
         self.assertIn(label, step1, "gate-c Step 1 이 리뷰 줄 이름을 정하지 않음")
         gate_d = (ROOT / "skills" / "gate-d" / "SKILL.md").read_text(encoding="utf-8")
-        start, end = gate_d.find("## 3-B."), gate_d.find("**Inline checklist")
+        start, end = gate_d.find("## 3-B."), gate_d.find("**Gate B rows**")
         self.assertTrue(0 <= start < end, "gate-d 3-B 머리를 못 찾음 — 이 단언의 기준을 고친다")
         review = gate_d[start:end]
         self.assertIn("gate-c/SKILL.md", review, "gate-d 3-B 가 리뷰를 돌린 Gate C 를 가리키지 않음")
@@ -733,6 +729,22 @@ class EngineLint(unittest.TestCase):
         self.assertTrue(loop, "SKILL_DETAIL 의 `§Lane Loop` 절을 못 찾음")
         self.assertIn("**Choices the plan leaves open**", loop.group(0), "자율 레인 예외가 가리키는 선택 규칙이 `§Lane Loop` 에 없음")
 
+
+    def test_minimalism_ladder_stays_retired(self):
+        found = hits(r"(?i)ponytail|미니멀리즘 래더|0-Ladder|R-4-6", files=skills_and_readme() + [ROOT / "skills" / "SKILL_DETAIL.md"])
+        self.assertEqual(found, [], "은퇴한 래더 낱말:\n" + "\n".join(found))
+
+    def test_checklist_sections_match_the_area_script(self):
+        sys.path.insert(0, str(ROOT / "hooks"))
+        import gate_areas
+        text = (ROOT / "skills" / "gate-b" / "CHECKLIST.md").read_text(encoding="utf-8")
+        sections = re.findall(r"^## ([a-z]+) —", text, re.M)
+        self.assertEqual(sorted(sections), sorted({"common", *gate_areas.AREAS}),
+                         "점검표 절과 영역 스크립트의 영역이 다름 — 켠 영역의 검증이 빠지거나 아무도 켜지 않는 절이 생긴다")
+        ids = re.findall(r"^\| ([A-Z]+\d+) \|", text, re.M)
+        self.assertGreater(len(ids), 40, "항목 ID 를 못 읽음 — 이 단언의 기준을 고친다")
+        dup = sorted(i for i, n in collections.Counter(ids).items() if n > 1)
+        self.assertEqual(dup, [], "같은 ID 가 두 번 — Gate D 결과가 어느 행인지 갈리지 않는다")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
