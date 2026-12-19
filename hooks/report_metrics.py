@@ -358,6 +358,9 @@ METRICS = [
     ("Gate C 는 이번에 쓰거나 바꾼 시험만", None, None,
      "서버 프로젝트 아카이브 Gate C 블록의 `새 시험 확인:` 줄(실행 · 시험 오류 고침 · 값 어긋남) · Gate D 에서 그 회차 새 시험의 결함으로 "
      "멈춘 회차(「명세·시험 충돌」 · 「시험 고쳐」) · 기준 코드에서도 통과한 새 시험(빈 시험) FIX-B"),
+    ("시험 변조 가드는 커밋 안 된 새 시험 파일의", _special("tamper_pattern_a"), 10,
+     "Pattern A 경고 수 — 그중 새 파일 경고(「new uncommitted file」)와 오경고는 그때 대화 기록 원문으로 사람이 가르고, "
+     "실행 시간은 가드 표의 `test-tampering-guard.py` 행"),
 ]
 
 

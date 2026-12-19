@@ -6,6 +6,9 @@ Stop hook (runs at the end of every response): detect test/CI changes that signa
 Two scopes (S2, 2026-10-22 — the guard used to see only uncommitted changes under `tests/`):
   ① uncommitted (working tree + staged): every test file by the report_facts test-path rule,
      not just `tests/`. Tampering warns, an exec CI file change blocks — as before.
+     Untracked new test files (`git diff` leaves them out) get Pattern A only (TAMPER-UNTRACKED-1,
+     2026-12-19): a new file has no removed lines for B/C, and its added asserts would hide a
+     Pattern B decrease elsewhere if merged into the diff.
   ② this session's commits: base = the last commit before the transcript's first timestamp.
      Changes committed since then are checked with the same patterns but only WARN, and the
      same findings are reported once per session (they stay in history; repeating them every
@@ -32,6 +35,7 @@ Returns:
 import hashlib
 import json
 import os
+import stat
 import sys
 import subprocess
 import re
@@ -129,7 +133,7 @@ def _test_paths(name_only_args):
 
 
 def get_git_diff_tests():
-    """Uncommitted test diff — working tree + staged (Gate C stages edits).
+    """Uncommitted test diff — working tree + staged (untracked new files: `untracked_disabled_tests`).
 
     Test files are found by the shared test-path rule, not only under `tests/`
     (S2: hooks/test_*.py, *.test.ts, src/test/... used to pass unseen).
@@ -141,6 +145,71 @@ def get_git_diff_tests():
     working = _run_git_diff(["--unified=0", "--"] + working_paths) if working_paths else ""
     staged = _run_git_diff(["--cached", "--unified=0", "--"] + staged_paths) if staged_paths else ""
     return working + "\n" + staged
+
+
+#: 추적 안 된 새 시험 파일 읽기 한도 — 시험 폴더 안 큰 자료·많은 픽스처를 응답마다 읽지 않는다(최악 한 응답 4MB).
+UNTRACKED_MAX_BYTES = 262_144      # 파일당
+UNTRACKED_MAX_TOTAL = 4_194_304    # 합계
+UNTRACKED_MAX_FILES = 200
+#: 경고 글에 싣는 새 파일 이름 수 · 이름 길이 — 이름은 사용자 알림과 Claude 맥락에 그대로 나간다.
+UNTRACKED_SHOW = 3
+UNTRACKED_NAME_MAX = 120
+
+
+def untracked_disabled_tests():
+    """Untracked (never added) test files whose content has Pattern A → sorted paths.
+
+    `git diff` omits untracked files, so a `@Disabled` in a new test file showed only after commit, in the
+    session-commit scope (TAMPER-UNTRACKED-1, 2026-12-19). Only regular files are opened: git lists a symlink
+    to a FIFO, and opening it waits forever. `-z` splits names that contain a newline.
+    """
+    if not _IS_GIT_REPO:
+        return []
+    try:
+        result = _git(["ls-files", "--others", "--exclude-standard", "-z"], _REPO_ROOT)
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return []
+    if result.returncode != 0:
+        lines = result.stderr.strip().splitlines()
+        print(f"⚠️  git ls-files failed ({lines[0] if lines else f'rc={result.returncode}'})", file=sys.stderr)
+        return []
+    paths = sorted(p for p in result.stdout.split("\0") if p and _category(p) == "tests")
+    found, total = [], 0
+    for rel in paths[:UNTRACKED_MAX_FILES]:
+        path = os.path.join(_REPO_ROOT, rel)          # ls-files 경로는 실행 폴더(_REPO_ROOT) 기준
+        try:
+            st = os.stat(path)                        # 링크를 따라간다 — 끊긴 링크는 OSError
+            if not stat.S_ISREG(st.st_mode) or st.st_size > UNTRACKED_MAX_BYTES:
+                continue
+            if total + st.st_size > UNTRACKED_MAX_TOTAL:
+                break
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                text = f.read(UNTRACKED_MAX_BYTES + 1)
+        except OSError:
+            continue
+        total += len(text)
+        if detect_pattern_a("".join("+" + line + "\n" for line in text.splitlines())):
+            found.append(rel)
+    return found
+
+
+def _safe_untracked():
+    """`untracked_disabled_tests` 의 어떤 예외도 이 검사만 빼고 끝낸다 — 가드가 죽으면 CI 차단까지 빠진다."""
+    try:
+        return untracked_disabled_tests()
+    except Exception as e:  # noqa: BLE001 — 크래시는 가드 무력화다
+        print(f"⚠️  untracked test check skipped ({type(e).__name__}: {e})", file=sys.stderr)
+        return []
+
+
+def _shown_names(paths):
+    """경고 글에 실을 이름 — 앞 몇 개, 제어 문자는 ?, 길면 자른다."""
+    names = []
+    for p in paths[:UNTRACKED_SHOW]:
+        p = "".join("?" if ord(c) < 32 or ord(c) == 127 else c for c in p)
+        names.append(p if len(p) <= UNTRACKED_NAME_MAX else p[:UNTRACKED_NAME_MAX - 1] + "…")
+    more = f" +{len(paths) - UNTRACKED_SHOW}" if len(paths) > UNTRACKED_SHOW else ""
+    return ", ".join(names) + more
 
 
 def session_base(transcript_path):
@@ -369,14 +438,18 @@ def main():
     test_diff = get_git_diff_tests()
     ci_diffs = get_git_diff_ci_config()
     dep_diffs = get_git_diff_dep_decl()
+    untracked_a = _safe_untracked()        # CI 판정 뒤 — 이 검사가 실패해도 위 결과는 그대로
 
     # A/B/C (test tampering) → warning (return 1); D (CI config) → block (return 2)
     tamper_violations = []
     ci_violations = []
 
     # Pattern A: @Disabled
-    if detect_pattern_a(test_diff):
-        tamper_violations.append(("Pattern A", "@Disabled annotation introduced"))
+    if detect_pattern_a(test_diff) or untracked_a:
+        desc = "@Disabled annotation introduced"
+        if untracked_a:
+            desc += f" (new uncommitted file: {_shown_names(untracked_a)})"
+        tamper_violations.append(("Pattern A", desc))
 
     # Pattern B: Assertion count decreased
     has_pattern_b, count = detect_pattern_b(test_diff)

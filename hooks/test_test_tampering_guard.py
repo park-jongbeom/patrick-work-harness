@@ -127,6 +127,58 @@ class TestTamperingGuard(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("Pattern A", _system_message(out))
 
+    # ── 추적 안 된 새 시험 파일은 확인 A 만 본다 (TAMPER-UNTRACKED-1) ──
+    # `git diff` 는 추적 안 된 파일을 내지 않아, 새 시험 파일의 @Disabled 는 커밋 뒤에야 세션 커밋 경고로 한 번 드러났다.
+    def test_untracked_new_test_file_with_disabled_warns(self):
+        self._write("tests/NewTest.java", "class NewTest {\n  @Disabled\n  void a() { assertTrue(x); }\n}\n")
+        rc, out, err = run_hook(self.repo)
+        self.assertEqual(rc, 0, err)
+        msg = _system_message(out)
+        self.assertIn("Pattern A", msg)
+        self.assertIn("tests/NewTest.java", msg)
+
+    def test_untracked_new_test_file_disabled_in_string_does_not_warn(self):
+        self._write("tests/test_new_example.py",
+                    "def test_x():\n    body = \"@Disabled\"\n    # @Disabled 예제\n    assert body\n")
+        rc, out, err = run_hook(self.repo)
+        self.assertEqual((rc, out.strip()), (0, ""), err)
+
+    def test_untracked_non_test_or_ignored_file_does_not_warn(self):
+        (Path(self.repo) / "src").mkdir()
+        (Path(self.repo) / "tests/gen").mkdir()
+        self._write("src/Main.java", "class Main {\n  @Disabled\n  void a() {}\n}\n")       # 시험 파일이 아니다
+        self._write("tests/gen/GenTest.java", "class GenTest {\n  @Disabled\n  void a() {}\n}\n")
+        self._write(".gitignore", "tests/gen/\n")
+        _git(self.repo, "add", ".gitignore")
+        _git(self.repo, "commit", "-q", "-m", "ignore")
+        rc, out, err = run_hook(self.repo)
+        self.assertEqual((rc, out.strip()), (0, ""), err)
+
+    def test_untracked_asserts_do_not_hide_assert_decrease(self):
+        # 새 파일의 단언 줄이 B 의 「더한 줄」로 세이면 추적된 파일의 단언 감소가 가려진다
+        self._write("tests/FooTest.java", NO_ASSERT_FOO)
+        self._write("tests/BarTest.java", "class BarTest {\n" + "  void t() { assertTrue(a); }\n" * 5 + "}\n")
+        rc, out, err = run_hook(self.repo)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Pattern B", _system_message(out))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO·심볼릭 링크가 없는 OS")
+    def test_untracked_special_files_do_not_hang_or_disable_ci_block(self):
+        # git 은 FIFO 자체는 내지 않지만 그것을 가리키는 링크는 낸다 — 열면 쓰는 쪽을 기다리며 Stop 이 끝나지 않는다.
+        # 권한이 아니라 파일 종류로 막으므로 root 로 도는 컨테이너에서도 같다.
+        os.mkfifo(os.path.join(self.repo, "pipe"))
+        os.symlink("../pipe", os.path.join(self.repo, "tests", "test_pipe.py"))
+        os.symlink("/nonexistent-target", os.path.join(self.repo, "tests", "test_broken.py"))
+        os.symlink("/dev/zero", os.path.join(self.repo, "tests", "test_zero.py"))
+        self._write("docker-compose.yml", "services:\n  app:\n    image: CHANGED\n")
+        proc = subprocess.run(
+            [sys.executable, SCRIPT], cwd=self.repo,
+            env={**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo, "PYTHONIOENCODING": "utf-8"},
+            input="", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.returncode, 2, proc.stderr)          # CI 차단은 그대로
+        self.assertIn("Pattern D", proc.stderr)
+
     # ── Pattern B: assert 라인 감소 → 1 ──
     def test_pattern_b_assert_decrease(self):
         self._write("tests/FooTest.java",
@@ -478,6 +530,16 @@ class TestNonAsciiRepo(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(rc, 0, err)
         self.assertIn("Pattern A", _system_message(out))
+
+    def test_untracked_korean_test_file_with_cp949_pipes(self):
+        # 추적 안 된 한글 이름 새 시험 파일(TAMPER-UNTRACKED-1) — ls-files 출력과 파일 내용을 UTF-8 로 읽어야 한다
+        self._write("tests/새Test.java", "class 새Test { // 새 시험\n  @Disabled\n  void a() {}\n}\n")
+        rc, out, err = self._run(True)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(rc, 0, err)
+        msg = _system_message(out)
+        self.assertIn("Pattern A", msg)
+        self.assertIn("tests/새Test.java", msg)
 
     def test_korean_diff_body_with_cp949_pipes_does_not_crash(self):
         # 노트북 오류 종류 C: 이름은 ASCII 인데 diff 본문의 한글에서 디코딩 실패
