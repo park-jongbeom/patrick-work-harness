@@ -729,6 +729,19 @@ class EngineLint(unittest.TestCase):
         self.assertTrue(loop, "SKILL_DETAIL 의 `§Lane Loop` 절을 못 찾음")
         self.assertIn("**Choices the plan leaves open**", loop.group(0), "자율 레인 예외가 가리키는 선택 규칙이 `§Lane Loop` 에 없음")
 
+    def test_gate_c_runs_only_new_tests_and_stops_before_changing_an_expectation(self):
+        """GATE-C-NEWTEST-1 (2026-12-19) — Gate C 는 이번에 쓰거나 바꾼 시험만 돌린다. 사람 없이 시험을 코드에 맞춰 고치는 길을
+        막는 문장(기대값 변경은 멈춤 · 자율 레인은 막힘)이 다듬다가 빠지지 않게, 옛 「Gate C 는 시험을 돌리지 않는다」가 남지 않게."""
+        gate_c = (ROOT / "skills" / "gate-c" / "SKILL.md").read_text(encoding="utf-8")
+        needed = {"범위": "runs only the tests it wrote or changed", "시험 코드 오류": "An error inside the test code itself",
+                  "기대값은 멈춤": "Changing what a test expects is not settled here", "충돌 이름": "「명세·시험 충돌」",
+                  "멈춤": "and STOP — the user decides which side is wrong", "Gate D 에 남는 것": "stay in Gate D",
+                  "자율 레인": "a plan-settled code fix does not clear is a 막힘", "기록 줄": "새 시험 확인:"}
+        missing = [name for name, text in needed.items() if text not in gate_c]
+        self.assertEqual(missing, [], "gate-c 의 새 시험 실행 규칙에서 빠진 것")
+        found = hits(r"Tests and builds run only in Gate D|Gate C still runs no tests|never inside Gate C",
+                     files=shipped_files() + [ROOT / "README.md"])
+        self.assertEqual(found, [], "옛 「Gate C 는 시험을 돌리지 않는다」 문장:\n" + "\n".join(found))
 
     def test_minimalism_ladder_stays_retired(self):
         found = hits(r"(?i)ponytail|미니멀리즘 래더|0-Ladder|R-4-6", files=skills_and_readme() + [ROOT / "skills" / "SKILL_DETAIL.md"])

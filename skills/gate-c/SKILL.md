@@ -17,6 +17,7 @@ effort: medium
    - The actual changed-file list (state the reason if it differs from the Gate A plan)
    - Per-file key implementation summary (design decisions·core before→after difference)
    - Differences from the Gate A plan and their reasons (if none, "계획 그대로 구현")
+   - `새 시험 확인: 실행 N · 시험 오류 고침 M · 값 어긋남 K` — one line (no new or changed test → `새 시험 확인: 해당 없음`)
 ### Layer 2 documents
 
 If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
@@ -28,7 +29,7 @@ If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DET
 
 4. STOP — await user document review·confirmation (unless a batch run was authorized — see §Batch runs)
 
-> **Tests and builds run only in Gate D** (`npm test` / `pytest` / `./gradlew test`, etc.) — never inside Gate C's own steps.
+> **Gate C runs only the tests it wrote or changed** — once, after Step 1, one file or case at a time (`python3 -m unittest tests.test_x`, `pytest tests/test_x.py`, `npx vitest run src/x.test.ts`, etc.). An error inside the test code itself (a `TypeError`, a bad fixture or import) is fixed here. A new test the planned code fails → fix the code, when the plan sets the value the test expects. **Changing what a test expects is not settled here**: write 「명세·시험 충돌」 with the assertion and the plan line, and STOP — the user decides which side is wrong. The full suite, the build, the run on the code before the change and mutations stay in Gate D. In the autonomous lane do not edit the test either: a failing new test that a plan-settled code fix does not clear is a 막힘.
 > Without a batch authorization, Gate D starts in a separate turn after the user confirms Gate C.
 
 ## Scope of 「구현해라」-like Instructions
