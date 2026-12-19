@@ -161,6 +161,19 @@ class TestCard(CardCase):
         self.run_card("card", "--run")
         self.assertIn("Gate D 표지 없음", " ".join(self.ledger()[0]["flags"]))
 
+    def test_rerun_gate_d_block_values_are_on_the_card(self):
+        """Gate D 를 다시 돌면 재검증 블록의 표지가 카드·원장에 실린다 — 첫 블록의 낡은 FIX-B 가 남지 않는다 (GATE-D-LAST-1)."""
+        self.set_plan(sd=2, fb=1)
+        with open(os.path.join(self.repo, "CURRENT_SESSION.md"), encoding="utf-8") as f:
+            doc = f.read()
+        self.write("CURRENT_SESSION.md", doc + "\n## Gate D 재검증\n\n- self-debug 0회 · FIX-B 0건 · DEP 0건\n")
+        self.run_card("card", "--run")
+        entry = self.ledger()[0]
+        self.assertEqual((entry["self_debug"], entry["fix_b"], entry["dep"]), (0, 0, 0))
+        flags = " ".join(entry["flags"])
+        for needle in ("self-debug", "FIX-B", "Gate D 표지 없음"):
+            self.assertNotIn(needle, flags)
+
     def test_planned_line_budget_overrun_is_flagged(self):
         self.write("src/slug.py", "x = 1\n" * 250)
         self.run_card("card", "--run")

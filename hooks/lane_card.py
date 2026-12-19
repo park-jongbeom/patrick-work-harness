@@ -176,16 +176,10 @@ def append(path, entry):
 
 
 def markers(content):
-    """Gate D 블록의 오류 표지. 없으면 None."""
-    from session_dashboard_parsers import _gate_block
+    """Gate D 블록의 오류 표지. 없으면 None. 블록이 여럿이면 두 표지를 다 가진 가장 새 블록(파서와 같은 함수)."""
+    from session_dashboard_parsers import gate_d_markers
 
-    block = _gate_block(content, "D")[1]
-    found = {}
-    for key, rx in (("self_debug", r"self-debug\s*(\d+)"), ("fix_b", r"FIX-B\s*(\d+)\s*건"),
-                    ("dep", r"DEP\s*(\d+)\s*건")):
-        m = re.search(rx, block)
-        found[key] = int(m.group(1)) if m else None
-    return found
+    return gate_d_markers(content)
 
 
 def run_acceptance(repo, commands, timeout):

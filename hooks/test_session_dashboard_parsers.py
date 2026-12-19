@@ -702,6 +702,67 @@ _LANE_DOC = (
 )
 
 
+def _d_doc(*bodies):
+    """Gate D 블록을 차례로 단 세션 문서. 블록 사이에 다른 Gate 블록을 끼워 `## ` 절단을 함께 본다."""
+    parts = ["# 현재 세션 상태\n\n## Gate A — 계획\n\n- 계획\n"]
+    for i, body in enumerate(bodies):
+        parts.append(f"\n## Gate D — 검증 {i + 1}차\n\n{body}\n")
+        parts.append(f"\n## Gate C — 보강 {i + 1}\n\n- self-debug 9회 · FIX-B 9건 (블록 밖 — 읽지 않는다)\n")
+    return "".join(parts)
+
+
+class TestGateDMarkers(unittest.TestCase):
+    """Gate D 를 다시 돌아 블록이 여럿이면 두 표지를 다 가진 가장 새 블록에서 읽는다 (GATE-D-LAST-1).
+
+    첫 블록만 읽던 때는 재검증에서 줄어든 FIX-B 가 카드·원장에 낡게 남고, 첫 블록에 표지가 없으면 재검증 블록에
+    써도 Gate E 가드가 막았다."""
+
+    OLD = "- self-debug 1회 · FIX-B 2건 · DEP 1건"
+    NEW = "- self-debug 0회 · FIX-B 0건 · DEP 0건"
+
+    def marks(self, doc):
+        m = sdp.gate_d_markers(doc)
+        return (m["self_debug"], m["fix_b"], m["dep"])
+
+    def test_rerun_block_values_win(self):
+        """① 재검증 블록의 값이 남는다."""
+        self.assertEqual(self.marks(_d_doc(self.OLD, self.NEW)), (0, 0, 0))
+
+    def test_markers_only_in_rerun_block_count_as_recorded(self):
+        """② 첫 블록에 표지가 없어도 재검증 블록에 있으면 기록이다(옛 동작은 거짓 → Gate E 가드가 막았다)."""
+        doc = _d_doc("- 시험 통과", self.NEW)
+        self.assertTrue(sdp.gate_d_recorded(doc))
+        self.assertEqual(self.marks(doc), (0, 0, 0))
+
+    def test_rerun_block_without_markers_falls_back(self):
+        """③ 재검증 블록에 표지가 없으면 앞 블록 값 — 새 정지를 만들지 않는다."""
+        doc = _d_doc(self.OLD, "- 재검증: 시험 통과")
+        self.assertTrue(sdp.gate_d_recorded(doc))
+        self.assertEqual(self.marks(doc), (1, 2, 1))
+
+    def test_partial_rerun_block_does_not_mix_rounds(self):
+        """③' 재검증 블록에 표지가 하나뿐이면 세 값 모두 앞 블록 것 — 한 결과에 두 회차가 섞이지 않는다."""
+        self.assertEqual(self.marks(_d_doc(self.OLD, "- self-debug 0회")), (1, 2, 1))
+
+    def test_single_block_unchanged(self):
+        """④ 블록 하나는 옛 동작과 같다(블록 안 첫 일치)."""
+        doc = _d_doc("- self-debug 3회\n- FIX-B 1건 · DEP 2건\n- 최종: FIX-B 0건")
+        self.assertEqual(self.marks(doc), (3, 1, 2))
+        self.assertTrue(sdp.gate_d_recorded(doc))
+
+    def test_nothing_to_read_is_none_without_error(self):
+        """⑤ 블록 없음·None·빈 글·본문 없는 블록 — 모두 None, 예외 없음(가드가 죽으면 통과로 보인다)."""
+        for doc in (None, "", "# 제목\n\n- self-debug 0회 · FIX-B 0건\n", "## Gate D — 검증\n", _d_doc("")):
+            with self.subTest(doc=doc):
+                self.assertEqual(self.marks(doc), (None, None, None))
+                self.assertFalse(sdp.gate_d_recorded(doc))
+
+    def test_newest_complete_block_among_three(self):
+        """⑥ 블록 셋에서 두 표지를 다 가진 것은 가운데뿐 → 가운데 값."""
+        doc = _d_doc("- 시험 통과", self.NEW.replace("0건 · DEP", "3건 · DEP"), "- FIX-B 5건")
+        self.assertEqual(self.marks(doc), (0, 3, 0))
+
+
 class TestParseLaneDecision(unittest.TestCase):
     """레인 판정 블록 (S6, 2026-10-22).
 

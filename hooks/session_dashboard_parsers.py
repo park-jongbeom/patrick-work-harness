@@ -859,8 +859,37 @@ def gate_d_recorded(content):
     gate-d 가 두 표지를 Gate D 블록에 쓰게 하고(루프를 안 돌았으면 `self-debug 0회`), error-topics 가드도 같은 표지를
     읽는다. 쓰는 곳: lane-scope-guard(자율 레인 Gate E 진입), gate-e-sync-guard(✅E 를 쓴 대화, 2026-10-28).
     """
-    block = _gate_block(content or "", "D")[1]
-    return bool(re.search(r"self-debug\s*\d+", block) and re.search(r"FIX-B\s*\d+\s*건", block))
+    found = gate_d_markers(content)
+    return found["self_debug"] is not None and found["fix_b"] is not None
+
+
+#: Gate D 표지 — (키, 정규식). gate-d 가 쓰고 가드·카드·원장·error-topics 가드가 읽는다.
+_GATE_D_MARKERS = (("self_debug", r"self-debug\s*(\d+)"), ("fix_b", r"FIX-B\s*(\d+)\s*건"),
+                   ("dep", r"DEP\s*(\d+)\s*건"))
+
+
+def gate_d_markers(content):
+    """Gate D 표지 → `{"self_debug", "fix_b", "dep"}` (못 찾으면 None).
+
+    Gate D 를 다시 돌면 `## Gate D` 블록이 여럿이다. 아래(새) 블록부터 `self-debug`·`FIX-B` 를 **둘 다** 가진 첫 블록
+    하나에서 세 값을 읽는다 — 한 결과에 다른 회차의 값이 섞이지 않는다. 그런 블록이 없으면 첫 블록(옛 동작). 첫 블록만
+    읽으면 재검증에서 바뀐 수가 카드·원장에 낡게 남고, 첫 블록에 표지가 없을 때 Gate E 가드가 막았다(GATE-D-LAST-1).
+    마지막 블록만 읽지 않는 것은 재검증 블록에 표지를 빠뜨렸을 때 새 정지를 만들지 않으려는 것이다.
+    """
+    content = content or ""
+    heads = list(re.finditer(r"^##\s+Gate D[^\n]*\n", content, re.MULTILINE))
+    blocks = []
+    for h in heads:
+        rest = content[h.end():]
+        nxt = re.search(r"^##\s+", rest, re.MULTILINE)
+        blocks.append(rest[: nxt.start()] if nxt else rest)
+    both = [b for b in blocks if re.search(_GATE_D_MARKERS[0][1], b) and re.search(_GATE_D_MARKERS[1][1], b)]
+    block = both[-1] if both else (blocks[0] if blocks else "")
+    found = {}
+    for key, rx in _GATE_D_MARKERS:
+        m = re.search(rx, block)
+        found[key] = int(m.group(1)) if m else None
+    return found
 
 
 def parse_lane_decision(content):
