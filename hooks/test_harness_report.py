@@ -29,6 +29,16 @@ import report_metrics  # noqa: E402
 GUARD = "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/lane-scope-guard.py\""
 TEST_GUARD = "python3 /home/u/.claude/hooks/patrick-work-harness/test-write-guard.py"
 SOURCE_GUARD = "python3 \"${CLAUDE_PROJECT_DIR}/../plans/hooks/master-plan-stale-guard.py\""
+TAMPER = "python3 /home/u/.claude/hooks/patrick-work-harness/test-tampering-guard.py"
+#: 변조 가드 경고 끝의 안내문(앞 두 줄은 빈 줄과 제목) — 뒤 두 줄이 훅에 그대로 있는지는 시험이 본다
+TAMPER_GUIDE = ["", "💡 Guidance:",
+                "  - Pattern A/B/C in test files: Likely reward-hacking. Revert and re-implement.",
+                "  - [이번 세션 커밋]: already committed in this session — shown once; review the commit."]
+
+
+def tamper_warning(*violations):
+    """변조 가드 경고의 꼴(`test-tampering-guard.py` 의 lines) — 꼬리표 없는 첫 줄, 위반 줄, 늘 붙는 안내문."""
+    return "\n".join(["⚠️  REWARD-HACKING PATTERNS DETECTED:", ""] + [f"  {p}: {d}" for p, d in violations] + TAMPER_GUIDE)
 
 
 def user(text, ts="2026-10-23T10:00:00Z", **extra):
@@ -192,6 +202,50 @@ class TestHookDecisions(ReportCase):
         self.assertEqual(hr.NOTICE_OWNERS.get("DOCKER-GUARD"), "docker-command-guard.py")
         self.assertEqual(hr.NOTICE_OWNERS.get("GATE-A-SYNC"), "gate-a-sync-guard.py")
         self.assertTrue(all(v in hr.ENGINE_HOOKS for v in hr.NOTICE_OWNERS.values()))
+
+    def test_untagged_tamper_warning_joins_its_hook_row(self):
+        """변조 가드 경고는 꼬리표가 없고 Stop 알림이라 명령도 없다 — 첫 줄 글귀로 주인을 찾아, 알림·맥락(목록꼴)·실행 시간이
+        한 행이 된다. 전에는 「(기타) Stop」에 들어 변조 가드 행이 발동 0 이었다(REPORT-TAMPER-NOTICE-1)."""
+        text = tamper_warning(("Pattern B", "Assertion lines decreased by 2"))
+        self.session([hook("hook_system_message", "Stop", "", content=text),
+                      hook("hook_additional_context", "Stop", "", content=[text]),
+                      {"type": "system", "subtype": "stop_hook_summary", "hookInfos": [{"command": TAMPER, "durationMs": 200}]}])
+        row = self.rows()["s1"]
+        self.assertEqual(row["guards"]["test-tampering-guard.py"],
+                         {"notice": 1, "context": 1, "fired": 2, "ms_median": 200, "ms_max": 200})
+        self.assertNotIn("Stop", row["guards"])
+        self.assertEqual(row["max_repeat_notice"]["owner"], "test-tampering-guard.py")
+
+    def test_untagged_notice_heads_are_still_in_their_hooks(self):
+        """주인을 글귀로 찾으므로, 훅의 글귀가 바뀌면 보고서가 다시 조용히 이벤트 이름으로 센다 — 여기서 실패해야 한다.
+        시험의 변조 경고(`tamper_warning`)가 흉내 내는 안내문 두 줄도 훅에 그대로 있어야 아래 글귀 셈 시험이 뜻이 있다."""
+        for head, owner in hr.UNTAGGED_NOTICES.items():
+            self.assertIn(owner, hr.ENGINE_HOOKS)
+            with open(os.path.join(HERE, owner), encoding="utf-8") as f:
+                self.assertIn(head, f.read())
+        with open(os.path.join(HERE, "test-tampering-guard.py"), encoding="utf-8") as f:
+            source = f.read()
+        for line in TAMPER_GUIDE[2:]:
+            self.assertIn(json.dumps(line, ensure_ascii=False), source)
+
+    def test_tamper_notice_phrases_count_violation_lines_not_the_guidance(self):
+        """안내문에 「Pattern A/B/C」와 「[이번 세션 커밋]:」이 늘 있다 — 위반 줄만 센다. 안내문 글귀로 세던 동안 세션 커밋
+        경고 수가 모든 변조 경고 수와 같았다(실제 기록 세션 셋에서 3=3 · 4=4 · 4=4)."""
+        cases = {"work_a": (("Pattern A", "@Disabled annotation introduced"),),
+                 "work_b": (("Pattern B", "Assertion lines decreased by 2"),),
+                 "commit_a": (("Pattern A", "[이번 세션 커밋 abc1234..HEAD] @Disabled annotation introduced"),)}
+        for sid, violations in cases.items():
+            self.session([hook("hook_system_message", "Stop", "", content=tamper_warning(*violations))], sid=sid)
+        special = {sid: (r["special"]["tamper_pattern_a"], r["special"]["tamper_session_commit"])
+                   for sid, r in self.rows().items()}
+        self.assertEqual(special, {"work_a": (1, 0), "work_b": (0, 0), "commit_a": (1, 1)})
+
+    def test_pattern_a_prediction_counts_pattern_a_warnings(self):
+        """TAMPER-ANNOT-1 확인 시점은 「Pattern A 경고 10회」 — 예측표가 「셀 수 없음」 대신 이 수를 센다."""
+        self.session([hook("hook_system_message", "Stop", "", content=tamper_warning(("Pattern A", "@Disabled annotation introduced"))),
+                      hook("hook_system_message", "Stop", "", content=tamper_warning(("Pattern B", "Assertion lines decreased by 1")))])
+        prefix, count, target, _ = next(m for m in hr.METRICS if m[0].startswith("시험 변조 가드는 어노테이션 자리의"))
+        self.assertEqual((count(list(self.rows().values())), target), (1, 10))
 
     def test_one_broken_session_does_not_stop_the_report(self):
         self.session([user("ok")], sid="good")

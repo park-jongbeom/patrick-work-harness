@@ -71,8 +71,11 @@ HOOK_BLOCKED = re.compile(r"^PreToolUse:\w+ hook error: ")
 COMMAND_NAME = re.compile(r"<command-name>/(?:[\w-]+:)?([\w-]+)</command-name>")
 AUTO_MODE_DENIAL = "denied by the Claude Code auto mode classifier"
 SAFETY_DENIAL = "denied by a built-in Claude Code safety check"
-#: 알림 본문에서 따로 셀 문구 — DECISION_LOG 예측이 이 수를 기다린다
-SPECIAL_NOTICES = {"tamper_session_commit": "이번 세션 커밋", "comprehension_earlier_plan": "이전 계획의 미답 질문"}
+#: 알림 본문에서 따로 셀 문구 — DECISION_LOG 예측이 이 수를 기다린다. 변조 가드 경고 끝의 안내문에는 「Pattern A/B/C」와
+#: 「[이번 세션 커밋]:」이 늘 들어 있어, 글귀는 위반 줄의 꼴(`  {pattern}: …`, `[이번 세션 커밋 {해시}..HEAD]`)로 잡는다
+#: — 안내문 글귀로 세던 동안 세션 커밋 경고 수가 모든 변조 경고 수와 같았다(REPORT-TAMPER-NOTICE-1)
+SPECIAL_NOTICES = {"tamper_session_commit": "[이번 세션 커밋 ", "comprehension_earlier_plan": "이전 계획의 미답 질문",
+                   "tamper_pattern_a": "  Pattern A: "}
 SKILL_BODY = re.compile(r"^Base directory for this skill: (\S+)")
 #: 같은 스킬을 같은 내용으로 다시 부르면 본문 대신 붙는 한 줄(2.1.312·2.1.319 실제 기록) — 인자를 주거나 직접 입력하면 본문이 다시 실린다.
 #: 압축으로 앞 본문이 빠진 뒤에는 「was loaded earlier …」 로 온다(2.1.322~2.1.345) — 이 서버의 Gate 안내 402건 중 236건(2026-12-14)
@@ -240,14 +243,21 @@ def _notice_owners():
 
 
 NOTICE_OWNERS = {**_notice_owners(), **{tag: name for name, tag in RETIRED_HOOKS.items() if tag}}
+#: 꼬리표 없는 엔진 알림의 첫 줄 글귀 → 그 알림을 내는 훅. Stop 알림에는 명령도 없어, 이 표가 없으면 이벤트 이름 「Stop」으로
+#: 다른 훅처럼 세진다(변조 가드 경고 11회가 「(기타) Stop」에 들었다, REPORT-TAMPER-NOTICE-1). 글귀가 훅 파일에 있는지 시험이 본다.
+UNTAGGED_NOTICES = {"REWARD-HACKING PATTERNS DETECTED": "test-tampering-guard.py"}
 
 
 def guard_name(command="", content="", fallback=""):
     names = PY_NAME.findall(command or "")
     if names:
         return names[-1]
-    tag = NOTICE_TAG.match((content or "").strip())
-    return NOTICE_OWNERS.get(tag.group(1), tag.group(1)) if tag else (fallback or "?")
+    text = (content or "").strip()
+    tag = NOTICE_TAG.match(text)
+    if tag:
+        return NOTICE_OWNERS.get(tag.group(1), tag.group(1))
+    first = text.splitlines()[0] if text else ""
+    return next((owner for head, owner in UNTAGGED_NOTICES.items() if head in first), fallback or "?")
 
 
 def parse_output(stdout):
