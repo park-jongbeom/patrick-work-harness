@@ -77,6 +77,25 @@ def gate(letter):
     return assistant(tools=[("g" + letter, "Skill", {"skill": "gate-" + letter})])
 
 
+_FEEDBACK_HOME = {}
+
+
+def setUpModule():
+    """로컬 보고서(`hr.main`)는 이 PC 의 사용 요약 상태 파일을 읽는다 — 시험이 진짜 상태를 읽어 PC 마다 결과가 달라지지 않게
+    빈 폴더로 돌린다. 상태가 필요한 시험은 각자 폴더를 만든다(REPORT-LOCAL-SEGMENT-1)."""
+    _FEEDBACK_HOME["old"] = os.environ.get("HARNESS_FEEDBACK_HOME")
+    _FEEDBACK_HOME["dir"] = tempfile.mkdtemp()
+    os.environ["HARNESS_FEEDBACK_HOME"] = _FEEDBACK_HOME["dir"]
+
+
+def tearDownModule():
+    if _FEEDBACK_HOME.get("old") is None:
+        os.environ.pop("HARNESS_FEEDBACK_HOME", None)
+    else:
+        os.environ["HARNESS_FEEDBACK_HOME"] = _FEEDBACK_HOME["old"]
+    shutil.rmtree(_FEEDBACK_HOME.get("dir", ""), ignore_errors=True)
+
+
 class ReportCase(unittest.TestCase):
 
     def setUp(self):
@@ -1397,6 +1416,34 @@ class TestLaneLedgers(ReportCase):
         self.assertRegex(md, r"\| 이 PC \| repo \| 4\(1\) \| 1 \| 0 \| 1 \| 2 \| 1·1\(2\) \| \d \| 1 \| 2026-11-01~2026-11-30 \|")
         self.assertIn("합계 카드 4 · 「심각」 1 · 후속 수정이 있던 카드 2", md)
 
+    def test_local_ledger_prediction_counts_cards_after_this_pc_saw_the_release(self):
+        """로컬 원장 요약에도 이 PC 의 `versions_seen` 을 단다 — 판 시각이 없으면 결정일부터 세어 설치 전 카드가 들었다
+        (REPORT-LOCAL-SEGMENT-1). 카드: 11-01 · 11-05 · 11-10 · 11-30, 결정 11-02 가 실린 1.21.0 을 처음 본 것은 11-08."""
+        repo = self.repo()
+        self.session([user("자율 레인 승인", cwd=repo)])
+        aux = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, aux, True)
+        log = os.path.join(aux, "DECISION_LOG.md")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("### [2026-11-02] 사전 등록 — 자율 레인의 판정 지표·예측·중단 규칙 (첫 자율 과제 전에 커밋)\n- **결과**:\n")
+        with open(os.path.join(aux, "CHANGELOG.md"), "w", encoding="utf-8") as f:
+            f.write("# Changelog\n\n## [1.21.0] - 2026-11-02\n\n## [1.20.0] - 2026-11-01\n")
+
+        def count():
+            out = os.path.join(aux, "out")
+            with contextlib.redirect_stdout(io.StringIO()):
+                hr.main(["--projects-dir", self.root, "--out", out, "--decision-log", log])
+            with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+                return int(re.search(r"\| 2026-11-02 \| 사전 등록 — 자율 레인의[^|]*\| (\d+) \| 20 \|", f.read()).group(1))
+
+        self.assertEqual(count(), 3)                             # 상태 파일이 없으면 결정일(11-02)부터
+        home = os.path.join(aux, "feedback")
+        os.makedirs(home)
+        with open(os.path.join(home, "state.json"), "w", encoding="utf-8") as f:
+            json.dump({"versions_seen": {"1.20.0": "2026-10-01T00:00:00Z", "1.21.0": "2026-11-08T00:00:00Z"}}, f)
+        with mock.patch.dict(os.environ, {"HARNESS_FEEDBACK_HOME": home}):
+            self.assertEqual(count(), 2)                         # 11-08 뒤 카드(11-10 · 11-30)만
+
 
 class TestVersionSegments(ReportCase):
     """갱신 전에 연 대화를 갱신 뒤에도 이어 쓰면, 갱신 뒤 부분만 따로 센 행을 만든다 (2026-11-12 — 받은 자료의 하네스 대화 둘이
@@ -1444,6 +1491,83 @@ class TestVersionSegments(ReportCase):
         self.assertIn("세션 1개", md)
         alone = hr.render({**data, "sessions": [r for r in data["sessions"] if not r.get("segment")]}, None, "x", "")
         self.assertEqual(md.count("`s1`"), alone.count("`s1`"))       # 부분 행은 어느 표에도 다시 나오지 않는다
+
+
+class TestLocalVersionRows(ReportCase):
+    """이 PC 의 대화 기록으로 만드는 보고서도 사용 요약 상태 파일의 `versions_seen` 으로 판 설치 뒤만 예측에 센다
+    (REPORT-LOCAL-SEGMENT-1, 2026-12-19 — 판 정보가 없어 설치 전 오경고 8건이 TAMPER-ANNOT-1 의 수로 들었다)."""
+
+    PATTERN_A = ("Pattern A", "@Disabled annotation introduced")
+
+    def setUp(self):
+        super().setUp()
+        self.aux = tempfile.mkdtemp()                            # 대화 기록 폴더 밖 — 출력의 sessions.jsonl 을 대화로 읽지 않게
+        self.addCleanup(shutil.rmtree, self.aux, True)
+
+    def warn(self, ts):
+        return {**hook("hook_system_message", "Stop", "", content=tamper_warning(self.PATTERN_A)), "timestamp": ts}
+
+    def state(self, data):
+        home = os.path.join(self.aux, "feedback")
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, "state.json"), "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+        return mock.patch.dict(os.environ, {"HARNESS_FEEDBACK_HOME": home})
+
+    def report(self, *extra):
+        """TAMPER-ANNOT-1 제목의 결정(12-18)과 그것이 실린 2.0.0 — git 이 없는 폴더라 CHANGELOG 날짜로 판을 찾는다."""
+        docs = os.path.join(self.aux, "docs")
+        os.makedirs(docs, exist_ok=True)
+        log = os.path.join(docs, "DECISION_LOG.md")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("### [2026-12-18] 시험 변조 가드는 어노테이션 자리의 `@Disabled` 만 잡는다 (TAMPER-ANNOT-1)\n- **결과**:\n")
+        with open(os.path.join(docs, "CHANGELOG.md"), "w", encoding="utf-8") as f:
+            f.write("# Changelog\n\n## [2.0.0] - 2026-12-18\n\n## [1.40.3] - 2026-12-17\n")
+        out = os.path.join(self.aux, "out")
+        with contextlib.redirect_stdout(io.StringIO()):
+            hr.main(["--out", out, "--decision-log", log, *(extra or ("--projects-dir", self.root)), "--since", "2026-12-01"])
+        with open(os.path.join(out, "report.md"), encoding="utf-8") as f:
+            md = f.read()
+        with open(os.path.join(out, "sessions.jsonl"), encoding="utf-8") as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+        m = re.search(r"\| 2026-12-18 \| 시험 변조 가드는 [^|]*\| (\d+) \| 10 \|", md)
+        return int(m.group(1)), md, rows, out
+
+    def sessions(self):
+        # s1 — 상태 기록 뒤(1.40.3 을 깐 뒤) 시작, 도중에 2.0.0 을 봤다: 경고 하나는 그 전, 하나는 그 뒤
+        self.session([user("시작", ts="2026-12-18T01:00:00Z"), self.warn("2026-12-18T05:00:00Z"),
+                      user("뒤", ts="2026-12-18T07:00:00Z"), self.warn("2026-12-18T07:00:05Z")], sid="s1")
+        # s2 — 이 PC 가 판을 기록하기 전에 시작: 판을 몰라 결정일로 센다(받은 기록처럼 버리지 않는다)
+        self.session([user("옛", ts="2026-12-16T23:00:00Z"), self.warn("2026-12-18T00:20:00Z")], project="-w-proj-b", sid="s2")
+
+    SEEN = {"versions_seen": {"1.40.3": "2026-12-17T00:00:00Z", "2.0.0": "2026-12-18T06:45:00Z"}}
+
+    def test_local_report_counts_only_after_this_pc_saw_the_release(self):
+        self.sessions()
+        self.assertEqual(self.report()[0], 3)                    # 상태 파일이 없으면 지금처럼 결정일 뒤 세션 전체
+        with self.state(self.SEEN):
+            count, md, rows, out = self.report()
+        self.assertEqual(count, 2)                               # s1 의 2.0.0 뒤 부분 1 + s2(결정일) 1
+        self.assertIn("이 PC 의 보고서면 결정일 뒤 활동했는지로 센다", md)
+        by = {(r["session"], r.get("segment")): r for r in rows}
+        self.assertEqual(set(by), {("s1", None), ("s1", "2.0.0"), ("s2", None)})
+        self.assertEqual((by[("s1", None)]["engine_at_start"], by[("s1", "2.0.0")]["engine_at_start"]), ("1.40.3", "2.0.0"))
+        self.assertNotIn("engine_at_start", by[("s2", None)])    # 값이 None 인 키를 달면 결정일 경로를 벗어나 빠진다
+        # 이 sessions.jsonl 을 다른 곳에서 `--sessions` 로 읽어도 세션 예측은 같다
+        copy = os.path.join(self.aux, "copy.jsonl")
+        shutil.copy(os.path.join(out, "sessions.jsonl"), copy)
+        self.assertEqual(self.report("--sessions", copy)[0], 2)
+
+    def test_broken_state_reads_as_no_state(self):
+        self.sessions()
+        for broken in ("{not json", {"versions_seen": ["1.40.3"]}, ["versions_seen"]):
+            with self.state(broken):
+                self.assertEqual(hr.feedback_versions_seen(), {})
+                count, _, rows, _ = self.report()
+            self.assertEqual(count, 3)
+            self.assertFalse(any("engine_at_start" in r or r.get("segment") for r in rows))
+        with self.state(self.SEEN):                              # 환경 변수는 부를 때 읽는다 — 들여온 뒤 바꿔도 닿는다
+            self.assertEqual(hr.feedback_versions_seen(), self.SEEN["versions_seen"])
 
 
 class TestPredictionsAfterTheUpdate(ReportCase):

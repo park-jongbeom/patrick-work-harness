@@ -195,15 +195,6 @@ def note_version(state, now):
     return True
 
 
-def engine_at(first, seen):
-    """세션이 시작할 때 이미 깔려 있던 엔진 버전 — 시작보다 먼저 처음 본 버전 중 가장 늦은 것. 모르면 None."""
-    best = None
-    for version, t in (seen or {}).items():
-        if (t or "")[:19] <= (first or "")[:19] and (best is None or t > seen[best]):
-            best = version
-    return best
-
-
 #: 보내기 전에 지우는 것 — 받은 행의 알림 문구에 고객 문서 이름이, folder 칸에 PC 사용자·고객 폴더 이름이 실려 왔다(2026-11-10).
 #: 이 PC 의 로컬 보고서는 그대로 두고 받는 서버로 가는 행에서만 지운다. 하네스 문서 이름은 판단에 쓰여 남긴다.
 PATH_TOKEN = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/,;()\[\]「」『』\"'`]+){2,}[\\/]?")
@@ -313,7 +304,9 @@ def send(rows, reason, address, dry_run=False, now=None):
     note_version(probe, now)                        # 훅이 아직 한 번도 안 돈 수동 전송에서도 지금 버전이 들어간다
     seen = probe["versions_seen"]
     ledgers = lane_ledgers(rows)                    # 행의 작업 폴더로 찾으므로 행을 지우기 전에
-    rows = [{**shareable(r), "engine_at_start": engine_at(r.get("first"), seen)} for r in rows] + segment_rows(rows, seen)
+    import harness_report as hr                     # 세션 시작 판은 로컬 보고서와 같은 함수로 정한다
+
+    rows = [{**shareable(r), "engine_at_start": hr.engine_at(r.get("first"), seen)} for r in rows] + segment_rows(rows, seen)
     meta = {"_meta": {"pc": pc, "sent_at": _iso(now), "reason": reason, "engine_version": _engine_version(),
                       "versions_seen": seen, "sessions": len(rows), "keep_days": KEEP_DAYS, "lane_ledgers": ledgers}}
     summary = f"{reason} · 세션 {len(rows)}개 → {host}:{folder}/{name}"

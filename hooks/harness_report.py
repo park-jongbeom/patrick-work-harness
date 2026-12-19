@@ -1226,6 +1226,48 @@ def version_segments(path, row, seen):
     return out
 
 
+def engine_at(first, seen):
+    """세션이 시작할 때 이미 깔려 있던 엔진 버전 — 시작보다 먼저 처음 본 버전 중 가장 늦은 것. 모르면 None."""
+    best = None
+    for version, t in (seen or {}).items():
+        if (t or "")[:19] <= (first or "")[:19] and (best is None or t > seen[best]):
+            best = version
+    return best
+
+
+def feedback_versions_seen():
+    """이 PC 의 사용 요약 훅이 판마다 처음 본 시각(`state.json` 의 `versions_seen`) — 없거나 읽지 못하면 {}.
+    환경 변수는 부를 때마다 읽는다 — 시험이 바꾼 상태 폴더가 이미 들여온 모듈에도 닿게."""
+    home = os.environ.get("HARNESS_FEEDBACK_HOME") or os.path.join(os.path.expanduser("~"), ".claude", "harness-feedback")
+    try:
+        with open(os.path.join(home, "state.json"), encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    seen = state.get("versions_seen") if isinstance(state, dict) else None
+    return seen if isinstance(seen, dict) else {}
+
+
+def local_version_rows(sessions, projects_dir, seen):
+    """이 PC 의 대화 기록 행에 받은 기록과 같은 판 정보를 단다 → 덧붙일 부분 행들 (REPORT-LOCAL-SEGMENT-1, 2026-12-19).
+
+    로컬 보고서의 행에는 판 칸이 없어 예측표가 결정일 뒤에 활동한 세션을 통째로 셌다 — 설치 전 오경고 8건이 TAMPER-ANNOT-1 의
+    수로 들었다. 판을 모르는 행(이 PC 가 판을 기록하기 전에 시작)은 `engine_at_start` 키를 달지 않는다 — 키가 있으면 값이
+    None 이어도 `_rows_after` 가 부분 행만 보므로 옛 세션이 빠진다. 키가 없으면 지금처럼 결정일로 센다."""
+    out = []
+    for row in sessions:
+        at = engine_at(row.get("first"), seen)
+        if at is None:
+            continue
+        row["engine_at_start"] = at
+        try:
+            for seg in version_segments(os.path.join(projects_dir, row["folder"], row["session"] + ".jsonl"), row, seen):
+                out.append({**seg, "engine_at_start": seg["segment"]})
+        except Exception:  # 낯선 기록 하나가 보고서를 멈추면 안 된다 — 그 세션의 부분 행만 빠진다
+            continue
+    return out
+
+
 def load_sessions(paths, since=None):
     """다른 컴퓨터의 `--out` 이 남긴 sessions.jsonl 을 읽는다. 실제 작업이 노트북에서 돌고 대화 기록은 거기에만 있어서,
     집계는 노트북에서 하고 예측 대조는 DECISION_LOG 가 있는 이 저장소에서 한다(2026-11-05)."""
@@ -1318,7 +1360,8 @@ def shipped_versions(decision_log):
 
 def _rows_after(sessions, shipped, date, releases):
     """결정이 실린 뒤의 행만. 세션마다 하나: 그 버전 이상에서 시작한 세션은 전체 행, 아니면 그 버전 이상을 처음 본 뒤의
-    부분 행(segment) 중 가장 이른 것. 갱신 시각이 없는 행(이 서버의 기록)은 결정일로 거른다."""
+    부분 행(segment) 중 가장 이른 것. `engine_at_start` 키가 없는 행(갱신 시각을 모르는 PC, 이 PC 의 상태 기록 전에 시작한
+    세션)은 결정일로 거른다."""
     groups = collections.defaultdict(list)
     for r in sessions:
         groups[r.get("session") or id(r)].append(r)
@@ -1764,7 +1807,7 @@ def render(data, progress, projects_dir, since, ledgers=None):
     if progress is not None:
         lines += ["", "## DECISION_LOG 대기 예측의 진행", ""]
         if any("engine_at_start" in r for r in sessions):
-            lines += ["- 갱신 시각이 기록된 PC 의 세션은 그 결정이 든 릴리스 뒤에 시작한 세션만 센다(기록 전에 시작한 세션은 버전을 몰라 세지 않는다). 나머지는 결정일 뒤 활동한 세션.", ""]
+            lines += ["- 갱신 시각이 기록된 PC 의 세션은 그 결정이 든 릴리스 뒤에 시작한 세션만 센다(기록 전에 시작한 세션은 받은 기록이면 세지 않고, 이 PC 의 보고서면 결정일 뒤 활동했는지로 센다). 나머지는 결정일 뒤 활동한 세션.", ""]
         if any(p.get("undated") for p in progress):
             lines += ["- 카드도 그 PC 가 그 릴리스를 처음 본 뒤의 것만 센다. 카드 시각을 보내지 않은 옛 판의 카드는 「시각 모름 최대 N」으로 "
                       "따로 적는다 — 그 PC 를 갱신하면 다음 전송부터 갈린다.", ""]
@@ -1800,6 +1843,10 @@ def main(argv=None):
         data = collect(args.projects_dir, since=args.since or None, include_tmp=args.include_tmp)
         source = args.projects_dir
         ledgers = lane_ledger_summaries(data["sessions"])
+        seen = feedback_versions_seen()         # 받은 기록처럼 그 판 설치 뒤만 예측에 센다 — 상태 파일이 없으면 지금과 같다
+        if seen:
+            data["sessions"] += local_version_rows(data["sessions"], args.projects_dir, seen)
+            ledgers = [{**s, "versions_seen": seen} for s in ledgers]
     decision_log = args.decision_log or os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
     changelog = os.path.join(os.path.dirname(os.path.abspath(decision_log)), "CHANGELOG.md")
     progress = (prediction_progress(decision_log, data["sessions"], changelog=changelog, ledgers=ledgers)
@@ -1810,7 +1857,7 @@ def main(argv=None):
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
     with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
         f.write(render(data, progress, source, args.since, ledgers=ledgers))
-    print(f"보고서: {os.path.join(out, 'report.md')} (세션 {len(data['sessions'])}개)")
+    print(f"보고서: {os.path.join(out, 'report.md')} (세션 {sum(1 for r in data['sessions'] if not r.get('segment'))}개)")
     alerts = trend_alerts(weekly_trend(data["sessions"]))       # 받은 기록으로 보고서를 만들 때 바로 보이게
     print("\n".join(["주간 추이 알림:"] + alerts) if alerts else "주간 추이 알림 없음")
     cands = engine_candidates(data["sessions"])      # 표시만 하고 모으는 단계가 없었다(ENGINE-CAND-1-a-1) — 받을 때 바로 보이게
