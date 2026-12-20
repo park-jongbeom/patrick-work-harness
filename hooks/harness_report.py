@@ -503,7 +503,8 @@ def read_session(path):
     # 맨 위에 나왔다(2026-12-09 받은 기록, FUTURE-TS-1). 그 줄의 일은 그대로 센다.
     future = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S")
     gate_calls, blocked = set(), 0                  # 훅이 막은 Gate 호출(2026-11-10)
-    fresh, fresh_calls, review_calls, review_usage, notified = collections.Counter(), {}, set(), {}, {}
+    # review_calls 는 넣은 순서를 지키는 사전이다 — 집합이면 토큰·시간 목록 순서가 실행(해시 시드)마다 달랐다(REVIEW-ORDER-1)
+    fresh, fresh_calls, review_calls, review_usage, notified = collections.Counter(), {}, {}, {}, {}
     # 검토 회차마다 기록 하나 — 집합으로 모으면 같은 글의 기록이 회차 여럿에서 하나로 줄었다(2026-11-17: 발동 24회에 기록 8개).
     fresh_rounds = []                               # [판정, 기록 또는 None] — 실행 결과가 온 순서
     current_round = None
@@ -657,7 +658,7 @@ def read_session(path):
                         fresh_calls[tid] = "--force" in str(inp.get("command", ""))
                         fresh_cmds[tid] = str(inp.get("command", ""))
                     elif name in ("Agent", "Task") and str(inp.get("prompt", "")).lstrip().startswith(FRESH_MARKER):
-                        review_calls.add(tid)
+                        review_calls[tid] = None
                     if name in WRITE_TOOLS or name == "Bash":      # 셸로 쓴 기록도 센다 — 읽기만 한 명령은 빈 목록이다
                         for written in _written_texts(name, inp)[1]:
                             for m in (FRESH_RECORD_SCRIPT if name == "Bash" else FRESH_RECORD).finditer(written):

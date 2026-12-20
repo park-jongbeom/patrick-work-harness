@@ -747,8 +747,31 @@ class TestFreshReviewTraces(ReportCase):
         self.assertEqual((f["fired"], f["forced"], f["not_run"], f["failed"]), (1, 1, 1, 1))
         self.assertNotIn("unknown", f)                                    # 파일 이름을 grep 한 것은 실행이 아니다
         self.assertEqual(f["reviews"], 2)
-        self.assertEqual((sorted(f["tokens"]), sorted(f["ms"])), ([40000, 100000], [180000, 360000]))
+        self.assertEqual((f["tokens"], f["ms"]), ([100000, 40000], [360000, 180000]))   # 부른 순서: r1 → r2
         self.assertEqual(f["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0"])   # 자리표시 줄은 기록이 아니다
+
+    def test_review_usage_keeps_call_order(self):
+        """REVIEW-ORDER-1 — 검토 호출 ID 를 집합에 모아 토큰·시간 목록 순서가 해시 시드마다 달랐다. 호출 12개면 집합 순서가 우연히
+        부른 순서와 같을 일이 거의 없다. 토큰은 크기순이 아니다 — 정렬로 고쳐도 이 시험에 걸린다. r06 은 사용량이 없어 개수에만 든다."""
+        tokens = [7, 3, 11, 1, 9, 5, 0, 12, 2, 8, 4, 10, 6]
+        events = []
+        for i, tok in enumerate(tokens):
+            tid = f"r{i:02d}"
+            events.append(assistant(tools=[(tid, "Agent", {"subagent_type": "Plan", "prompt": self.PROMPT})]))
+            if i == 6:
+                events.append(tool_result(tid, "Async agent launched successfully."))
+            elif i % 2:
+                events += [tool_result(tid, "Async agent launched successfully."), self.notice(tid, tok * 1000, tok * 100)]
+            else:
+                res = tool_result(tid, "## 다시 쓴 계획 …")
+                res["toolUseResult"] = {"status": "completed", "totalTokens": tok * 1000, "totalDurationMs": tok * 100}
+                events.append(res)
+        self.session(events)
+        f = self.rows()["s1"]["fresh_review"]
+        self.assertEqual(f["reviews"], 13)
+        want = [t for i, t in enumerate(tokens) if i != 6]
+        self.assertEqual(f["tokens"], [t * 1000 for t in want])
+        self.assertEqual(f["ms"], [t * 100 for t in want])
 
     def test_gate_b_reasons_count_as_fired(self):
         """GATE-B-VERIFY-1 — 검토자가 Gate B 로 옮겨 발동 사유가 「되돌리기 어려움(…)」「● 항목(…)」이 됐다. 옛 사유만 보면 「알 수 없음」이 된다.
