@@ -71,6 +71,12 @@ def _later_cycles(rows):
     return sum(len(((r.get("context") or {}).get("carry") or [])[1:]) for r in rows)
 
 
+def _small_review_cycles(rows):
+    """검토 레인의 작은 회차(파일 1~2·줄 ≤ 30) 수 — 원장 줄의 크기(`ledger_cycles`, LEDGER-CYCLE-SIZE-1)."""
+    return sum(1 for r in rows for c in r.get("ledger_cycles") or []
+               if c[3] == "검토" and c[0] is not None and 1 <= c[0] <= 2 and c[1] <= 30)
+
+
 def _a_to_c(rows):
     """Gate A 다음 Gate B 스킬 호출 없이 Gate C 로 간 세션 수. Gate 순서는 스킬 호출만 센다 — 자율 레인(설계상 Gate B 없음)과
     모델이 스킬 없이 처리한 Gate B 도 세니 건너뜀의 하한이 아니다(CHECKPOINT-JUDGE-13). skill_usage_aggregator 의
@@ -361,6 +367,9 @@ METRICS = [
     ("시험 변조 가드는 커밋 안 된 새 시험 파일의", _special("tamper_pattern_a"), 10,
      "Pattern A 경고 수 — 그중 새 파일 경고(「new uncommitted file」)와 오경고는 그때 대화 기록 원문으로 사람이 가르고, "
      "실행 시간은 가드 표의 `test-tampering-guard.py` 행"),
+    ("사용 요약이 회차마다 바뀐 파일·줄 수와", _small_review_cycles, 20,
+     "진행 표시 — 이 판 뒤 검토 레인의 작은 회차(파일 1~2·줄 ≤ 30) 수, 모든 PC. 판정은 노트북 요약 파일(`_meta.pc`)의 "
+     "`ledger_cycles` 전부를 따로 센다(결정 항목)"),
 ]
 
 

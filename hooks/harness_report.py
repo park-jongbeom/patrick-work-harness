@@ -158,6 +158,8 @@ LANE_VERDICT = re.compile(r"반복 판정: (계속|목표 도달|상한 도달|�
 #: 같은 꼴). 원장 파일은 작업(세션 ID) 단위라 대화 단위인 이 행과 잇는 열쇠가 없다 — 같은 대화에 남는 출력에서 읽는다.
 LEDGER_RUN = re.compile(r"session_ledger\.py\S*\s+append")
 LEDGER_OUT = re.compile(r"세션 원장 기록:[^\n]*?사람 지적 (\d+)건")
+#: 같은 줄의 레인·크기(LEDGER-CYCLE-SIZE-1, 2026-12-21) — 작은 수정용 가벼운 길을 노트북 자료로 정하려고(SUPERPOWERS-CMP-1 (나))
+LEDGER_CYCLE = re.compile(r"세션 원장 기록:[^\n]*? · 레인 (\S+) · (?:파일 (\d+)·(\d+)줄|변경 수치 없음) · 사람 지적 (\d+)건")
 LESSON_HEADING_SCRIPT = re.compile(r"""(?:^|\\n|["'])#{2,4}[ \t]+\[(\d{4}-\d{2}-\d{2})\][ \t]*([^\n"'\\]*)""", re.M)
 RECUR_LINE = re.compile(r"^[ \t]*[-*][ \t]+\*\*재발\*\*[ \t]*[:：][ \t]*(\[\d{4}-\d{2}-\d{2}\][^\n\"'\\]{0,30})", re.M)
 RECUR_LINE_SCRIPT = re.compile(r"""(?:^|\\n|["'])[ \t]*[-*][ \t]+\*\*재발\*\*[ \t]*[:：][ \t]*(\[\d{4}-\d{2}-\d{2}\][^\n"'\\]{0,30})""", re.M)
@@ -459,14 +461,19 @@ class _LedgerTally:
     """원장 줄과 사람 지적을 센다 — 2026-10-22 결정의 「「대조 검증」 회차에서 지적 0 비율」을 받은 기록으로 판정하려고.
 
     「대조 검증」 요청은 그 뒤 첫 원장 줄(그 회차의 Gate E)에 붙는다 — 원장 뒤에 친 요청은 다음 회차로 간다(한계). 원장을 남기지
-    못한 호출(남길 곳 없음·실패)은 줄이 아니고 요청 표시도 지우지 않는다. 지적 수는 모델이 넘긴 값이고, 지적 글은 싣지 않는다."""
+    못한 호출(남길 곳 없음·실패)은 줄이 아니고 요청 표시도 지우지 않는다. 지적 수는 모델이 넘긴 값이고, 지적 글은 싣지 않는다.
+
+    `cycles` 는 원장 줄마다 하나 — `[파일, 줄, 지적, 레인, 그 앞 원장 줄 뒤로 사람이 친 글 수]` (LEDGER-CYCLE-SIZE-1). 같은 줄의
+    크기를 읽지 못하면(문구가 바뀐 판) 파일·줄·레인이 None 이다. 세션 ID 는 싣지 않는다."""
 
     def __init__(self):
         self.counts = {"lines": 0, "findings": 0, "cross_lines": 0, "cross_zero": 0}
         self.cross = False
+        self.cycles, self.prompts = [], 0
 
     def prompt(self, text):
         self.cross = self.cross or "대조 검증" in text
+        self.prompts += 1
 
     def result(self, text):
         m = LEDGER_OUT.search(text)
@@ -479,6 +486,10 @@ class _LedgerTally:
             self.counts["cross_lines"] += 1
             self.counts["cross_zero"] += int(found == 0)
         self.cross = False
+        size = LEDGER_CYCLE.search(text)
+        files, lines = (int(size.group(2)), int(size.group(3))) if size and size.group(2) else (None, None)
+        self.cycles.append([files, lines, found, size.group(1) if size else None, self.prompts])
+        self.prompts = 0
 
 
 def read_session(path):
@@ -967,6 +978,7 @@ def read_session(path):
     # 수만 — 교훈 제목·세션 ID 는 남기지 않는다. 비어도 둔다(칸이 있으면 이 판 이후의 행이다)
     row["d_without_ledger"] = d_no_ledger if ledger_seen else None
     row["ledger"] = dict(tally.counts)
+    row["ledger_cycles"] = tally.cycles
     row["gates_written"] = " ".join(written_gates)
     row["lessons"] = {"lookups": dict(lookups), "shown": len(shown), "new": sum(1 for k in new_lessons if in_window(k[0])),
                       "recur": recur, "recur_shown": dict(recur_shown), "recur_unresolved": unresolved}

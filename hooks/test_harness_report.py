@@ -2077,6 +2077,32 @@ class TestLedgerFindings(ReportCase):
                       bash("l1", LEDGER_CALL), tool_result("l1", failed.stdout + failed.stderr, error=True),
                       bash("l2", LEDGER_CALL), tool_result("l2", ok.stdout)])
         self.assertEqual(self.rows()["s1"]["ledger"], {"lines": 1, "findings": 2, "cross_lines": 1, "cross_zero": 0})
+        self.assertEqual(self.rows()["s1"]["ledger_cycles"], [[None, None, 2, "검토", 1]])   # 기준 커밋 없음 → 변경 수치 없음
+
+    def test_cycle_sizes_lanes_and_human_inputs(self):
+        """원장 줄마다 회차 하나 — 레인·크기·그 앞 원장 줄 뒤 사람 글 수(LEDGER-CYCLE-SIZE-1). 크기를 못 읽은 줄도 회차다."""
+        fail = "세션 원장을 남길 곳이 없습니다 — .claude/harness-answers.yml 에 archive_path 가 필요합니다."
+        self.session([
+            user("계획 세워라"), user("Gate A 승인"), bash("l1", LEDGER_CALL), tool_result("l1", ledger_out(2)),
+            queued("다음 작업"), bash("l2", LEDGER_CALL),
+            tool_result("l2", "세션 원장 기록: S-2 · 레인 자율 · 파일 1·3줄 · 사람 지적 0건"),
+            bash("l3", LEDGER_CALL),
+            tool_result("l3", "세션 원장 기록: S-3 · 레인 검토 · 변경 수치 없음 · 사람 지적 0건 · 깃발: 기준 커밋 없음 — 변경 수치를 세지 않음"),
+            user("올려라"), bash("x1", LEDGER_CALL), tool_result("x1", fail, error=True),         # 실패한 호출은 회차가 아니다
+            bash("c1", "cat docs/archive/ARCHIVE_x.md"), tool_result("c1", ledger_out(5)),       # 원장 호출이 아닌 명령의 출력
+            bash("l4", LEDGER_CALL), tool_result("l4", "세션 원장 기록: S-4 · 파일 2·10줄 · 사람 지적 1건"),   # 레인 자리가 바뀐 꼴
+        ])
+        self.session([user("계획 세워라")], sid="s2")
+        rows = self.rows()
+        cycles = rows["s1"]["ledger_cycles"]
+        self.assertEqual(cycles, [[2, 10, 2, "검토", 2], [1, 3, 0, "자율", 1], [None, None, 0, "검토", 0], [None, None, 1, None, 1]])
+        self.assertEqual(len(cycles), rows["s1"]["ledger"]["lines"])
+        self.assertEqual(rows["s2"]["ledger_cycles"], [])
+        for files, lines, found, lane, prompts in cycles:                  # 수와 레인 이름만 — 형까지(1 == True 를 막는다)
+            self.assertTrue(all(v is None or type(v) is int for v in (files, lines)))
+            self.assertTrue(type(found) is int and type(prompts) is int)
+            self.assertIn(lane, ("검토", "자율", None))
+        self.assertNotIn("S-", json.dumps(cycles, ensure_ascii=False))     # 세션 ID 는 싣지 않는다
 
     def test_gate_order_table_and_prediction_row(self):
         self.session([gate("a"), user("대조 검증 해라"), bash("l1", LEDGER_CALL), tool_result("l1", ledger_out(0))])
