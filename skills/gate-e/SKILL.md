@@ -120,8 +120,9 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
 4-b. **Session ledger line** (every session, either lane) — run
    `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session_ledger.py" append --base <base commit of Gate D's facts block> --model <your model ID> [--finding "…"]...`
    and paste its one-line output into this response.
-   - `--finding`: one per thing the user pointed out or corrected in this session — a wrong number, a missed file, an error a
-     「대조 검증」 turned up — one line each. None → leave it out (records 0). Never drop a correction to look better: this is the
+   - `--finding`: one per thing **the user** said was wrong or missing in this session, or an error a 「대조 검증」 the user asked for
+     turned up — one line each. Leave out what a review, a Gate check or you found on your own, a choice the user made when you
+     asked, and a new request. None → leave it out (records 0). Never drop a user's correction to look better: this is the
      measure the harness is improved from.
    - The script reads everything else itself (lane, Gate 진행, markers, diff counts, engine version). If it exits non-zero
      (no `archive_path`), continue Gate E and say so; it never blocks the session.
