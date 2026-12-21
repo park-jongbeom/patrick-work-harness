@@ -236,6 +236,8 @@ Output in the following format:
 ──────────────────────────────────────────────
 ```
 
+**Release ahead, no whole-repo security check** (a recommendation, not a check item): when the next work in the plan document is a first release or a production deploy, and neither the plan document, `DECISION_LOG.md` nor the archives hold a dated result of a whole-repo security check (open those files by path — a recursive grep can skip git-ignored ones), add this line to 권장 조치: 「출시 전 저장소 전체 보안 점검 1회 권장 — Gate B·D 는 바뀐 부분만 본다. 도구와 비용은 사용자가 정한다」. Do not change 종합 for it, and do not run the check here. When either condition fails, do not mention this check at all — no 「권고 없음」 note.
+
 ---
 
 ## Step 4. audit history record (SESSION_INDEX YAML single source)
