@@ -2104,6 +2104,16 @@ class TestLedgerFindings(ReportCase):
             self.assertIn(lane, ("검토", "자율", None))
         self.assertNotIn("S-", json.dumps(cycles, ensure_ascii=False))     # 세션 ID 는 싣지 않는다
 
+    def test_small_review_cycle_metric_counts_only_the_boundary_inside(self):
+        """작은 회차 = 검토 레인·파일 1~2·줄 ≤ 30. 문턱을 3 으로 바꿔도 시험이 모두 통과했다(LEDGER-CYCLE-SIZE-1 Gate D)."""
+        count = next(m for m in hr.METRICS if m[0].startswith("사용 요약이 회차마다 바뀐 파일·줄 수와"))[1]
+        rows = [{"ledger_cycles": [
+            [1, 30, 0, "검토", 1], [2, 30, 3, "검토", 0],                    # 세는 것 — 문턱 바로 안쪽
+            [3, 30, 0, "검토", 0], [2, 31, 0, "검토", 0], [0, 0, 0, "검토", 0],   # 파일 밖 · 줄 밖 · 바뀐 파일 없음
+            [1, 3, 0, "자율", 0], [None, None, 0, "검토", 0], [None, None, 1, None, 0],   # 자율 레인 · 수치 없음 · 못 읽은 줄
+        ]}, {"gates": "a"}]                                                 # 이 칸을 모르는 옛 엔진의 행
+        self.assertEqual(count(rows), 2)
+
     def test_gate_order_table_and_prediction_row(self):
         self.session([gate("a"), user("대조 검증 해라"), bash("l1", LEDGER_CALL), tool_result("l1", ledger_out(0))])
         data = hr.collect(self.root)
