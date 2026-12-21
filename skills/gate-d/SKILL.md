@@ -32,7 +32,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 
 - **Closing signal = external execution signals only** (test PASS/FAIL·build·type checker·linter). Do not close the loop on the model's self-judgment ("it's probably fixed").
 - **Upper bound ~3 times**: Read the error message·failure line, and if the cause is **obvious** (typo·null check·missing import·contract mismatch), fix inline and re-run to re-confirm via external signal. If there is progress, repeat within the upper bound.
-- **Stop immediately on no progress**: If the same error·same diff reproduces **2 times in a row**, stop the loop and enter Step 3 FIX-B/DEP classification (stop even if below the upper bound).
+- **Stop immediately on no progress**: If the same error·same diff reproduces **2 times in a row**, stop the loop and enter Step 3 FIX-B/DEP classification (stop even if below the upper bound). If the Gate B block's 「보조 스킬 —」 line marks a skill `Gate D 2-B`, call it once first and make one more fix from the cause it finds; review lane only.
 - **Autonomous lane**: the upper bound is **one retry**; still failing → stop with `막힘` (`gate-c/SKILL.md §Autonomous lane`).
 - **If not obvious** (network·environment·design defect), enter Step 3 classification immediately without entering the loop.
 - **★ reward-hacking guard (R-2-G)**: During the loop, **test files·test commands·CI config are read-only** (no modification) — disabling verification via `@Disabled`·`assert true`·tampering with expected values to force a pass is a PROC violation. After the loop ends, check the `tests/` diff, and **if there is a test change, treat the gate as failed** (a legitimate test reinforcement is a Gate C-stage deliverable, not this loop's deliverable — separate it as FIX-B). See CLAUDE.md 「검증 루프 중 통과 목적의 테스트 수정 금지」.
@@ -57,6 +57,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 > Why at Gate C, and why escalate → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
 
 **Gate B rows** — for each row of the Gate B block's `### 검증 항목` table, run its `Gate D 검증` cell and write the result with evidence (command, test name, file·line). Results: 통과 · 실패 · 검증 못 함 · 잘못 켬.
+- **Companion skills** — for each skill the block's 「보조 스킬 —」 line marks `Gate D` with a row that is on (an area instead of rows → the first row of that area), call it with the Skill tool on this plan's changed files before running that row. One marked `Gate D 2-B` waits for a stuck loop (2-B). Start the row's evidence with `[스킬: <name>]` and what it found; the row still needs its own command or file·line. A finding outside the plan is listed, not fixed. Not callable → `[스킬 미가용: <name>]` and run the row without it. This Gate's rules win over the skill's (`SKILL_DETAIL.md §Companion Skills`).
 - **검증 못 함** — `검증 못 함 — 이유 · 대신 한 것 · 사용자가 할 확인`. It never counts as passed. A ● row that is 검증 못 함 goes to the top of the summary.
 - **잘못 켬** — `잘못 켬 — 이유`: the row was on but its condition did not hold in the real change (the GATE-B-VERIFY-1 prediction counts these).
 - A failing row is a failure like a failing test — 2-B loop, then FIX-B/DEP. After a 2-B loop changed code, re-check the ● rows.

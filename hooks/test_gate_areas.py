@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -26,6 +27,10 @@ class ProjectCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
+        # 이 PC 에 설치된 스킬이 「보조 스킬 —」 줄로 섞이지 않게 빈 설정 폴더를 쓴다(COMPANION-SKILL-1)
+        empty = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.dir, "빈 설정")})
+        empty.start()
+        self.addCleanup(empty.stop)
 
     def answers(self, text):
         os.makedirs(os.path.join(self.dir, ".claude"), exist_ok=True)

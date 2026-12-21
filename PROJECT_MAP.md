@@ -48,7 +48,7 @@ patrick-work-harness/
 | commit-up | `skills/commit-up/SKILL.md` |
 | doc-cleanup | `skills/doc-cleanup/SKILL.md` |
 | gate-a | `skills/gate-a/SKILL.md` |
-| gate-b | `skills/gate-b/SKILL.md` · 영역별 점검표 `skills/gate-b/CHECKLIST.md` |
+| gate-b | `skills/gate-b/SKILL.md` · 영역별 점검표 `skills/gate-b/CHECKLIST.md` · 보조 스킬 표 `skills/gate-b/COMPANIONS.md` |
 | gate-c | `skills/gate-c/SKILL.md` |
 | gate-d | `skills/gate-d/SKILL.md` |
 | gate-e | `skills/gate-e/SKILL.md` |
@@ -81,6 +81,7 @@ patrick-work-harness/
 |------|------|
 | `gate_b_trigger.py` | 되돌리기 어려운 변경 판정(Gate B Step 3) |
 | `gate_areas.py` | 계획의 변경 파일 → 검증 영역(`verify_areas` 선언·기본 경로, Gate B Step 0) |
+| `companion_skills.py` | 설치된 외부 스킬 가운데 맞은 영역의 것 → 「보조 스킬 —」 줄(`gate_areas.py` 가 찍는다) |
 | `fresh_review.py` | Gate B 새 문맥 검토 준비(되돌리기 어려움·● 항목·R) |
 | `gate_transcript.py` | 대화 기록에서 Gate 호출·쓰기 판정 |
 | `harness_report.py` · `report_metrics.py` · `report_trend.py` · `skill_usage_aggregator.py` | 사용 보고서(수동 실행) — 예측표 줄 · 주간 추이 |

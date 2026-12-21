@@ -15,8 +15,9 @@ effort: medium
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" "${CURRENT_SESSION_FILE}"`. It reads the plan's changed files and the project's `verify_areas` (`.claude/harness-answers.yml`) and prints the areas, the 미분류 files, and 「선언 없음」 when nothing is declared.
 
 - An area the script matched stays on unless you write why it does not apply.
-- Add an area the paths cannot show (a front-end file that handles auth tokens → `backend` B1) with a one-line reason.
+- Add an area the paths cannot show (a front-end file that handles auth tokens → `backend` B1) with a one-line reason, then run the script again with `--add <area>` at the end: its 「보조 스킬 —」 line covers the added area too.
 - 미분류 files get the common axes only, unless you add an area.
+- A 「보조 스킬 —」 line names installed outside skills that fit these areas, each with when to call it. Copy it into the block as printed — Gate C and Gate D read it there, not here. Take a skill out only with a reason. No line → none is installed for these areas; do not suggest one.
 
 ## Step 1. Turn on checks
 

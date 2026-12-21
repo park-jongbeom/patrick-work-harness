@@ -11,6 +11,7 @@ effort: medium
 1. **Based on the Gate A detailed plan**, implement the code
    - Follow the file list·change direction·execution order approved at Gate A verbatim
    - No additional changes·refactoring·comment cleanup beyond the plan
+   - **Companion skills**: for each skill the Gate B block's 「보조 스킬 —」 line marks `Gate C`, call it with the Skill tool before writing the code it covers — skip one that does not fit this code and say so. Its advice outside the plan is listed, not applied (`SKILL_DETAIL.md §Companion Skills`)
    - **Escalated review (R-14)**: when the Dashboard's R/V/D row (Gate A's scoring) has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
 
 2. After implementation, summarize the result as text output — include the items below:

@@ -112,6 +112,9 @@
      (2026-12-18, LADDER-REMOVE-1 — 결과를 읽는 코드도 사람 확인도 없는 산출물이었다).
  50. `skills/gate-b/CHECKLIST.md` 의 절 이름(`## <name> —`)은 `common` 과 `gate_areas.AREAS` 와 같고, 항목 ID 는 한 번씩만 나온다 —
      영역 스크립트가 켠 영역에 점검표 절이 없으면 그 영역의 검증이 조용히 빠진다 (2026-12-18, GATE-B-VERIFY-1).
+ 51. 외부 스킬은 `companion_skills.py` 의 「보조 스킬 —」 줄로만 잇는다 — 아는 이름과 영역이 `COMPANIONS.md` 표와 같고, 적힌 행이 점검표의
+     그 영역에 있고, gate-b·c·d 가 그 줄을 다루고, 점검표는 스킬 이름을 부르지 않는다 (2026-12-21, COMPANION-SKILL-1 — 점검표에
+     적은 「문서 검증 스킬로 돌린다」는 Gate D 가 읽지 않는 자리라, 문서 행을 켠 회차 6개에서 한 번도 불리지 않았다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -758,6 +761,27 @@ class EngineLint(unittest.TestCase):
         self.assertGreater(len(ids), 40, "항목 ID 를 못 읽음 — 이 단언의 기준을 고친다")
         dup = sorted(i for i, n in collections.Counter(ids).items() if n > 1)
         self.assertEqual(dup, [], "같은 ID 가 두 번 — Gate D 결과가 어느 행인지 갈리지 않는다")
+
+    def test_companion_skills_reach_the_gate_that_calls_them(self):
+        sys.path.insert(0, str(ROOT / "hooks"))
+        import companion_skills
+        import gate_areas
+        gate = ROOT / "skills"
+        known = {(name, area) for names, area, _ in companion_skills.KNOWN for name in names}
+        table = (gate / "gate-b" / "COMPANIONS.md").read_text(encoding="utf-8").split("## 설치", 1)[0]
+        shown = {(name, area) for area, name in re.findall(r"^\| ([a-z]+) \| `([a-z0-9-]+)`", table, re.M)}
+        self.assertEqual(shown - known, set(), "표에는 있는데 스크립트가 모르는 스킬 — 설치해도 불리지 않는다")
+        self.assertEqual(known - shown, {("vercel-react-best-practices", "web")}, "스크립트는 아는데 표에 없는 스킬(별명 하나는 예외)")
+        self.assertEqual({a for _, a in known} - {"common", *gate_areas.AREAS}, set(), "없는 영역")
+        checklist = (gate / "gate-b" / "CHECKLIST.md").read_text(encoding="utf-8")
+        rows = {area: set(re.findall(r"^\| ([A-Z]+\d+) \|", body, re.M))
+                for area, body in re.findall(r"^## ([a-z]+) —[^\n]*\n(.*?)(?=^## |\Z)", checklist, re.M | re.S)}
+        for names, area, when in companion_skills.KNOWN:
+            self.assertRegex(when, r"^Gate [CD]\b", names)
+            self.assertLessEqual(set(re.findall(r"\b[A-Z]+\d+\b", when)), rows[area], f"{names}: 점검표의 {area} 절에 없는 행")
+        self.assertEqual([n for n, _ in known if n in checklist], [], "점검표는 Gate D 가 읽지 않는다 — 스킬 이름은 스크립트가 찍는다")
+        for g in "bcd":
+            self.assertIn("「보조 스킬 —」", (gate / f"gate-{g}" / "SKILL.md").read_text(encoding="utf-8"), f"gate-{g}")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

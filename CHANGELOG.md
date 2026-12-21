@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **설치해 둔 외부 스킬을 Gate 가 부른다** (`hooks/companion_skills.py`, `skills/gate-b`·`gate-c`·`gate-d`, `skills/gate-b/COMPANIONS.md`) — Gate B 가 영역을 고를 때, 설치돼 있고 모델이 부를 수 있는 스킬 가운데 계획의 영역에 맞는 것을 「보조 스킬 — 이름(부르는 때)」 한 줄로 찍는다. 이 줄이 세션 문서에 남아 Gate C 는 코드를 쓰기 전에, Gate D 는 해당 점검 행을 돌리기 전에 그 스킬을 부른다. 처음 잇는 것은 Vercel 의 웹 화면 규칙·React 성능 규칙, Anthropic 의 Playwright 화면 시험, Supabase 의 PostgreSQL 규칙, Sentry 의 GitHub Actions 보안 검토, superpowers·Matt Pocock 의 디버깅 절차, 그리고 문서 검증 스킬이다. 스킬 폴더와 켜진 플러그인을 모두 찾고, 설치한 것이 없으면 줄이 나오지 않는다. 스킬의 지시가 Gate 규칙과 다르면 Gate 규칙을 따른다(Gate D 의 시험 파일 읽기 전용, 계획 밖 변경 금지). 출처·라이선스·설치 명령과, 인기 있지만 잇지 않은 스킬의 이유는 `COMPANIONS.md` 에 있다. 외부 스킬을 이 저장소에 복사해 넣지는 않는다.
+- **`companion_skills` 설정** — 프로젝트의 `.claude/harness-answers.yml` 에 영역별로 자기 스킬을 적거나(`docs: ["our-doc-check"]`) 끈다(`web: []`). 부르는 때도 적을 수 있다(`mobile: ["flutter-rules(Gate C 화면 코드)"]`).
+- **`gate_areas.py --add 영역`** — Gate B 가 손으로 더한 영역의 보조 스킬도 찍는다. 웹·백엔드는 `verify_areas` 선언이 없으면 경로로 고르지 못해, 이것이 없으면 선언하지 않은 프로젝트에서는 웹 스킬이 나오지 않는다.
+
+### Fixed
+
+- **문서 검증 스킬이 설치돼 있어도 Gate D 가 부르지 않던 문제** (`skills/gate-b/CHECKLIST.md`) — 「문서 행은 `doc-verification` 스킬이 있으면 그걸로 돌린다」는 문장이 Gate D 가 읽지 않는 점검표에만 있었다. 새 Gate B 뒤 서버 프로젝트에서 문서 행을 켠 회차 6개(그중 사실 대조·숫자 행은 4개)에서 호출은 0회였다. 그 문장을 빼고 위의 한 줄로 잇는다.
+
 ## [2.3.1] - 2026-12-21
 
 ### Fixed

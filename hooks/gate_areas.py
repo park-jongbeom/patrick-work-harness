@@ -13,6 +13,9 @@ Gate B 는 영역에 맞는 항목만 켠다(`skills/gate-b/CHECKLIST.md`). 영�
     web:
       - "web/**"
 
+마지막 줄 「보조 스킬 —」은 맞은 영역에 쓸 수 있는 설치된 외부 스킬이다(`companion_skills.py`, COMPANION-SKILL-1). 없으면 찍지 않는다.
+Gate B 가 손으로 더한 영역은 `--add` 로 넘겨야 그 영역의 스킬이 나온다 — 웹·백엔드는 선언이 없으면 경로로 고르지 못한다.
+
 맞춤은 fnmatch 다(`*` 가 `/` 도 넘는다). `**/` 로 시작하는 패턴은 최상위 파일에도 맞게 앞을 뗀 패턴으로 한 번 더 본다.
 한 파일이 여러 영역에 맞으면 모두 고른다. 선언이 없거나 선언에 빠진 영역은 경로만으로 뜻이 분명한 것(DEFAULT_GLOBS)만 기본
 경로로 보고 나머지는 미분류로 남긴다 — 백엔드·웹·배치·CLI·AI 는 경로로 가를 수 없다.
@@ -20,12 +23,13 @@ Gate B 는 영역에 맞는 항목만 켠다(`skills/gate-b/CHECKLIST.md`). 영�
 출력은 몇 줄이고 항상 exit 0 이다 — 판정기가 고장 나서 Gate 를 멈추면 안 된다.
 
 사용:
-  python3 gate_areas.py [CURRENT_SESSION.md 경로]
+  python3 gate_areas.py [CURRENT_SESSION.md 경로] [--add 영역,영역]
 """
 
 import fnmatch
 import importlib.util
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -101,8 +105,20 @@ def _short(files, limit=2):
     return head + (f" 외 {len(files) - limit}" if len(files) > limit else "")
 
 
-def report(content, project):
-    """세션 문서·프로젝트 폴더 → 출력 줄 목록."""
+def companions(areas, project):
+    """맞은 영역의 보조 스킬 줄. 여기가 고장 나도 영역 줄은 그대로 나와야 해서 따로 감싼다."""
+    try:
+        from companion_skills import lines
+        own = _vault_parser()(project, "companion_skills") or {}
+        unknown = [a for a in own if a not in ("common", *AREAS)]
+        return lines(areas, project, own) + (
+            ["companion_skills 의 모르는 영역 이름 — " + ", ".join(unknown)] if unknown else [])
+    except Exception as e:
+        return [f"보조 스킬 확인 못 함 — {type(e).__name__}: {e}"]
+
+
+def report(content, project, added=()):
+    """세션 문서·프로젝트 폴더·손으로 더한 영역 → 출력 줄 목록."""
     files, has_section = changed_files(content)
     if not files:
         if not has_section:
@@ -127,21 +143,28 @@ def report(content, project):
         lines.append(f"미분류 — {_short(unmatched, 5)} — 공통 축만 켠다. 영역을 더하면 이유 한 줄")
     if source == "기본 경로":
         lines.append("선언 없음 — /harness-update 로 .claude/harness-answers.yml 에 verify_areas 를 선언하면 웹·모바일·백엔드를 가른다")
+    unknown += [a for a in added if a not in AREAS]
     if unknown:
         lines.append("모르는 영역 이름 — " + ", ".join(unknown) + " (쓸 수 있는 이름: " + ", ".join(AREAS) + ")")
-    return lines
+    return lines + companions([a for a in AREAS if a in hit or a in added], project)
+
+
+def _args(argv):
+    """→ (세션 문서 경로, 더한 영역들). `--add` 뒤에 온 것은 모두 영역 이름이다."""
+    at = next((i for i, a in enumerate(argv) if a.split("=")[0] == "--add"), len(argv))
+    return argv[0] if at else "", [n for n in re.split(r"[\s,=]+", " ".join(argv[at:]))[1:] if n]
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    given, added = _args(sys.argv[1:] if argv is None else argv)
     project = os.environ.get("CLAUDE_PROJECT_DIR") or "."
-    path = (argv[0] if argv else "") or os.path.join(project, "CURRENT_SESSION.md")
+    path = given or os.path.join(project, "CURRENT_SESSION.md")
     try:
         with open(path, encoding="utf-8") as f:
             content = f.read()
         if not os.environ.get("CLAUDE_PROJECT_DIR"):
             project = os.path.dirname(os.path.abspath(path))
-        lines = report(content, project)
+        lines = report(content, project, added)
     except OSError:
         lines = [f"판정 불가 — 읽지 못함: {path}"]
     except Exception as e:          # 고장을 「영역 없음」과 구별해 남긴다

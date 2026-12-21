@@ -241,6 +241,14 @@ explicit path, and reports what it left out. It does not push — you say when.
 refactor step. (Pre-2026-09-24 this README said simple work could take A→B→C→E; that path skipped
 the only gate that runs tests.)
 
+#### Outside skills (companion skills)
+
+Skills published by Anthropic, Vercel, Supabase, Sentry and others can take part in the Gates. Install one, and Gate B names it for
+the areas your plan touches (`보조 스킬 — web-design-guidelines(Gate D W5)`), and the named Gate calls it. Nothing
+installed, nothing printed. The Gate's own rules win over the skill's. The list, sources, install commands and the popular skills left
+out (with reasons) are in [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md). To use your own skill for an area, add
+`companion_skills:` to `.claude/harness-answers.yml`.
+
 #### Autonomous lane (opt-in)
 
 1. Set `enabled: true` under `autonomous_lane:` in `.claude/harness-answers.yml` and **commit** it — the lane reads the setting
@@ -546,6 +554,14 @@ Gate E 뒤에는 「커밋하고 정리해라」 한 마디(또는 `/commit-up`)
 Gate C 가 남긴 `## Verification Checklist` 표식을 채우는 곳입니다 — 선택적인 리팩터 단계가 아닙니다.
 (2026-09-24 이전 이 문서는 단순 작업에 A→B→C→E 를 안내했는데, 그 경로는 **시험을 돌리는 유일한
 게이트를 건너뜁니다.**)
+
+#### 외부 스킬 연결 (보조 스킬)
+
+Anthropic·Vercel·Supabase·Sentry 등이 공개한 스킬을 Gate 안에서 쓸 수 있습니다. 스킬을 설치해 두면 Gate B 가 계획이 닿는
+영역에 맞는 것을 한 줄로 적고(`보조 스킬 — web-design-guidelines(Gate D W5)`), 그때가 되면 Gate C 나 Gate D 가 부릅니다.
+설치한 것이 없으면 아무것도 나오지 않습니다. 스킬의 지시가 Gate 규칙과 다르면 Gate 규칙을 따릅니다. 목록·출처·설치 명령과,
+인기 있지만 잇지 않은 스킬의 이유는 [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md) 에 있습니다. 자기 스킬을
+쓰려면 `.claude/harness-answers.yml` 에 `companion_skills:` 를 적습니다.
 
 #### 자율 레인 (선택)
 

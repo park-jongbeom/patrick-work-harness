@@ -119,8 +119,6 @@ Batch work uses 「run one unit of work for real」 as C2's real-use path.
 
 ## docs — 문서
 
-Gate D runs these rows with the `doc-verification` skill when it is available.
-
 | ID | 항목 | 계획에 적을 것 | Gate D 검증 | 적용 조건 | 검토자 | 근거 |
 |---|---|---|---|---|---|---|
 | DOC1 | 사실 진술 대조 | 원천 자료(파일·명령·URL) 목록, 독자와 독자가 내릴 결정 | 사실 진술마다 출처, 출처 없는 진술은 지우거나 「추정」 표시, 「유일·최초·항상」 따로 확인 | 보고서·제안서·고객 전달물 | — | 자체: 사람 지적 106 중 30 이 산출 문서 사실 오류 · PolitiFact 체크리스트 |

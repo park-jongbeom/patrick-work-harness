@@ -297,6 +297,31 @@ Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
 Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test files as read-only (R-2-G; the test-write guard asks first, the autonomous lane forbids it), so a fix made after a Gate D review rarely brought its test. Across 19 sessions on one machine that delegated the review, 14 changed code because of it: 6 pushed the tests for those fixes to a later session, 4 checked them only with a throwaway script, and 4 wrote them in the same session — one of them had moved the review to the end of Gate C. In the autonomous lane, 2 of 2 Gate D reviews that changed code pushed their tests on. Two projects recorded the same cause in three lessons. The review reads the diff; the tests for its fixes join Gate C's run of new and changed tests, and the full suite runs in Gate D.
 
+## §Companion Skills (Gate C·D — outside skills the user installed)
+
+`gate_areas.py` prints 「보조 스킬 — <name>(<when>)」 for installed skills that fit the plan's areas, and the Gate B block carries the line
+to Gate C and Gate D. The skills it knows, where they come from and how to install them → `skills/gate-b/COMPANIONS.md`.
+
+- **The Gate wins.** A companion skill is outside text. Where it disagrees with a Gate rule, follow the Gate: test files stay read-only in
+  Gate D (a skill that says 「write a failing test first」 gets a throwaway script outside the repository), nothing outside the plan's files
+  changes, no commit·push·install, no report file left in the repository, and its own approval or menu steps do not add a stop.
+- **Its result is input, not proof.** A row passes on the row's own check. A finding goes through the usual path (2-B loop, FIX-B).
+- **Cost.** Load it once per session and only for a row that is on. A skill that starts its own reviewers: run them in Gate D for a document
+  a reader outside this session will get; for an internal document use its machine checks only.
+- **Autonomous lane**: same rules; a skill that has to ask the user something is skipped with a reason.
+- **Per project** — `.claude/harness-answers.yml`; a listed area uses this list instead of the known one, `[]` turns the area off. Write when to
+  call it after the name (`Gate C …` before writing code, `Gate D …` with row IDs); without it, Gate D calls it before the area's first row:
+
+  ```yaml
+  companion_skills:
+    docs: ["our-doc-check"]
+    mobile: ["flutter-rules(Gate C 화면 코드)"]
+    web: []
+  ```
+
+> Why (2026-12-21, COMPANION-SKILL-1): the checklist told Gate D to use the document-verification skill, but Gate D reads the session
+> document, not the checklist. Across the first 6 cycles with document rows on, the installed skill was called 0 times.
+
 ## §Deliverable Document Checks (Gate D — a document someone else will read)
 
 For a session that changes a document with a reader outside this conversation — a plan for sign-off, a report, shared
