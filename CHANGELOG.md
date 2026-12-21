@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-22
+
 ### Added
 
 - **설치해 둔 외부 스킬을 Gate 가 부른다** (`hooks/companion_skills.py`, `skills/gate-b`·`gate-c`·`gate-d`, `skills/gate-b/COMPANIONS.md`) — Gate B 가 영역을 고를 때, 설치돼 있고 모델이 부를 수 있는 스킬 가운데 계획의 영역에 맞는 것을 「보조 스킬 — 이름(부르는 때)」 한 줄로 찍는다. 이 줄이 세션 문서에 남아 Gate C 는 코드를 쓰기 전에, Gate D 는 해당 점검 행을 돌리기 전에 그 스킬을 부른다. 처음 잇는 것은 Vercel 의 웹 화면 규칙·React 성능 규칙, Anthropic 의 Playwright 화면 시험, Supabase 의 PostgreSQL 규칙, Sentry 의 GitHub Actions 보안 검토, superpowers·Matt Pocock 의 디버깅 절차, 그리고 문서 검증 스킬이다. 스킬 폴더와 켜진 플러그인을 모두 찾고, 설치한 것이 없으면 줄이 나오지 않는다. 스킬의 지시가 Gate 규칙과 다르면 Gate 규칙을 따른다(Gate D 의 시험 파일 읽기 전용, 계획 밖 변경 금지). 출처·라이선스·설치 명령과, 인기 있지만 잇지 않은 스킬의 이유는 `COMPANIONS.md` 에 있다. 외부 스킬을 이 저장소에 복사해 넣지는 않는다.
