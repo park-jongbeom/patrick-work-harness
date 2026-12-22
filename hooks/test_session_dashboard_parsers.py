@@ -144,6 +144,25 @@ class TestParseSessionIndex(unittest.TestCase):
         self.assertIsInstance(r, tuple)
         self.assertEqual(len(r), 8)
 
+    _HEAD = "| 세션 ID | 제목 | 저장소 | 상태 |\n|---|---|---|---|\n"
+
+    def _ids(self, text):
+        s = sdp.parse_session_index(text)[0]
+        return [x["id"] for x in s["active"]], [x["id"] for x in s["completed"]]
+
+    def test_note_between_heading_and_table(self):
+        """제목과 표 사이의 설명 줄 때문에 「최근 완료」가 조용히 비었다(2026-12-22, 이 저장소의 세션 인덱스)."""
+        text = ("## 현재 세션\n\n> 설명\n\n" + self._HEAD + "| A-1 | 가 | r | C |\n\n"
+                "## 최근 완료 세션\n\n> 옛 행은 지웠다 — `ARCHIVE_*_{세션ID}.md`\n\n" + self._HEAD
+                + "| B-1 | 나 | r | ✅E |\n| B-2 | 다 | r | ✅E |\n")
+        self.assertEqual(self._ids(text), (["A-1"], ["B-1", "B-2"]))
+
+    def test_section_without_table_does_not_borrow_the_next_one(self):
+        """「현재 세션」을 글로만 적은 문서가 있다 — 다음 절의 표를 활성 세션으로 읽으면 안 된다."""
+        text = ("## 현재 세션\n\n**A-1** — 글로만 적은 세션\n\n"
+                "## 최근 완료 세션\n\n" + self._HEAD + "| B-1 | 나 | r | ✅E |\n")
+        self.assertEqual(self._ids(text), ([], ["B-1"]))
+
 
 class TestParsersFromReview(unittest.TestCase):
     """파서 — 코드 리뷰(2026-10-15)가 재현한 결함."""

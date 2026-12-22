@@ -78,6 +78,22 @@ class TestGenerateHtml(unittest.TestCase):
         self.assertNotIn("권장 모델", render(cs(test_result="R=0")))
         self.assertIn("권장 모델", render(cs(model_rec="C: Sonnet")))
 
+    def _period(self, **over):
+        """「작업 기간」 칸의 글만 — 태그를 걷어 낸다."""
+        html = render(cs(**over))
+        cell = html.split('<div class="meta-label">작업 기간</div>', 1)[1].split('<div class="meta-item">', 1)[0]
+        return " ".join(re.sub(r"<[^>]+>", " ", cell).split())
+
+    def test_period_does_not_claim_in_progress(self):
+        """끝난 세션에도 「진행 중」 배지가 늘 붙어 있었다 — 글이 고정이었다(2026-12-22)."""
+        self.assertEqual(self._period(status="✅E 완료", start_date="2026-12-19"), "2026-12-19")
+        self.assertEqual(self._period(status="C (확인 대기)", start_date="2026-12-19", end_date="—"), "2026-12-19")
+
+    def test_period_shows_the_end_date(self):
+        done = {"status": "✅E 완료", "start_date": "2026-12-19"}
+        self.assertEqual(self._period(end_date="2026-12-22", **done), "2026-12-19 ~ 2026-12-22")
+        self.assertEqual(self._period(end_date="2026-12-19", **done), "2026-12-19")
+
     def test_judgment_score_is_not_labelled_as_a_verification_result(self):
         """`R/V/D 분해` 칸의 점수가 「검증 결과」 이름으로 나와, 시험 결과로 읽혔다."""
         html = render(cs(test_result="R=3: R5 새 인증 규칙"))

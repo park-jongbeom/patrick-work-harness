@@ -156,6 +156,21 @@ def parse_current_session(content):
     return data
 
 
+def _session_rows(content, heading):
+    """`heading` 절의 세션 표 → 데이터 행마다 칸 목록. 표가 없으면 빈 목록.
+
+    제목과 표 사이의 설명 줄은 건너뛴다 — 표가 제목 바로 아래에만 있다고 보면, 설명 한 줄에 칸이
+    조용히 비었다(2026-12-22). 절은 다음 제목에서 끝난다 — 글로만 적은 절이 다음 절의 표를 집지 않는다.
+    """
+    section = re.search(re.escape(heading) + r"[ \t]*\n(.*?)(?=\n##|\Z)", content, re.DOTALL)
+    lines = section.group(1).split("\n") if section else []
+    for k, line in enumerate(lines):
+        if re.match(r"\|\s*세션 ID", line):
+            # 머리 행과 구분 행(`|---|...|`) 다음부터 데이터 행
+            return [[p.strip() for p in row.split("|")] for row in lines[k + 2:] if "|" in row]
+    return []
+
+
 def parse_session_index(content):
     """SESSION_INDEX.md에서 세션 목록 추출"""
     sessions = {
@@ -203,47 +218,28 @@ def parse_session_index(content):
         next_action = action_match.group(1)
 
     # 현재 세션 (활성)
-    active_match = re.search(
-        r"## 현재 세션\n\n\|\s*세션 ID.*?\n(.*?)(?:\n## )",
-        content,
-        re.DOTALL,
-    )
-    if active_match:
-        rows = active_match.group(1).strip().split("\n")
-        # group(1) 첫 줄은 separator(`|---|...|`) 1줄. 그 다음부터 데이터 행.
-        for row in rows[1:]:  # separator 1줄 스킵
-            if row.strip() and "|" in row:
-                parts = [p.strip() for p in row.split("|")]
-                if len(parts) >= 4:
-                    sessions["active"].append(
-                        {
-                            "id": parts[1],
-                            "title": parts[2],
-                            "repo": parts[3],
-                            "status": parts[4] if len(parts) > 4 else "",
-                        }
-                    )
+    for parts in _session_rows(content, "## 현재 세션"):
+        if len(parts) >= 4:
+            sessions["active"].append(
+                {
+                    "id": parts[1],
+                    "title": parts[2],
+                    "repo": parts[3],
+                    "status": parts[4] if len(parts) > 4 else "",
+                }
+            )
 
     # 최근 완료 세션
-    completed_match = re.search(
-        r"## 최근 완료 세션\n\n\|\s*세션 ID.*?\n(.*?)(?:\n##|$)",
-        content,
-        re.DOTALL,
-    )
-    if completed_match:
-        rows = completed_match.group(1).strip().split("\n")
-        for row in rows[1:]:  # separator 1줄 스킵 (활성 표와 동일 사유)
-            if row.strip() and "|" in row:
-                parts = [p.strip() for p in row.split("|")]
-                if len(parts) >= 5:
-                    sessions["completed"].append(
-                        {
-                            "id": parts[1],
-                            "title": parts[2],
-                            "repo": parts[3],
-                            "status": parts[4],
-                        }
-                    )
+    for parts in _session_rows(content, "## 최근 완료 세션"):
+        if len(parts) >= 5:
+            sessions["completed"].append(
+                {
+                    "id": parts[1],
+                    "title": parts[2],
+                    "repo": parts[3],
+                    "status": parts[4],
+                }
+            )
 
     # 「최근 완료」 표 첫 데이터 행의 제목 (활성 세션 없을 때 배너 폴백용)
     last_completed_title = ""

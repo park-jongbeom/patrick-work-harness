@@ -836,6 +836,11 @@ def generate_html(
     elif "보류" in current_session["status"]:
         status_color = "status-pending"
 
+    # 작업 기간 — 상태는 「현재 세션」 칸에만 둔다(여기 배지는 글이 「진행 중」으로 고정돼 끝난 세션에도 붙었다)
+    period = current_session["start_date"]
+    if re.match(r"\d{4}-\d{2}-\d{2}", current_session["end_date"]) and current_session["end_date"] != period:
+        period += f" ~ {current_session['end_date']}"
+
     # 활성 세션 카드 생성
     active_cards = ""
     for session in sessions["active"]:
@@ -972,8 +977,7 @@ def generate_html(
 
                 <div class="meta-item">
                     <div class="meta-label">작업 기간</div>
-                    <div class="meta-value">{_esc(current_session['start_date'])}</div>
-                    <span class="status-badge {status_color}">진행 중</span>
+                    <div class="meta-value">{_esc(period)}</div>
                 </div>
 
                 <div class="meta-item">
