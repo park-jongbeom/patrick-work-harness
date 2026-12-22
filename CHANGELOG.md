@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-22
+
 ### Fixed
 
 - **없앤 하네스 스킬이 옛 프로젝트에 계속 남던 문제** (`skills/harness-update`) — `install.sh` 는 사용자 스킬을 지키려고 스킬을 지우지 않아서, 하네스가 6월에 없앤 스킬의 사본이 옛 프로젝트에 그대로 남았다. 남은 사본은 계속 불릴 수 있다: `doc-update` 는 「하네스 업데이트」에 반응해 `/harness-update` 와 겹치고, `comprehend-gate` 는 지금 Gate B 도 쓰는 「발동」에 반응한다. 서버 프로젝트 10곳 중 2곳에 사본 4개가 여섯 달 남아 있었고, 한 곳은 규칙 문서도 없앤 스킬을 가리켰다(그 사본이 실제로 불린 기록은 없다). `/harness-update` 가 이제 `error-log`·`doc-update`·`comprehend-gate`·`export-roles` 를 찾아 승인을 받고 치운다. git 에 커밋된 사본만 지우고 나머지는 `retired-skills/` 폴더로 옮기며, 이름만 같은 사용자 스킬은 그대로 둔다. 이미 최신 버전인 프로젝트에서도 점검한다. 옛 `doc-update` 가 대신 불리지 않도록 말로 하지 말고 `/harness-update` 라고 입력한다.
