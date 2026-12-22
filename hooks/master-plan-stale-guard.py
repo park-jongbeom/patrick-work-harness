@@ -27,7 +27,7 @@ harness_runtime_charter §4: "기계가 막을 수 있는 것은 기계에 맡�
   진실원인 CURRENT_SESSION.md 헤더 '**세션 ID**' 를 정본으로 전환.
 
 방어 원칙: 파일 부재·파싱 실패·예외는 무조건 exit 0 (오탐 차단 금지).
-무한 루프 방지: 세션별 연속 차단 횟수를 임시 파일에 기록, MAX 초과 시 exit 0.
+무한 루프 방지: 세션별 연속 차단 횟수를 사용자 전용 폴더(`~/.claude/harness-state`, state_dir())의 파일에 기록, MAX 초과 시 exit 0.
 """
 
 import json
@@ -168,15 +168,37 @@ def master_plan_first_session_id(plan_text):
     return m_tok.group(1)
 
 
+def state_dir():
+    """차단 횟수 파일을 둘 폴더 — 이 사용자만 여는 곳 (SEC-FIX-4-a, 2026-12-22).
+
+    공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+    후보는 비어 있지 않은 첫 값: `HARNESS_STATE_DIR`(시험) → (`CLAUDE_CONFIG_DIR` 또는 `~/.claude`)/harness-state.
+    절대 경로 · 만들기(0700) · 쓰기 가능 중 하나라도 어긋나거나 예외가 나면 예전 자리(임시 폴더)를 쓴다 —
+    횟수를 못 쓰면 연속 차단 한도가 풀리지 않아 응답마다 막힌다(FIX-B-STALE-GUARD-PARSER-1 과 같은 모양).
+    """
+    try:
+        path = os.environ.get("HARNESS_STATE_DIR") or os.path.join(
+            os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+            "harness-state")
+        if os.path.isabs(path):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            if os.access(path, os.W_OK | os.X_OK):
+                return path
+    except Exception:
+        pass
+    return tempfile.gettempdir()
+
+
 def counter_path(session_id):
     """
     FIX-B-STALE-GUARD-PARSER-1(2026-07-27): 하드코딩 '/tmp' 은 Windows Python
     에서 'D:\\tmp' (부재 경로) 로 해석되어 카운터 쓰기가 매번 조용히 실패,
     MAX_BLOCKS 무한루프 방지가 무력화되는 버그 실측(Gate D 검증 중 발견).
     tempfile.gettempdir() 로 OS별 실제 임시 디렉터리를 사용한다.
+    이제 state_dir() — 쓸 수 없으면 이 임시 폴더로 돌아간다(SEC-FIX-4-b-1, 2026-12-22).
     """
     safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
-    return os.path.join(tempfile.gettempdir(), f".master-plan-stale-guard-{safe}.count")
+    return os.path.join(state_dir(), f".master-plan-stale-guard-{safe}.count")
 
 
 def read_counter(path):

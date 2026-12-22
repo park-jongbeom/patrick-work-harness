@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **Gate A·E 동기화 가드의 차단 횟수 파일이 공유 임시 폴더에 있던 결함** (`hooks/gate-a-sync-guard.py`·`hooks/gate-e-sync-guard.py`) — 세션 ID 로 지은 이름이라 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 두면 그 세션의 가드가 꺼질 수 있었다. 이제 `~/.claude/harness-state`(본인만 여는 폴더, `CLAUDE_CONFIG_DIR` 를 쓰면 그 아래)에 둔다. 그 폴더를 만들거나 쓸 수 없으면 예전처럼 임시 폴더를 써서 세 번 한도가 그대로 풀린다. 같은 모양의 나머지 세 가드는 다음 회차.
+- **가드의 차단 횟수 파일이 공유 임시 폴더에 있던 결함** (`hooks/gate-a-sync-guard.py`·`hooks/gate-e-sync-guard.py`·`hooks/master-plan-stale-guard.py`·`hooks/error-topics-guard.py`) — Gate A·E 동기화 · 계획 색인 · 교훈 기록 가드가 차단 횟수를 세션 ID 로 지은 이름으로 공유 임시 폴더에 두어, 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 두면 그 세션의 가드가 꺼질 수 있었다. 이제 `~/.claude/harness-state`(본인만 여는 폴더, `CLAUDE_CONFIG_DIR` 를 쓰면 그 아래)에 둔다. 그 폴더를 만들거나 쓸 수 없으면 예전처럼 임시 폴더를 써서 세 번 한도가 그대로 풀린다. 교훈 기록 가드의 「검사 위치를 몰라 건너뜀」 알림을 한 번만 내려고 남기는 표시 파일은 임시 폴더에 그대로 둔다 — 이름이 작업 세션 이름이라 홈에 두면 같은 이름을 다시 쓰는 세션에서 알림이 다시 나오지 않는다. 시험 변조 가드는 다음 회차.
 
 ## [2.4.0] - 2026-12-22
 

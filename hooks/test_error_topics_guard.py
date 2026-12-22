@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """error-topics-guard.py 단위 테스트."""
 
+import atexit
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,9 +18,41 @@ SCRIPT = os.path.join(os.path.dirname(__file__), "error-topics-guard.py")
 MAX_BLOCKS = 3  # error-topics-guard.py 와 동일해야 함
 
 
-def counter_file(session_id):
+# 자식 훅의 상태 폴더(`HARNESS_STATE_DIR`)와 임시 폴더(`TMPDIR`) — SEC-FIX-4-b-1. 모듈을 불러올 때 만들고 끝나면 지운다.
+# test_hook_output_contract.py 가 이 모듈의 run_hook·clear_counter 를 불러 쓰므로 그 시험도 실제 홈·/tmp 에 쓰지 않는다.
+STATE_DIR = tempfile.mkdtemp(prefix="error-topics-guard-state-")
+CHILD_TMP = tempfile.mkdtemp(prefix="error-topics-guard-tmp-")
+atexit.register(shutil.rmtree, STATE_DIR, True)
+atexit.register(shutil.rmtree, CHILD_TMP, True)
+
+
+def _name(session_id):
     safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
-    return os.path.join(tempfile.gettempdir(), f".error-topics-guard-{safe}.count")
+    return f".error-topics-guard-{safe}.count"
+
+
+def counter_file(session_id):
+    return os.path.join(STATE_DIR, _name(session_id))
+
+
+def old_counter_file(session_id):
+    """예전 자리 — 자식이 보는 공유 임시 폴더. 상태 폴더를 쓸 수 없을 때의 폴백 자리이고, 알림 표시(`.skipped`)의 자리다."""
+    return os.path.join(CHILD_TMP, _name(session_id))
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def clear_counter(session_id):
@@ -30,7 +65,7 @@ def clear_counter(session_id):
 def run_hook(current_session_content, session_id="test-sess",
              index_content="", topics=None, write_current=True,
              stop_hook_active=False, code_repos=None,
-             base_topics=None, answers_yml=None, with_stdout=False):
+             base_topics=None, answers_yml=None, with_stdout=False, extra_env=None, cwd=None):
     """
     error-topics-guard.py 를 서브프로세스로 실행, (returncode, stderr) 반환.
 
@@ -41,6 +76,7 @@ def run_hook(current_session_content, session_id="test-sess",
                ERROR_TOPICS_CODE_REPOS env 로 주입 (harness-answers.yml 대체).
     answers_yml: 주면 base_dir/.claude/harness-answers.yml 에 그대로 쓴다.
     with_stdout: True 면 (returncode, stderr, stdout) 을 반환한다.
+    extra_env: 자식 환경에 더할 값 — 값이 None 이면 그 변수를 뺀다. cwd: 자식의 작업 폴더(기본은 부모와 같다).
     """
     with tempfile.TemporaryDirectory() as base_dir, \
             tempfile.TemporaryDirectory() as repo_root:
@@ -68,6 +104,8 @@ def run_hook(current_session_content, session_id="test-sess",
 
         env = os.environ.copy()
         env.pop("ERROR_TOPICS_PATH", None)
+        env["HARNESS_STATE_DIR"] = STATE_DIR
+        env["TMPDIR"] = CHILD_TMP
         if base_topics is not None:
             bdir = os.path.join(base_dir, ".claude", "error_topics")
             os.makedirs(bdir, exist_ok=True)
@@ -84,6 +122,11 @@ def run_hook(current_session_content, session_id="test-sess",
             env["ERROR_TOPICS_CODE_REPOS"] = ",".join(repos)
         else:
             env.pop("ERROR_TOPICS_CODE_REPOS", None)
+        for key, value in (extra_env or {}).items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
 
         payload = {"session_id": session_id}
         if stop_hook_active:
@@ -91,7 +134,7 @@ def run_hook(current_session_content, session_id="test-sess",
         proc = subprocess.run(
             [sys.executable, SCRIPT],
             input=json.dumps(payload),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd,
         )
         if with_stdout:
             return proc.returncode, proc.stderr.strip(), proc.stdout.strip()
@@ -467,7 +510,7 @@ def test_unchecked_notice_once():
     """검사 위치를 몰라 건너뛸 때 세션당 한 번 알린다(조용한 통과 금지)."""
     sid = "t-notice"
     clear_counter(sid)
-    notice = counter_file("FIX-B-NOTICE-1") + ".skipped"
+    notice = old_counter_file("FIX-B-NOTICE-1") + ".skipped"
     try:
         os.remove(notice)
     except OSError:
@@ -488,7 +531,7 @@ def test_non_mapping_answers_yml_fails_open():
     """harness-answers.yml 최상위가 목록이어도 가드가 죽지 않는다(fail-open)."""
     sid = "t-listyml"
     clear_counter(sid)
-    notice = counter_file("FIX-B-LISTYML-1") + ".skipped"
+    notice = old_counter_file("FIX-B-LISTYML-1") + ".skipped"
     try:
         os.remove(notice)
     except OSError:
@@ -502,6 +545,123 @@ def test_non_mapping_answers_yml_fails_open():
     except OSError:
         pass
     print("  PASS: 목록 형태 harness-answers.yml → 예외 없이 통과")
+
+
+# --- 횟수 파일 자리 (SEC-FIX-4-b-1, 2026-12-22) ---
+# 공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+# 막는 상황은 test_unlogged_fixb_prefix_blocks 와 같다 — 오류 흔적 있음 · 적재 없음.
+
+def _block(sid, **kw):
+    return run_hook(current_md("FIX-B-SPOTLESS-3"), session_id=sid,
+                    topics={"my-api": {"testing.md": "## [2026-05-21] LSE-CLEANUP-1-d — 무관 항목\n"}}, **kw)
+
+
+def test_counter_lives_in_state_dir():
+    """막으면 횟수 파일이 상태 폴더에 생기고, 공유 임시 폴더에는 생기지 않는다."""
+    sid = "t-state-where"
+    clear_counter(sid)
+    _remove(old_counter_file(sid))
+    code, _ = _block(sid)
+    assert code == 2, f"expected 2, got {code}"
+    assert _read(counter_file(sid)) == "1", f"상태 폴더 횟수: {_read(counter_file(sid))!r}"
+    assert not os.path.exists(old_counter_file(sid)), "공유 임시 폴더에 횟수 파일이 생겼다"
+    clear_counter(sid)
+    print("  PASS: 횟수 파일은 상태 폴더에만 생긴다")
+
+
+def test_planted_counter_in_shared_temp_is_ignored():
+    """공유 임시 폴더의 옛 이름에 큰 숫자를 둔 파일이 있어도 막는다."""
+    sid = "t-state-planted"
+    clear_counter(sid)
+    with open(old_counter_file(sid), "w", encoding="utf-8") as f:
+        f.write("99")
+    try:
+        code, _ = _block(sid)
+        assert code == 2, f"심어 둔 파일을 읽고 통과시켰다: exit {code}"
+    finally:
+        _remove(old_counter_file(sid))
+        clear_counter(sid)
+    print("  PASS: 공유 임시 폴더에 심어 둔 횟수 파일은 읽지 않는다")
+
+
+def test_default_state_dir_under_claude_config():
+    """HARNESS_STATE_DIR 이 없으면 CLAUDE_CONFIG_DIR/harness-state 에 만들고, 본인만 연다(0700)."""
+    sid = "t-state-default"
+    with tempfile.TemporaryDirectory() as cfg:
+        code, _ = _block(sid, extra_env={"HARNESS_STATE_DIR": None, "CLAUDE_CONFIG_DIR": cfg})
+        folder = os.path.join(cfg, "harness-state")
+        assert code == 2, f"expected 2, got {code}"
+        assert _read(os.path.join(folder, _name(sid))) == "1", os.listdir(cfg)
+        if os.name != "nt":
+            mode = stat.S_IMODE(os.stat(folder).st_mode)
+            assert mode == 0o700, f"폴더 권한 {oct(mode)}"
+    assert not os.path.exists(old_counter_file(sid)), "공유 임시 폴더에 횟수 파일이 생겼다"
+    print("  PASS: 기본 상태 폴더 = 설정 폴더 아래 harness-state (0700)")
+
+
+def test_uncreatable_state_dir_falls_back_and_limit_holds():
+    """상태 폴더를 만들 수 없으면(부모가 일반 파일) 임시 폴더를 써서 세 번 막은 뒤 통과한다."""
+    sid = "t-state-nomake"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as d:
+        blocker = os.path.join(d, "file")
+        with open(blocker, "w", encoding="utf-8") as f:
+            f.write("x")
+        env = {"HARNESS_STATE_DIR": os.path.join(blocker, "sub")}
+        codes = [_block(sid, extra_env=env)[0] for _ in range(MAX_BLOCKS + 1)]
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    _remove(old_counter_file(sid))
+    print("  PASS: 만들 수 없는 상태 폴더 → 임시 폴더로, 한도 그대로")
+
+
+def test_skipped_notice_stays_in_temp():
+    """「검사 위치 모름」 알림 표시는 임시 폴더에 생기고 상태 폴더에는 없다 — 이름이 작업 세션 ID 라 홈에 두면 영원히 남는다."""
+    sid = "t-state-notice"
+    clear_counter(sid)
+    notice_tmp = old_counter_file("FIX-B-NOTICE-2") + ".skipped"
+    notice_state = counter_file("FIX-B-NOTICE-2") + ".skipped"
+    _remove(notice_tmp)
+    try:
+        code, err, out = run_hook(current_md("FIX-B-NOTICE-2", repos="없음"), session_id=sid, with_stdout=True)
+        assert code == 0, (code, err)
+        assert "검사하지 않았습니다" in out, out
+        assert os.path.exists(notice_tmp), "임시 폴더에 알림 표시가 없다"
+        assert not os.path.exists(notice_state), "상태 폴더에 알림 표시가 생겼다"
+    finally:
+        _remove(notice_tmp)
+        _remove(notice_state)
+    print("  PASS: 알림 표시는 임시 폴더에 남는다")
+
+
+def test_relative_state_dir_is_not_used():
+    """상대 경로 상태 폴더는 쓰지 않는다 — 작업 폴더에 아무것도 생기지 않고, 한도는 그대로다."""
+    sid = "t-state-relative"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as work:
+        env = {"HARNESS_STATE_DIR": "rel-state"}
+        codes = [_block(sid, extra_env=env, cwd=work)[0] for _ in range(MAX_BLOCKS + 1)]
+        left = os.listdir(work)
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    assert left == [], f"작업 폴더에 생김: {left}"
+    _remove(old_counter_file(sid))
+    print("  PASS: 상대 경로 상태 폴더 → 쓰지 않음, 한도 그대로")
+
+
+def test_unwritable_state_dir_falls_back_and_limit_holds():
+    """이미 있는 상태 폴더에 쓸 수 없으면 임시 폴더를 써서 세 번 막은 뒤 통과한다(root 는 권한을 무시한다)."""
+    sid = "t-state-readonly"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as d:
+        ro = os.path.join(d, "ro")
+        os.mkdir(ro)
+        os.chmod(ro, 0o500)
+        try:
+            codes = [_block(sid, extra_env={"HARNESS_STATE_DIR": ro})[0] for _ in range(MAX_BLOCKS + 1)]
+        finally:
+            os.chmod(ro, 0o700)
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    _remove(old_counter_file(sid))
+    print("  PASS: 쓸 수 없는 상태 폴더 → 임시 폴더로, 한도 그대로")
 
 
 if __name__ == "__main__":
@@ -531,6 +691,14 @@ if __name__ == "__main__":
         test_custom_path_logged_allows,
         test_unchecked_notice_once,
         test_non_mapping_answers_yml_fails_open,
+        # 횟수 파일 자리 (SEC-FIX-4-b-1)
+        test_counter_lives_in_state_dir,
+        test_planted_counter_in_shared_temp_is_ignored,
+        test_default_state_dir_under_claude_config,
+        test_uncreatable_state_dir_falls_back_and_limit_holds,
+        test_skipped_notice_stays_in_temp,
+        test_relative_state_dir_is_not_used,
+        test_unwritable_state_dir_falls_back_and_limit_holds,
     ]
     print(f"error-topics-guard.py 테스트 ({len(tests)}건)")
     print("=" * 55)

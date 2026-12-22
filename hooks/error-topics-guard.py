@@ -28,7 +28,7 @@ harness_runtime_charter §4: "기계가 막을 수 있는 것은 기계에 맡�
 
 방어 원칙 (fail-open): 파일 부재·파싱 실패·예외·코드 저장소 부재는
   무조건 exit 0 (오탐 차단 금지).
-무한 루프 방지: 세션별 연속 차단 횟수를 임시 파일에 기록, MAX 초과 시 exit 0.
+무한 루프 방지: 세션별 연속 차단 횟수를 사용자 전용 폴더(`~/.claude/harness-state`, state_dir())의 파일에 기록, MAX 초과 시 exit 0.
 """
 
 import glob
@@ -328,9 +328,30 @@ def logged_status(session_id, dirs):
     return "incomplete", best
 
 
+def state_dir():
+    """차단 횟수 파일을 둘 폴더 — 이 사용자만 여는 곳 (SEC-FIX-4-a, 2026-12-22).
+
+    공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+    후보는 비어 있지 않은 첫 값: `HARNESS_STATE_DIR`(시험) → (`CLAUDE_CONFIG_DIR` 또는 `~/.claude`)/harness-state.
+    절대 경로 · 만들기(0700) · 쓰기 가능 중 하나라도 어긋나거나 예외가 나면 예전 자리(임시 폴더)를 쓴다 —
+    횟수를 못 쓰면 연속 차단 한도가 풀리지 않아 응답마다 막힌다(FIX-B-STALE-GUARD-PARSER-1 과 같은 모양).
+    """
+    try:
+        path = os.environ.get("HARNESS_STATE_DIR") or os.path.join(
+            os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+            "harness-state")
+        if os.path.isabs(path):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            if os.access(path, os.W_OK | os.X_OK):
+                return path
+    except Exception:
+        pass
+    return tempfile.gettempdir()
+
+
 def counter_path(session_id):
     safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
-    return os.path.join(tempfile.gettempdir(), f".error-topics-guard-{safe}.count")
+    return os.path.join(state_dir(), f".error-topics-guard-{safe}.count")
 
 
 def read_counter(path):
@@ -411,7 +432,9 @@ def main():
     repos = [] if custom_dir else detect_code_repos(cur_text)
     if not custom_dir and not repos:
         # 조용한 통과는 「검사 중」이라는 착각을 만든다 — 세션당 한 번 알린다.
-        notice = counter_path(sid) + ".skipped"
+        # 알림 표시는 임시 폴더에 둔다(SEC-FIX-4-b-1) — 이름이 작업 세션 ID 라 홈에 두면 영원히 남아 같은 ID 를
+        # 다시 쓰는 세션에서 알림이 사라진다. 남이 심어도 이 알림만 빠지고 막기·통과는 그대로다.
+        notice = os.path.join(tempfile.gettempdir(), os.path.basename(counter_path(sid)) + ".skipped")
         if not os.path.exists(notice):
             write_counter(notice, 1)
             # exit 0 훅의 stderr 는 사용자·Claude 어디에도 안 보인다 — stdout 의
