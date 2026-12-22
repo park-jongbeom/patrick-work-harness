@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -249,6 +250,99 @@ class TestInstallWithoutRsync(unittest.TestCase):
         self.assertIn("은퇴한 훅 배선 제거", out)
         names = os.listdir(os.path.dirname(self.settings))
         self.assertTrue([n for n in names if n.startswith("settings.json.bak-")], names)
+
+
+RETIRED = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "comprehension-pending-guard.py", "skill-usage-auto.py")
+
+
+class TestRetiredHooksWiredInProjects(unittest.TestCase):
+    """훅을 전역이 아니라 프로젝트 설정에 등록해 둔 PC (INSTALL-RETIRED-WIRING-1, 2026-12-22).
+
+    설치는 훅 파일을 지우는데 등록은 전역 설정에서만 지웠다. 없는 스크립트는 python 이 2 로 끝나고, PreToolUse·UserPromptExpansion 의
+    2 는 차단이라 `/harness-update` 까지 막힌다. 대상 프로젝트의 등록은 지우고, 설치가 모르는 다른 프로젝트의 등록은 막지 않게 한다.
+    """
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.proj = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.addCleanup(shutil.rmtree, self.proj, True)
+        self.hooks_dir = os.path.join(self.home, ".claude", "hooks", "patrick-work-harness")
+        self.settings = os.path.join(self.proj, ".claude", "settings.json")
+        os.makedirs(os.path.dirname(self.settings))
+
+    def install(self, *extra):
+        env = {**os.environ, "HOME": self.home, "HARNESS_INSTALL_NO_RSYNC": "1"}
+        proc = subprocess.run(["bash", INSTALL, "--source", ROOT, "--target", self.proj, *extra],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                              stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("완료", proc.stdout)
+        return proc.stdout + proc.stderr
+
+    def write(self, text, name="settings.json"):
+        with open(os.path.join(self.proj, ".claude", name), "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+
+    def read(self, name="settings.json"):
+        with open(os.path.join(self.proj, ".claude", name), encoding="utf-8", newline="") as f:
+            return f.read()
+
+    def backups(self):
+        return [n for n in os.listdir(os.path.join(self.proj, ".claude")) if ".bak-" in n]
+
+    def test_a_leftover_entry_does_not_block(self):
+        self.install()
+        self.install()                                   # 다시 설치해도 남는다(복사의 삭제 단계 뒤에 둔다)
+        for name in RETIRED:
+            proc = subprocess.run([sys.executable, os.path.join(self.hooks_dir, name)], input='{"tool_name": "Skill"}',
+                                  capture_output=True, text=True, timeout=30)
+            self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""), name)
+
+    def test_entries_of_this_folder_are_removed_from_the_target_project(self):
+        folder = ".claude/hooks/patrick-work-harness"
+        mine = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/comprehension-pending-guard.py"'     # 프로젝트 자기 사본
+        live = f'python "C:/Users/me/{folder}/lane-scope-guard.py"'
+        cfg = {"permissions": {"allow": ["한글"]}, "hooks": {
+            "PreToolUse": [{"matcher": "Skill", "hooks": [
+                {"type": "command", "command": f'PYTHONIOENCODING=utf-8 python "C:/Users/me/{folder}/comprehension-pending-guard.py"', "timeout": 10},
+                {"type": "command", "command": live}, {"type": "command", "command": mine}]}],
+            "UserPromptExpansion": [{"hooks": [{"type": "command", "command":
+                f'h="$HOME/{folder}/comprehension-pending-guard.py"; [ -f "$h" ] || exit 0; python3 "$h"'}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": f"py C:\\Users\\me\\{folder}/skill-usage-auto.py".replace("/", "\\")}]},
+                     {"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}}
+        self.write(json.dumps(cfg, ensure_ascii=False, indent=4).replace("\n", "\r\n") + "\r\n")
+        self.write(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"python3 {self.hooks_dir}/claude-gate-guard.py"}]}]}}),
+                   "settings.local.json")
+        out = self.install()
+        want = {"permissions": {"allow": ["한글"]}, "hooks": {
+            "PreToolUse": [{"matcher": "Skill", "hooks": [{"type": "command", "command": live}, {"type": "command", "command": mine}]}],
+            "Stop": [{"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}}
+        # 들여쓰기·줄바꿈까지 그대로 — 저장소에 커밋된 파일이라 지운 줄만 바뀌어야 한다
+        self.assertEqual(self.read(), json.dumps(want, ensure_ascii=False, indent=4).replace("\n", "\r\n") + "\r\n")
+        self.assertEqual(json.loads(self.read("settings.local.json")), {"hooks": {}})
+        self.assertEqual(len(self.backups()), 2, self.backups())
+        self.assertIn("프로젝트에 남은 은퇴한 훅 등록 3건 지움", out)
+
+    def test_settings_without_retired_entries_are_left_alone(self):
+        text = '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}}'
+        self.write(text)
+        self.install()
+        self.assertEqual((self.read(), self.backups()), (text, []))
+
+    def test_unreadable_settings_do_not_stop_the_install(self):
+        self.write("{ // 주석\n}")
+        out = self.install()
+        self.assertEqual((self.read(), self.backups()), ("{ // 주석\n}", []))
+        self.assertIn("읽지 못해", out)
+
+    def test_dry_run_and_no_hooks_change_nothing(self):
+        text = json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"python3 {self.hooks_dir}/skill-usage-auto.py"}]}]}})
+        self.write(text)
+        self.assertIn("은퇴한 훅 등록 1건", self.install("--dry-run"))
+        self.assertEqual((self.read(), self.backups()), (text, []))
+        self.install("--no-hooks")
+        self.assertEqual((self.read(), self.backups()), (text, []))
 
 
 class TestUnknownSourceFails(unittest.TestCase):

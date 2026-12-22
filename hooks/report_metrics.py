@@ -395,6 +395,9 @@ METRICS = [
      "진행 표시 — 이 판 뒤 `/harness-update` 실행 수(모든 PC). 남은 사본은 서버에서 `ls <프로젝트>/.claude/skills` 로, 노트북은 사용자가 같은 명령으로 본다"),
     ("대시보드 「작업 기간」의 고정 배지를", None, None,
      "이 판을 설치한 서버 프로젝트마다 `session-dashboard.html` 의 「작업 기간」 칸에 「진행 중」 수(0) · 「최근 완료 세션」 카드 수 = min(4, 세션 인덱스 표의 행 수)"),
+    ("`install.sh` 는 은퇴한 훅의 자리에 빈 스크립트를", None, None,
+     "노트북이 이 판 이상으로 보낸 요약의 `hook_errors` 에 은퇴한 훅 넷(`claude-gate-guard`·`comprehension-ledger-stale-guard`·"
+     "`comprehension-pending-guard`·`skill-usage-auto`)의 파일 없음 오류 수(0)"),
 ]
 
 

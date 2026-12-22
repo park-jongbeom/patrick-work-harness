@@ -306,12 +306,70 @@ fi
 
 # ── 훅 설치 (전역 settings.json) ─────────────────────────
 GLOBAL_SETTINGS="${HOME}/.claude/settings.json"
+# 은퇴한 훅 — 전역 배선 제거, 빈 스크립트, 프로젝트 등록 제거가 모두 이 목록을 쓴다.
+RETIRED_HOOKS="claude-gate-guard.py comprehension-ledger-stale-guard.py comprehension-pending-guard.py skill-usage-auto.py"
+
+# 🔴 대상 프로젝트의 설정에 남은 은퇴한 훅의 등록을 지운다 (INSTALL-RETIRED-WIRING-1, 2026-12-22).
+#    훅을 전역이 아니라 프로젝트마다 등록해 둔 PC 가 있다. 아래 전역 배선 제거는 그 등록을 보지 않는다.
+#    이 설치 폴더를 가리키는 것만 지운다 — 경로는 윈도 꼴·$HOME 꼴로도 적혀 있어 폴더 이름으로 알아본다. 프로젝트 자기 사본을
+#    가리키는 등록은 그 파일이 살아 있으므로 `/harness-update` 에 맡긴다. 저장소에 커밋된 파일이라 들여쓰기·줄바꿈을 지킨다.
+#    못 읽는 설정은 알리고 넘어간다. 사용: clean_project_settings <apply|dry>
+clean_project_settings() {
+  local files=() f
+  for f in "${CLAUDE_DIR}/settings.json" "${CLAUDE_DIR}/settings.local.json"; do
+    if [[ -f "$f" && ! "$f" -ef "$GLOBAL_SETTINGS" ]]; then files+=("$f"); fi
+  done
+  if [[ ${#files[@]} -eq 0 ]]; then return 0; fi
+  python3 - "$1" "$RETIRED_HOOKS" "${files[@]}" <<'PYEOF' || echo "      프로젝트 설정의 은퇴한 훅 등록을 확인하지 못했다 — /harness-update 로 확인한다"
+import json, re, shutil, sys, time
+mode, names, files = sys.argv[1], sys.argv[2].split(), sys.argv[3:]
+ours = re.compile(r"\.claude/hooks/patrick-work-harness/(?:%s)(?![\w.-])" % "|".join(map(re.escape, names)))
+def retired(hook):
+    return bool(ours.search(str(hook.get("command", "")).replace("\\", "/")))
+for path in files:
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+        cfg = json.loads(text.lstrip("\ufeff"))
+        count, hooks = 0, cfg.get("hooks") or {}
+        for event in list(hooks):
+            kept = []
+            for entry in hooks[event]:
+                old = entry.get("hooks", [])
+                left = [h for h in old if not retired(h)]
+                count += len(old) - len(left)
+                if left or not old:
+                    kept.append(dict(entry, hooks=left) if len(left) != len(old) else entry)
+            if kept:
+                hooks[event] = kept
+            else:
+                del hooks[event]
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        print(f"      읽지 못해 그대로 둔다: {path} ({type(e).__name__})")
+        continue
+    if not count:
+        continue
+    if mode == "dry":
+        print(f"      [DRY-RUN] 프로젝트에 남은 은퇴한 훅 등록 {count}건 지울 예정: {path} (미적용)")
+        continue
+    indent = re.search(r'\n([ \t]+)"', text)
+    new = json.dumps(cfg, ensure_ascii=False, indent=indent.group(1) if indent else None)
+    new = text[:len(text) - len(text.lstrip("\ufeff"))] + new + text[len(text.rstrip()):].replace("\r\n", "\n")
+    backup = f"{path}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(path, backup)
+    with open(path, "w", encoding="utf-8", newline="\r\n" if "\r\n" in text else "\n") as f:
+        f.write(new)
+    print(f"      프로젝트에 남은 은퇴한 훅 등록 {count}건 지움: {path}")
+    print(f"        백업: {backup}")
+PYEOF
+}
 
 if [[ "$INSTALL_HOOKS" == true && -d "${SRC}/hooks" ]]; then
   if [[ "$DRY_RUN" == true ]]; then
     HOOK_COUNT=$(ls "${SRC}/hooks/" | grep '\.py$' | grep -v '^test_' | wc -l | tr -d ' ')
     echo "[5/5] [DRY-RUN] 훅 ${HOOK_COUNT}종 설치 예정 → ${GLOBAL_HOOKS_DIR}/ (미적용)"
     echo "      [DRY-RUN] settings.json 훅 등록 예정: ${GLOBAL_SETTINGS} (미적용)"
+    clean_project_settings dry
   else
     echo "[5/5] 훅 설치 중..."
 
@@ -355,6 +413,13 @@ PYEOF
         echo "      옛 시험 파일 ${OLD_TESTS}개 지움 (설치하지 않는 test_*.py 가 남아 있었다)"
       fi
     fi
+    # 🔴 은퇴한 훅의 이름마다 빈 스크립트를 둔다 (INSTALL-RETIRED-WIRING-1, 2026-12-22). 등록이 남은 프로젝트가 이 PC 에 몇 곳인지
+    #    설치는 알 수 없다. 파일이 없으면 python 이 2 로 끝나고, PreToolUse·UserPromptExpansion 에서 2 는 차단이라 스킬 호출이
+    #    `/harness-update` 까지 막힌다. 빈 스크립트는 0 으로 끝나 아무것도 막지 않는다. 위 삭제 단계 뒤에 두어야 남는다.
+    for name in $RETIRED_HOOKS; do
+      printf '%s\n' "# 은퇴한 하네스 훅의 빈 자리 — install.sh 가 둔다. 설정에 남은 등록이 이 파일을 불러도 아무 일도 하지 않는다." \
+        "# 등록은 /harness-update 나 install.sh --target <프로젝트> 가 지운다." > "${GLOBAL_HOOKS_DIR}/${name}"
+    done
     # 스킬이 버전을 읽는 매니페스트(`/harness-update` 의 엔진 버전). rsync --delete 뒤에 두어야 남는다.
     [[ -f "${SRC}/plugin.json" ]] && cp "${SRC}/plugin.json" "${GLOBAL_HOOKS_DIR}/plugin.json"
     # 🔴 표식에 설치 버전을 기록한다 (HARNESS-INSTALL-PROVENANCE-2, 2026-09-24).
@@ -504,9 +569,7 @@ def script_of(cmd):
 # 은퇴한 훅의 배선을 지운다 (2026-11-05). 훅 파일은 위 복사의 삭제 단계로 사라지는데 배선이 남으면, Stop 에서는 응답마다
 # 훅 오류가 남고 PreToolUse 에서는 막힌다. 이 설치 폴더를 가리키는 배선만 지운다 — 다른 사본을 가리키는 배선과 같은 항목의
 # 사용자 훅은 사용자 것이다.
-RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "comprehension-pending-guard.py",
-                 "skill-usage-auto.py")
-retired_scripts = {f"{hooks_dir}/{name}" for name in RETIRED_HOOKS}
+retired_scripts = {f"{hooks_dir}/{name}" for name in "${RETIRED_HOOKS}".split()}
 
 def is_retired(hook):
     parts = str(hook.get("command", "")).split()
@@ -572,6 +635,7 @@ if changed:
 else:
     print("      훅이 이미 등록되어 있습니다 (중복 건너뜀)")
 PYEOF
+    clean_project_settings apply
   fi
 else
   echo "[5/5] 훅 설치 건너뜀"

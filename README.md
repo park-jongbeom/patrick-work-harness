@@ -162,6 +162,10 @@ The checksum guards against a broken or swapped download, not against a compromi
 (`~/.claude/hooks/patrick-work-harness/`). Claude Code fills that variable in only for plugin skills; in a skill copied into
 a project it is empty, and the Gate D facts block, Gate E review card and session ledger commands would fail.
 
+When a release drops a hook, `install.sh` also takes its entry out of `~/.claude/settings.json` and of the target project's
+`.claude/settings.json` and `settings.local.json` (a backup is kept). It leaves an empty script under the old name, so an entry
+left in another project does nothing instead of blocking every call.
+
 Files created after installation:
 
 ```
@@ -482,6 +486,9 @@ GitHub 소스 압축본을 받고 검증을 건너뛰었다고 출력한다. 체
 `install.sh` 는 복사한 스킬 안의 `${CLAUDE_PLUGIN_ROOT}/hooks/` 경로를 훅 설치 폴더(`~/.claude/hooks/patrick-work-harness/`)로 바꿔 쓴다.
 Claude Code 는 이 변수를 플러그인 스킬에서만 채우고, 프로젝트에 복사한 스킬에서는 빈 문자열이라 Gate D 사실 블록·Gate E 검토 카드·
 세션 원장 명령이 실패한다.
+
+없앤 훅의 등록은 `~/.claude/settings.json` 과 대상 프로젝트의 `.claude/settings.json`·`settings.local.json` 에서 지운다(백업을 남긴다).
+옛 이름에는 빈 스크립트를 두어, 다른 프로젝트에 남은 등록이 호출을 막지 않고 아무 일도 하지 않게 한다.
 
 설치 후 생성되는 파일:
 
