@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """gate-e-sync-guard.py 단위 테스트."""
 
+import atexit
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,10 +17,41 @@ sys.stdout.reconfigure(encoding="utf-8")
 SCRIPT = os.path.join(os.path.dirname(__file__), "gate-e-sync-guard.py")
 MAX_BLOCKS = 3  # gate-e-sync-guard.py 와 동일해야 함
 
+# 자식 훅의 상태 폴더(`HARNESS_STATE_DIR`)와 임시 폴더(`TMPDIR`) — SEC-FIX-4-a. 모듈을 불러올 때 만들고 끝나면 지운다.
+# test_hook_output_contract.py 가 이 모듈의 run_hook·clear_counter 를 불러 쓰므로 그 시험도 실제 홈·/tmp 에 쓰지 않는다.
+STATE_DIR = tempfile.mkdtemp(prefix="gate-e-guard-state-")
+CHILD_TMP = tempfile.mkdtemp(prefix="gate-e-guard-tmp-")
+atexit.register(shutil.rmtree, STATE_DIR, True)
+atexit.register(shutil.rmtree, CHILD_TMP, True)
+
+
+def _name(session_id):
+    safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
+    return f".gate-e-sync-guard-{safe}.count"
+
 
 def counter_file(session_id):
-    safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
-    return os.path.join(tempfile.gettempdir(), f".gate-e-sync-guard-{safe}.count")
+    return os.path.join(STATE_DIR, _name(session_id))
+
+
+def old_counter_file(session_id):
+    """예전 자리 — 자식이 보는 공유 임시 폴더. 상태 폴더를 쓸 수 없을 때의 폴백 자리이기도 하다."""
+    return os.path.join(CHILD_TMP, _name(session_id))
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def clear_counter(session_id):
@@ -30,10 +64,12 @@ def clear_counter(session_id):
 
 
 def run_hook(session_index, current_session, session_id="test-sess",
-             write_index=True, write_current=True, stop_hook_active=False, transcript=None):
+             write_index=True, write_current=True, stop_hook_active=False, transcript=None,
+             extra_env=None, cwd=None):
     """gate-e-sync-guard.py 를 서브프로세스로 실행, (returncode, stderr) 반환.
 
     transcript: 대화 기록 줄(dict) 목록 — 주면 JSONL 로 써서 transcript_path 로 넘긴다.
+    extra_env: 자식 환경에 더할 값 — 값이 None 이면 그 변수를 뺀다. cwd: 자식의 작업 폴더(기본은 부모와 같다).
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         if write_index:
@@ -47,6 +83,13 @@ def run_hook(session_index, current_session, session_id="test-sess",
 
         env = os.environ.copy()
         env["GATE_E_GUARD_BASE"] = tmpdir
+        env["HARNESS_STATE_DIR"] = STATE_DIR
+        env["TMPDIR"] = CHILD_TMP
+        for key, value in (extra_env or {}).items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
         payload = {"session_id": session_id}
         if transcript is not None:
             tpath = os.path.join(tmpdir, "transcript.jsonl")
@@ -59,7 +102,7 @@ def run_hook(session_index, current_session, session_id="test-sess",
         proc = subprocess.run(
             [sys.executable, SCRIPT],
             input=json.dumps(payload),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd,
         )
         return proc.returncode, proc.stderr.strip()
 
@@ -364,6 +407,119 @@ def test_mention_of_previous_e_in_new_session_allows():
     print("  PASS: 새 세션에서 직전 세션 ✅E 언급만 → 허용")
 
 
+# --- 횟수 파일 자리 (SEC-FIX-4-a, 2026-12-22) ---
+# 공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+
+def _mismatch():
+    return index_yaml("SESS-1", "✅E (2026-05-18, PASS)"), current_md("SESS-1", "D (확인 대기)", "D (확인 대기)")
+
+
+def test_counter_lives_in_state_dir():
+    """막으면 횟수 파일이 상태 폴더에 생기고, 공유 임시 폴더에는 생기지 않는다."""
+    sid = "t-state-where"
+    clear_counter(sid)
+    _remove(old_counter_file(sid))
+    code, _ = run_hook(*_mismatch(), session_id=sid)
+    assert code == 2, f"expected 2, got {code}"
+    assert _read(counter_file(sid)) == "1", f"상태 폴더 횟수: {_read(counter_file(sid))!r}"
+    assert not os.path.exists(old_counter_file(sid)), "공유 임시 폴더에 횟수 파일이 생겼다"
+    clear_counter(sid)
+    print("  PASS: 횟수 파일은 상태 폴더에만 생긴다")
+
+
+def test_gate_d_counter_lives_in_state_dir():
+    """Gate D 기록 카운터(`<세션>-gate-d`)도 상태 폴더에 생긴다."""
+    sid = "t-state-gated"
+    clear_counter(sid)
+    _remove(old_counter_file(f"{sid}-gate-d"))
+    code, _ = run_hook(index_yaml("SESS-1", "✅E"), current_md("SESS-1", "✅E 완료", "✅E 완료"),
+                       session_id=sid, transcript=[wrote_e()])
+    assert code == 2, f"expected 2, got {code}"
+    assert _read(counter_file(f"{sid}-gate-d")) == "1", f"상태 폴더 횟수: {_read(counter_file(f'{sid}-gate-d'))!r}"
+    assert not os.path.exists(old_counter_file(f"{sid}-gate-d")), "공유 임시 폴더에 횟수 파일이 생겼다"
+    clear_counter(sid)
+    print("  PASS: Gate D 기록 카운터도 상태 폴더에만 생긴다")
+
+
+def test_planted_counter_in_shared_temp_is_ignored():
+    """공유 임시 폴더의 옛 이름에 큰 숫자를 둔 파일이 있어도 막는다."""
+    sid = "t-state-planted"
+    clear_counter(sid)
+    with open(old_counter_file(sid), "w", encoding="utf-8") as f:
+        f.write("99")
+    try:
+        code, _ = run_hook(*_mismatch(), session_id=sid)
+        assert code == 2, f"심어 둔 파일을 읽고 통과시켰다: exit {code}"
+    finally:
+        _remove(old_counter_file(sid))
+        clear_counter(sid)
+    print("  PASS: 공유 임시 폴더에 심어 둔 횟수 파일은 읽지 않는다")
+
+
+def test_default_state_dir_under_claude_config():
+    """HARNESS_STATE_DIR 이 없으면 CLAUDE_CONFIG_DIR/harness-state 에 만들고, 본인만 연다(0700)."""
+    sid = "t-state-default"
+    with tempfile.TemporaryDirectory() as cfg:
+        code, _ = run_hook(*_mismatch(), session_id=sid,
+                           extra_env={"HARNESS_STATE_DIR": None, "CLAUDE_CONFIG_DIR": cfg})
+        folder = os.path.join(cfg, "harness-state")
+        assert code == 2, f"expected 2, got {code}"
+        assert _read(os.path.join(folder, _name(sid))) == "1", os.listdir(cfg)
+        if os.name != "nt":
+            mode = stat.S_IMODE(os.stat(folder).st_mode)
+            assert mode == 0o700, f"폴더 권한 {oct(mode)}"
+    assert not os.path.exists(old_counter_file(sid)), "공유 임시 폴더에 횟수 파일이 생겼다"
+    print("  PASS: 기본 상태 폴더 = 설정 폴더 아래 harness-state (0700)")
+
+
+def test_uncreatable_state_dir_falls_back_and_limit_holds():
+    """상태 폴더를 만들 수 없으면(부모가 일반 파일) 임시 폴더를 써서 세 번 막은 뒤 통과한다."""
+    sid = "t-state-nomake"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as d:
+        blocker = os.path.join(d, "file")
+        with open(blocker, "w", encoding="utf-8") as f:
+            f.write("x")
+        env = {"HARNESS_STATE_DIR": os.path.join(blocker, "sub")}
+        codes = [run_hook(*_mismatch(), session_id=sid, extra_env=env)[0] for _ in range(MAX_BLOCKS + 1)]
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    _remove(old_counter_file(sid))
+    print("  PASS: 만들 수 없는 상태 폴더 → 임시 폴더로, 한도 그대로")
+
+
+def test_relative_state_dir_is_not_used():
+    """상대 경로 상태 폴더는 쓰지 않는다 — 작업 폴더에 아무것도 생기지 않고, 한도는 그대로다."""
+    sid = "t-state-relative"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as work:
+        env = {"HARNESS_STATE_DIR": "rel-state"}
+        codes = [run_hook(*_mismatch(), session_id=sid, extra_env=env, cwd=work)[0]
+                 for _ in range(MAX_BLOCKS + 1)]
+        left = os.listdir(work)
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    assert left == [], f"작업 폴더에 생김: {left}"
+    _remove(old_counter_file(sid))
+    print("  PASS: 상대 경로 상태 폴더 → 쓰지 않음, 한도 그대로")
+
+
+def test_unwritable_state_dir_falls_back_and_limit_holds():
+    """이미 있는 상태 폴더에 쓸 수 없으면 임시 폴더를 써서 세 번 막은 뒤 통과한다(root 는 권한을 무시한다)."""
+    sid = "t-state-readonly"
+    _remove(old_counter_file(sid))
+    with tempfile.TemporaryDirectory() as d:
+        ro = os.path.join(d, "ro")
+        os.mkdir(ro)
+        os.chmod(ro, 0o500)
+        try:
+            codes = [run_hook(*_mismatch(), session_id=sid, extra_env={"HARNESS_STATE_DIR": ro})[0]
+                     for _ in range(MAX_BLOCKS + 1)]
+        finally:
+            os.chmod(ro, 0o700)
+    assert codes == [2] * MAX_BLOCKS + [0], codes
+    _remove(old_counter_file(sid))
+    print("  PASS: 쓸 수 없는 상태 폴더 → 임시 폴더로, 한도 그대로")
+
+
 if __name__ == "__main__":
     tests = [
         test_active_session_allows,
@@ -389,6 +545,14 @@ if __name__ == "__main__":
         test_gate_d_markers_moved_to_archive_allows,
         test_doc_cleanup_in_this_conversation_allows,
         test_mention_of_previous_e_in_new_session_allows,
+        # 횟수 파일 자리 (SEC-FIX-4-a)
+        test_counter_lives_in_state_dir,
+        test_gate_d_counter_lives_in_state_dir,
+        test_planted_counter_in_shared_temp_is_ignored,
+        test_default_state_dir_under_claude_config,
+        test_uncreatable_state_dir_falls_back_and_limit_holds,
+        test_relative_state_dir_is_not_used,
+        test_unwritable_state_dir_falls_back_and_limit_holds,
     ]
     print(f"gate-e-sync-guard.py 테스트 ({len(tests)}건)")
     print("=" * 50)

@@ -25,7 +25,7 @@ harness_runtime_charter §4: "기계가 막을 수 있는 것은 기계에 맡�
       '세션 주제' / '작업 의도'(DASHBOARD-INTENT-1 의무 2줄) / 'Gate 진행' / '착수일'
 
 방어 원칙: 파일 부재·파싱 실패·예외·Gate A 아님은 무조건 exit 0 (오탐 차단 금지).
-무한 루프 방지: 세션별 연속 차단 횟수를 임시 파일에 기록, MAX 초과 시 exit 0.
+무한 루프 방지: 세션별 연속 차단 횟수를 사용자 전용 폴더(`~/.claude/harness-state`, state_dir())의 파일에 기록, MAX 초과 시 exit 0.
 """
 
 import json
@@ -137,9 +137,30 @@ def missing_fields(cur_text):
     return missing
 
 
+def state_dir():
+    """차단 횟수 파일을 둘 폴더 — 이 사용자만 여는 곳 (SEC-FIX-4-a, 2026-12-22).
+
+    공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+    후보는 비어 있지 않은 첫 값: `HARNESS_STATE_DIR`(시험) → (`CLAUDE_CONFIG_DIR` 또는 `~/.claude`)/harness-state.
+    절대 경로 · 만들기(0700) · 쓰기 가능 중 하나라도 어긋나거나 예외가 나면 예전 자리(임시 폴더)를 쓴다 —
+    횟수를 못 쓰면 연속 차단 한도가 풀리지 않아 응답마다 막힌다(FIX-B-STALE-GUARD-PARSER-1 과 같은 모양).
+    """
+    try:
+        path = os.environ.get("HARNESS_STATE_DIR") or os.path.join(
+            os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+            "harness-state")
+        if os.path.isabs(path):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            if os.access(path, os.W_OK | os.X_OK):
+                return path
+    except Exception:
+        pass
+    return tempfile.gettempdir()
+
+
 def counter_path(sid):
     safe = re.sub(r"[^\w\-]", "_", sid or "nosession")
-    return os.path.join(tempfile.gettempdir(), f".gate-a-sync-guard-{safe}.count")
+    return os.path.join(state_dir(), f".gate-a-sync-guard-{safe}.count")
 
 
 def read_counter(path):

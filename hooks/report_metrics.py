@@ -377,6 +377,9 @@ METRICS = [
     ("설치해 둔 외부 스킬을 Gate 가", _skill("doc-verification"), 10,
      "진행 표시 — 이 판 뒤 문서 검증 스킬 호출 수(모든 PC). 부른 비율은 서버 프로젝트 아카이브의 Gate B 블록 「보조 스킬 —」 줄과 켠 행을 "
      "Gate D 블록의 `[스킬: …]` 표시에 맞댄다"),
+    ("가드의 차단 횟수 파일을 공유 임시 폴더에서", None, None,
+     "이 서버 `find /tmp -maxdepth 1 -user <내 uid> -name '.gate-[ae]-sync-guard-*' -newermt <설치 시각>` 수(0) · "
+     "`~/.claude/harness-state` 의 두 가드 파일 수(30 이하) · 사용 보고서 「가드」 표의 세션당 차단 수"),
 ]
 
 
