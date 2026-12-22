@@ -377,6 +377,28 @@ def clear_counter(path):
         pass
 
 
+def create_once(path):
+    """비어 있는 자리에만 본인 전용(0600)으로 만든다 — 알려야 하면 True.
+
+    `O_CREAT|O_EXCL` 은 그 자리가 파일이든 링크든(가리키는 곳이 없는 링크도) 따라가지 않고 실패한다.
+    그 밖의 실패는 알린다 — 조용히 넘어가면 「검사 중」이라는 착각이 남는다. 쓰다 실패해 빈 파일이 남으면
+    다음부터는 조용하다(알림은 이미 한 번 나갔다).
+    """
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return False
+    except OSError:
+        return True
+    try:
+        os.write(fd, b"1")
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+    return True
+
+
 def main():
     # ── stdin payload (실패해도 진행 — exit 0 폴백) ──
     try:
@@ -434,9 +456,9 @@ def main():
         # 조용한 통과는 「검사 중」이라는 착각을 만든다 — 세션당 한 번 알린다.
         # 알림 표시는 임시 폴더에 둔다(SEC-FIX-4-b-1) — 이름이 작업 세션 ID 라 홈에 두면 영원히 남아 같은 ID 를
         # 다시 쓰는 세션에서 알림이 사라진다. 남이 심어도 이 알림만 빠지고 막기·통과는 그대로다.
+        # 새로 만들 때만 쓴다 — 그 자리에 무엇이 있으면(링크 포함) 따라가지 않고 알림만 뺀다(SEC-FIX-4-b-3).
         notice = os.path.join(tempfile.gettempdir(), os.path.basename(counter_path(sid)) + ".skipped")
-        if not os.path.exists(notice):
-            write_counter(notice, 1)
+        if create_once(notice):
             # exit 0 훅의 stderr 는 사용자·Claude 어디에도 안 보인다 — stdout 의
             # systemMessage JSON 으로 낸다.
             notice_text = (

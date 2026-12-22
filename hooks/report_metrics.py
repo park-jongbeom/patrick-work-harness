@@ -382,6 +382,9 @@ METRICS = [
      "-o -name '.error-topics-guard-*.count' -o -name '.test-tampering-guard-*.seen' \\) -newermt <설치 시각>` 수(0 — 옛 사본을 "
      "부르는 프로젝트의 세션은 뺀다) · `~/.claude/harness-state` 의 가드 파일 수(1차 두 가드 30 이하 · 2차 두 가드 `.count` 10 이하 · "
      "3차 `.seen` 10 이하) · 사용 보고서 「가드」 표의 세션당 차단 수"),
+    ("교훈 기록 가드의 알림 표시 파일은", None, None,
+     "이 서버 `find /tmp -maxdepth 1 -user <내 uid> -name '.error-topics-guard-*.skipped' -newermt <설치 시각>` 가운데 "
+     "0600 아닌 것 0 · 빈 파일(`-empty`) 0 — 옛 사본을 부르는 프로젝트의 세션은 뺀다(작업 세션 ID 로 그 프로젝트 문서를 찾는다)"),
 ]
 
 

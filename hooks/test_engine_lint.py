@@ -218,7 +218,7 @@ STATE_DIR_HOOKS = ("hooks/error-topics-guard.py", "hooks/gate-a-sync-guard.py", 
 # (파일, 감싼 함수) — 공유 임시 폴더를 state_dir() 밖에서 써도 되는 곳과 그 이유.
 TEMP_DIR_EXCEPTIONS = {
     # 「검사 위치 모름」 알림 표시 — 이름이 작업 세션 ID 라 홈에 두면 영원히 남아 같은 ID 를 다시 쓰는 세션에서 알림이
-    # 사라진다(SEC-FIX-4-b-1). 막기·통과에는 닿지 않는다. 여는 방식(링크를 따라가지 않기)은 SEC-FIX-4-b-3.
+    # 사라진다(SEC-FIX-4-b-1). 막기·통과에는 닿지 않는다. 새로 만들 때만 쓰고 링크를 따라가지 않는다(SEC-FIX-4-b-3).
     ("hooks/error-topics-guard.py", "main"),
 }
 

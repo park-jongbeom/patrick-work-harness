@@ -633,6 +633,51 @@ def test_skipped_notice_stays_in_temp():
     print("  PASS: 알림 표시는 임시 폴더에 남는다")
 
 
+# --- 알림 표시를 여는 방식 (SEC-FIX-4-b-3, 2026-12-22) ---
+# 「없으면 연다」로 쓰면 그 자리에 남이 둔 링크를 따라가 링크 너머에 내 권한으로 파일을 만들었다.
+
+def test_skipped_notice_does_not_follow_a_planted_link():
+    """알림 표시 자리에 가리키는 곳이 없는 링크가 먼저 있으면 링크 너머를 만들지 않는다(알림은 빠진다)."""
+    if os.name == "nt":
+        print("  SKIP: 윈도 — 링크를 만들 권한이 없을 수 있다")
+        return
+    sid = "t-notice-link"
+    clear_counter(sid)
+    notice = old_counter_file("FIX-B-NOTICE-3") + ".skipped"
+    victim = os.path.join(CHILD_TMP, "victim")
+    _remove(notice)
+    _remove(victim)
+    os.symlink(victim, notice)
+    try:
+        code, err, out = run_hook(current_md("FIX-B-NOTICE-3", repos="없음"), session_id=sid, with_stdout=True)
+        assert code == 0, (code, err)
+        assert "Traceback" not in err, err
+        assert not os.path.lexists(victim), "심어 둔 링크를 따라가 링크 너머에 파일을 만들었다"
+        assert os.path.islink(notice), "알림 표시 자리의 링크가 바뀌었다"
+    finally:
+        _remove(notice)
+        _remove(victim)
+    print("  PASS: 심어 둔 링크는 따라가지 않는다")
+
+
+def test_skipped_notice_is_private():
+    """새로 만든 알림 표시는 본인만 읽는다(0600)."""
+    sid = "t-notice-mode"
+    clear_counter(sid)
+    notice = old_counter_file("FIX-B-NOTICE-4") + ".skipped"
+    _remove(notice)
+    try:
+        code, err, out = run_hook(current_md("FIX-B-NOTICE-4", repos="없음"), session_id=sid, with_stdout=True)
+        assert code == 0, (code, err)
+        assert "검사하지 않았습니다" in out, out
+        if os.name != "nt":
+            mode = stat.S_IMODE(os.lstat(notice).st_mode)
+            assert mode == 0o600, f"알림 표시 권한 {oct(mode)}"
+    finally:
+        _remove(notice)
+    print("  PASS: 알림 표시는 0600 으로 만든다")
+
+
 def test_relative_state_dir_is_not_used():
     """상대 경로 상태 폴더는 쓰지 않는다 — 작업 폴더에 아무것도 생기지 않고, 한도는 그대로다."""
     sid = "t-state-relative"
@@ -697,6 +742,9 @@ if __name__ == "__main__":
         test_default_state_dir_under_claude_config,
         test_uncreatable_state_dir_falls_back_and_limit_holds,
         test_skipped_notice_stays_in_temp,
+        # 알림 표시를 여는 방식 (SEC-FIX-4-b-3)
+        test_skipped_notice_does_not_follow_a_planted_link,
+        test_skipped_notice_is_private,
         test_relative_state_dir_is_not_used,
         test_unwritable_state_dir_falls_back_and_limit_holds,
     ]

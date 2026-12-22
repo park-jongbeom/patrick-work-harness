@@ -423,8 +423,10 @@ class TestSessionScope(unittest.TestCase):
             payload["transcript_path"] = self.transcript
         proc = subprocess.run(
             [sys.executable, SCRIPT], cwd=self.repo,
+            # 기본 상태 폴더도 시험 폴더 안 — 코드가 덮어쓰기를 무시하게 틀어져도 실제 홈에 쓰지 않는다(SEC-FIX-4-b-3)
             env={**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo,
-                 "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "utf-8"},
+                 "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "utf-8",
+                 "HARNESS_STATE_DIR": os.path.join(self.state, "hs-default")},
             input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace")
         return proc.returncode, proc.stdout, proc.stderr
 
@@ -482,7 +484,9 @@ class TestSessionScope(unittest.TestCase):
         """덮어쓰기 없이 — 부모의 상태·설정·임시 폴더 변수를 걷어 내고 임시 폴더를 self.tmp 로 준 뒤 overrides 를 얹는다."""
         drop = ("TEST_TAMPERING_GUARD_STATE_DIR", "HARNESS_STATE_DIR", "CLAUDE_CONFIG_DIR", "TEMP", "TMP")
         env = {k: v for k, v in os.environ.items() if k not in drop}
-        env.update({"TEST_TAMPERING_GUARD_REPO_ROOT": self.repo, "PYTHONIOENCODING": "utf-8", "TMPDIR": self.tmp})
+        env.update({"TEST_TAMPERING_GUARD_REPO_ROOT": self.repo, "PYTHONIOENCODING": "utf-8", "TMPDIR": self.tmp,
+                    # 기본 설정 폴더도 시험 폴더 안 — 코드가 틀어져도 실제 홈에 쓰지 않는다(SEC-FIX-4-b-3). overrides 가 덮는다
+                    "CLAUDE_CONFIG_DIR": os.path.join(self.state, "cfg-default")})
         env.update(overrides)
         payload = {"session_id": session_id, "transcript_path": self.transcript}
         proc = subprocess.run(
@@ -587,8 +591,10 @@ class TestNonAsciiRepo(unittest.TestCase):
     def _run(self, cp949=False, payload=None):
         proc = subprocess.run(
             [sys.executable, "-c", CP949_PIPES, SCRIPT] if cp949 else [sys.executable, SCRIPT], cwd=self.repo,
+            # 기본 상태 폴더도 시험 폴더 안 — 코드가 덮어쓰기를 무시하게 틀어져도 실제 홈에 쓰지 않는다(SEC-FIX-4-b-3)
             env={**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo,
-                 "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "0"},
+                 "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "0",
+                 "HARNESS_STATE_DIR": os.path.join(self.state, "hs-default")},
             input=json.dumps(payload) if payload else "", capture_output=True, text=True,
             encoding="utf-8", errors="replace")
         return proc.returncode, proc.stdout, proc.stderr
