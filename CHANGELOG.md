@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **정리 대화에서 Gate D 블록을 아카이브로 옮긴 뒤 Gate E 가드가 막던 오탐** (`hooks/gate-e-sync-guard.py`) — 세션을 ✅E 로 닫은 뒤 정리 대화가 세션 문서를 다시 쓰면서 Gate D 블록을 지우면, 기록이 아카이브에 그대로 있어도 「Gate D 기록 없이 ✅E」로 응답을 막았다(doc-cleanup 을 Skill 도구로 부르지 않고 손으로 정리했을 때). 이제 `archive_path` 폴더의 그 세션 아카이브(`ARCHIVE_YYYY-MM-DD_세션ID.md`)에 `self-debug N회`·`FIX-B N건` 이 둘 다 있으면 기록으로 본다. 아카이브가 없거나 표지가 없거나 다른 세션의 아카이브뿐이면 지금처럼 막는다. 아카이브는 다른 기록이 모두 없을 때만 읽는다.
+
 ## [2.4.1] - 2026-12-22
 
 ### Fixed

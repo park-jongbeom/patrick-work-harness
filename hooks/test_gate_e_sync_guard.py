@@ -65,13 +65,25 @@ def clear_counter(session_id):
 
 def run_hook(session_index, current_session, session_id="test-sess",
              write_index=True, write_current=True, stop_hook_active=False, transcript=None,
-             extra_env=None, cwd=None):
+             extra_env=None, cwd=None, extra_files=None, prepare=None, timeout=None):
     """gate-e-sync-guard.py 를 서브프로세스로 실행, (returncode, stderr) 반환.
 
     transcript: 대화 기록 줄(dict) 목록 — 주면 JSONL 로 써서 transcript_path 로 넘긴다.
     extra_env: 자식 환경에 더할 값 — 값이 None 이면 그 변수를 뺀다. cwd: 자식의 작업 폴더(기본은 부모와 같다).
+    extra_files: 문서 폴더 기준 상대 경로 → 내용(None 이면 그 이름의 폴더) — `harness-answers.yml`·아카이브(GATE-E-ARCHIVE-D-1).
+    prepare: 문서 폴더를 받아 실행 전에 부르는 함수. timeout: 자식이 끝나기를 기다릴 초(넘으면 TimeoutExpired).
     """
     with tempfile.TemporaryDirectory() as tmpdir:
+        for rel, content in (extra_files or {}).items():
+            path = os.path.join(tmpdir, rel)
+            if content is None:
+                os.makedirs(path, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        if prepare is not None:
+            prepare(tmpdir)
         if write_index:
             with open(os.path.join(tmpdir, "SESSION_INDEX.md"), "w",
                       encoding="utf-8") as f:
@@ -102,7 +114,7 @@ def run_hook(session_index, current_session, session_id="test-sess",
         proc = subprocess.run(
             [sys.executable, SCRIPT],
             input=json.dumps(payload),
-            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, timeout=timeout,
         )
         return proc.returncode, proc.stderr.strip()
 
@@ -407,6 +419,110 @@ def test_mention_of_previous_e_in_new_session_allows():
     print("  PASS: 새 세션에서 직전 세션 ✅E 언급만 → 허용")
 
 
+# --- 아카이브의 Gate D 표지 (GATE-E-ARCHIVE-D-1, 2026-12-22) ---
+# 정리 대화가 ✅E 세션 문서를 다시 쓰며 Gate D 블록을 지우면 기록은 아카이브에만 남는다 — 그때 막았다(1회).
+
+ANSWERS = ".claude/harness-answers.yml"
+ARCHIVE_YML = 'archive_path: "state/archive"   # 시험용\n'
+ARCHIVE_DIR = "state/archive"
+GATE_D_KO = "## Gate D — 검증 (2026-12-22)\n\n- 2-B 루프: self-debug 1회 — 한글 본문\n- 실패 0건 — **FIX-B 0건 · DEP 0건**\n"
+
+
+def _archive_run(sid, files, transcript=None, **kw):
+    """세션 문서에는 Gate D 블록이 없고 이 대화가 ✅E 만 쓴 상태(실제 오탐의 모양)로 실행."""
+    clear_counter(sid)
+    code, err = run_hook(index_yaml("SESS-1", "✅E"), current_md("SESS-1", "✅E 완료", "✅E 완료"),
+                         session_id=sid, transcript=[wrote_e()] if transcript is None else transcript,
+                         extra_files=files, **kw)
+    clear_counter(sid)
+    return code, err
+
+
+def test_archive_with_gate_d_markers_allows():
+    """그 세션의 아카이브에 두 표지가 있으면 기록으로 본다 — 2026-12-22 실제 오탐 재현."""
+    code, err = _archive_run("t-arcd-ok", {ANSWERS: ARCHIVE_YML,
+                                           f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": "# 아카이브\n\n" + GATE_D_KO})
+    assert code == 0, f"expected 0, got {code}: {err}"
+    print("  PASS: 아카이브에 두 표지 → 허용")
+
+
+def test_archive_with_one_marker_blocks():
+    code, err = _archive_run("t-arcd-half", {ANSWERS: ARCHIVE_YML,
+                                             f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": "## Gate D\n\n- self-debug 0회\n"})
+    assert code == 2 and "Gate D" in err, f"expected 2, got {code}: {err}"
+    print("  PASS: 아카이브에 표지 하나뿐 → 차단")
+
+
+def test_archive_of_other_session_blocks():
+    """이름 끝이 정확히 `_세션ID.md` 인 것만 — 이름이 비슷한 다른 세션의 아카이브는 기록이 아니다."""
+    code, err = _archive_run("t-arcd-other", {ANSWERS: ARCHIVE_YML,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-10.md": GATE_D_KO,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_X-SESS-1.md": GATE_D_KO,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_A_SESS-1.md": GATE_D_KO,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md.bak": GATE_D_KO})
+    assert code == 2, f"expected 2, got {code}: {err}"
+    print("  PASS: 다른 세션의 아카이브만 → 차단")
+
+
+def test_bad_archive_settings_block():
+    """잘못된 설정 셋 — 키 없음 · 자리표시 · 없는 폴더 — 은 아카이브 검사만 빠지고 차단은 그대로(통과로 빠지지 않는다)."""
+    archive = {f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": GATE_D_KO}
+    cases = {
+        "키 없음": {ANSWERS: "worklog_path: \"w.md\"\n", **archive},
+        "자리표시": {ANSWERS: 'archive_path: "<archive_path>"\n', **archive},
+        "없는 폴더": {ANSWERS: 'archive_path: "nowhere/archive"\n', **archive},
+    }
+    for i, (name, files) in enumerate(cases.items()):
+        code, err = _archive_run(f"t-arcd-bad{i}", files)
+        assert code == 2 and "Traceback" not in err, f"{name}: expected 2, got {code}: {err}"
+    print("  PASS: 잘못된 설정 셋 → 모두 차단")
+
+
+def test_unreadable_archive_does_not_hide_good_one():
+    """같은 세션의 못 읽는 아카이브 하나가 정상 아카이브를 건너뛰게 하지 않는다."""
+    code, err = _archive_run("t-arcd-mixed", {ANSWERS: ARCHIVE_YML,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-01_SESS-1.md": None,
+                                              f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": GATE_D_KO})
+    assert code == 0, f"expected 0, got {code}: {err}"
+    print("  PASS: 못 읽는 아카이브 + 정상 아카이브 → 허용")
+
+
+def test_only_unreadable_archive_blocks():
+    code, err = _archive_run("t-arcd-unread", {ANSWERS: ARCHIVE_YML,
+                                               f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": None})
+    assert code == 2 and "Traceback" not in err, f"expected 2, got {code}: {err}"
+    print("  PASS: 못 읽는 아카이브만 → 차단")
+
+
+def test_archive_is_read_only_when_about_to_block():
+    """아카이브는 다른 기록이 모두 없을 때만 읽는다 — 읽으면 멈추는 FIFO 를 아카이브 자리에 두고, 멈추지 않아야 한다.
+
+    ✅E 를 쓰지 않은 대화 · 세션 문서에 Gate D 블록이 있는 대화 둘 다. Stop 훅은 응답마다 돌기 때문이다.
+    """
+    if not hasattr(os, "mkfifo"):
+        print("  SKIP: FIFO 없음(Windows)")
+        return
+
+    def fifo(base):
+        os.mkfifo(os.path.join(base, ARCHIVE_DIR, "ARCHIVE_2026-12-22_SESS-1.md"))
+
+    files = {ANSWERS: ARCHIVE_YML, ARCHIVE_DIR: None}
+    for i, (cur, transcript) in enumerate((
+            (current_md("SESS-1", "✅E 완료", "✅E 완료"), []),
+            (current_md("SESS-1", "✅E 완료", "✅E 완료") + GATE_D, [wrote_e()]))):
+        sid = f"t-arcd-order{i}"
+        clear_counter(sid)
+        try:
+            code, err = run_hook(index_yaml("SESS-1", "✅E"), cur, session_id=sid, transcript=transcript,
+                                 extra_files=files, prepare=fifo, timeout=10)
+        except subprocess.TimeoutExpired:
+            raise AssertionError(f"경우 {i}: 아카이브를 읽어 멈췄다")
+        finally:
+            clear_counter(sid)
+        assert code == 0, f"경우 {i}: expected 0, got {code}: {err}"
+    print("  PASS: ✅E 안 씀 · 세션 문서에 기록 있음 → 아카이브를 읽지 않음")
+
+
 # --- 횟수 파일 자리 (SEC-FIX-4-a, 2026-12-22) ---
 # 공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
 
@@ -545,6 +661,14 @@ if __name__ == "__main__":
         test_gate_d_markers_moved_to_archive_allows,
         test_doc_cleanup_in_this_conversation_allows,
         test_mention_of_previous_e_in_new_session_allows,
+        # 아카이브의 Gate D 표지 (GATE-E-ARCHIVE-D-1)
+        test_archive_with_gate_d_markers_allows,
+        test_archive_with_one_marker_blocks,
+        test_archive_of_other_session_blocks,
+        test_bad_archive_settings_block,
+        test_unreadable_archive_does_not_hide_good_one,
+        test_only_unreadable_archive_blocks,
+        test_archive_is_read_only_when_about_to_block,
         # 횟수 파일 자리 (SEC-FIX-4-a)
         test_counter_lives_in_state_dir,
         test_gate_d_counter_lives_in_state_dir,

@@ -385,6 +385,9 @@ METRICS = [
     ("교훈 기록 가드의 알림 표시 파일은", None, None,
      "이 서버 `find /tmp -maxdepth 1 -user <내 uid> -name '.error-topics-guard-*.skipped' -newermt <설치 시각>` 가운데 "
      "0600 아닌 것 0 · 빈 파일(`-empty`) 0 — 옛 사본을 부르는 프로젝트의 세션은 뺀다(작업 세션 ID 로 그 프로젝트 문서를 찾는다)"),
+    ("Gate E 가드는 그 세션의 아카이브에", None, None,
+     "이 서버 대화 기록의 Stop 훅 차단 줄 `[GATE-E-SYNC] Gate D 기록 없이 ✅E` 마다 그 세션 ID 의 "
+     "`<archive_path>/ARCHIVE_YYYY-MM-DD_{세션ID}.md` 에 `self-debug`·`FIX-B N건` 이 둘 다 있던 차단 수(0) — 옛 사본을 부르는 프로젝트의 세션은 뺀다"),
 ]
 
 

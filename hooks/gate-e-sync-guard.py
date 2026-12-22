@@ -15,7 +15,8 @@ harness_runtime_charter §4: "기계가 막을 수 있는 것은 기계에 맡�
   - 허용: exit 0
 
 Gate D 기록 검사 (2026-10-28, check_gate_d): 이 대화가 CURRENT_SESSION.md·SESSION_INDEX.md 에 ✅E 를 써 넣었는데
-  Gate D 표지(`self-debug N회`·`FIX-B N건`)가 세션 문서에도 이 대화의 쓰기에도 없으면 차단한다(연속 한도는 따로 센다).
+  Gate D 표지(`self-debug N회`·`FIX-B N건`)가 세션 문서에도 이 대화의 쓰기에도 그 세션의 아카이브에도 없으면 차단한다
+  (연속 한도는 따로 센다. 아카이브는 GATE-E-ARCHIVE-D-1, 2026-12-22).
 차단 조건 (3중 AND):
   (1) CURRENT_SESSION.md 세션 ID 추출 성공
   (2) SESSION_INDEX.md 활성 표에서 그 세션 ID 행의 상태가 ✅E
@@ -33,6 +34,7 @@ Gate D 기록 검사 (2026-10-28, check_gate_d): 이 대화가 CURRENT_SESSION.m
 무한 루프 방지: 세션별 연속 차단 횟수를 사용자 전용 폴더(`~/.claude/harness-state`, state_dir())의 파일에 기록, MAX 초과 시 exit 0.
 """
 
+import glob
 import json
 import os
 import re
@@ -185,6 +187,36 @@ def clear_counter(path):
         pass
 
 
+def archive_recorded(session_id):
+    """그 세션의 아카이브(`<archive_path>/ARCHIVE_YYYY-MM-DD_{세션ID}.md`)에 Gate D 표지가 둘 다 있는가 (GATE-E-ARCHIVE-D-1, 2026-12-22).
+
+    정리 대화가 ✅E 세션 문서를 다시 쓰며 Gate D 블록을 지우면 기록은 Gate E 가 만든 아카이브에만 남는다 — 그때 막았다.
+    `archive_path` 는 `.claude/harness-answers.yml` 에서 `lane_card.ledger_path` 와 같은 규칙으로 푼다. 그 모듈을 부르지
+    않는 것은 그 파일이 없는 사본에서 import 가 실패하면 바깥 `try` 가 Gate D 검사 전체를 통과시키기 때문이다.
+    파일마다 따로 읽어 못 읽는 파일 하나가 다른 아카이브를 가리지 않는다. 키·폴더·파일이 없거나 예외면 False(지금처럼 막는다).
+    """
+    try:
+        if not session_id:
+            return False
+        text = read_text(os.path.join(BASE_DIR, ".claude", "harness-answers.yml")) or ""
+        m = re.search(r"^archive_path:\s*(.+)$", text, re.M)
+        value = m.group(1).split(" #", 1)[0].strip().strip("'\"") if m else ""
+        if not value or value.startswith("<"):
+            return False
+        folder = value if os.path.isabs(value) else os.path.join(BASE_DIR, value)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from session_dashboard_parsers import gate_d_recorded
+        # 날짜 자리를 `*` 로 두면 밑줄이 든 다른 세션 ID(`A_SESS-1`)의 아카이브도 `SESS-1` 로 집힌다 — gate-e 가 짓는 이름 꼴로 좁힌다
+        day = "[0-9]" * 4 + "-" + "[0-9]" * 2 + "-" + "[0-9]" * 2
+        for path in glob.glob(os.path.join(glob.escape(folder), f"ARCHIVE_{day}_{glob.escape(session_id)}.md")):
+            body = read_text(path)
+            if body and gate_d_recorded(body):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def check_gate_d(payload, cur_text, cur_id):
     """✅E 인데 Gate D 기록이 없으면 Gate D 로 되돌려 보낸다 (2026-10-28).
 
@@ -192,7 +224,8 @@ def check_gate_d(payload, cur_text, cur_id):
     Gate D 기록 확인은 자율 레인 가드에만 있었다. 이 대화가 CURRENT_SESSION.md 나 SESSION_INDEX.md 에 ✅E 를 써 넣었을
     때만 본다 — 이전 세션이 ✅E 로 남은 프로젝트의 다른 대화를 막지 않기 위해서다(재생 실험에서 CURRENT_SESSION.md 는
     비워 둔 채 SESSION_INDEX.md 에만 ✅E 를 쓴 경우가 있었다).
-    기록으로 보는 것: 세션 문서의 D 표지, 또는 이 대화가 어느 .md 에든 쓴 D 표지(doc-cleanup·아카이브로 옮긴 경우).
+    기록으로 보는 것: 세션 문서의 D 표지, 또는 이 대화가 어느 .md 에든 쓴 D 표지(doc-cleanup·아카이브로 옮긴 경우), 또는 그 세션의
+    아카이브에 든 D 표지(`archive_recorded` — 앞의 것이 모두 「막는다」일 때만 읽는다. Stop 훅은 응답마다 돈다).
     이 대화가 doc-cleanup 을 불렀으면 본문이 옮겨졌을 수 있어 보지 않는다. 판정할 수 없으면(기록 없음·예외) 통과.
     지금 세션이 ✅E 가 아니면 보지 않는다 — 새 세션을 열며 쓴 「직전 세션: … ✅E」도 ✅E 쓰기로 잡혔다(2026-10-29).
     """
@@ -209,7 +242,7 @@ def check_gate_d(payload, cur_text, cur_id):
         wrote_e = any(wrote_to(transcript, name, r"✅\s*E") for name in ("CURRENT_SESSION.md", "SESSION_INDEX.md"))
         recorded = gate_d_recorded(cur_text) or (wrote_to(transcript, ".md", r"self-debug\s*\d+")
                                                  and wrote_to(transcript, ".md", r"FIX-B\s*\d+\s*건"))
-        if not wrote_e or recorded or invoked(transcript, "doc-cleanup") is not False:
+        if not wrote_e or recorded or invoked(transcript, "doc-cleanup") is not False or archive_recorded(cur_id):
             clear_counter(dpath)
             return
     except Exception:
@@ -222,7 +255,8 @@ def check_gate_d(payload, cur_text, cur_id):
         return
     block(
         f"[GATE-E-SYNC] Gate D 기록 없이 ✅E ({attempts}/{MAX_BLOCKS}) — 세션 '{cur_id or '?'}'\n"
-        f"  CURRENT_SESSION.md 에 `## Gate D` 블록과 `self-debug N회`·`FIX-B N건` 표지가 없다.\n"
+        f"  CURRENT_SESSION.md 의 `## Gate D` 블록에도, 그 세션의 아카이브(`ARCHIVE_날짜_{cur_id or '?'}.md`)에도\n"
+        f"  `self-debug N회`·`FIX-B N건` 표지가 없다.\n"
         f"  Gate D 는 생략하지 않는다(「C~E 일괄」도 같다 — gate-c §Batch runs).\n"
         f"  조치: /gate-d 로 시험·검토를 마치고 Gate D 블록을 기록한 뒤 Gate E 를 끝내라."
     )
