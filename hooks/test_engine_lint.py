@@ -115,6 +115,13 @@
  51. 외부 스킬은 `companion_skills.py` 의 「보조 스킬 —」 줄로만 잇는다 — 아는 이름과 영역이 `COMPANIONS.md` 표와 같고, 적힌 행이 점검표의
      그 영역에 있고, gate-b·c·d 가 그 줄을 다루고, 점검표는 스킬 이름을 부르지 않는다 (2026-12-21, COMPANION-SKILL-1 — 점검표에
      적은 「문서 검증 스킬로 돌린다」는 Gate D 가 읽지 않는 자리라, 문서 행을 켠 회차 6개에서 한 번도 불리지 않았다).
+ 52. 가드의 상태 폴더 고르기 함수 `state_dir()` 는 `STATE_DIR_HOOKS` 의 다섯 훅에 글자까지 같게 있다 — 공용 모듈 대신 각 훅에
+     복사했고(사용자 선택 2026-12-22, 모듈을 못 불러오면 조용히 임시 폴더로 돌아가는 길이 하나 더 생긴다), 한 곳만 고치면 폴백이
+     어긋난다 (SEC-FIX-4-b-2).
+ 53. 배포 파이썬은 공유 임시 폴더 경로를 `state_dir()` 안에서만 얻는다 — `gettempdir`(어떻게 불러오든)·`tempfile.tempdir`·문자열
+     `TMPDIR`/`TEMP`/`TMP`·`/tmp` 로 시작하는 문자열(독스트링 제외). 짐작할 수 있는 이름을 그 폴더에 두면 같은 PC 의 다른 계정이 먼저
+     파일을 둬 가드를 끌 수 있었다(2026-12-17 보안 점검, SEC-FIX-4). `mkdtemp` 는 이름이 무작위라 보지 않는다. 예외는
+     `TEMP_DIR_EXCEPTIONS` 에 이유와 함께 둔다 (SEC-FIX-4-b-2).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -204,6 +211,16 @@ def private_names_pattern():
         return None
     names = [l.split(None, 1)[1].strip() for l in lines if l.startswith("name ") and l.split(None, 1)[1:]]
     return "|".join(names) or None
+
+
+STATE_DIR_HOOKS = ("hooks/error-topics-guard.py", "hooks/gate-a-sync-guard.py", "hooks/gate-e-sync-guard.py",
+                   "hooks/master-plan-stale-guard.py", "hooks/test-tampering-guard.py")
+# (파일, 감싼 함수) — 공유 임시 폴더를 state_dir() 밖에서 써도 되는 곳과 그 이유.
+TEMP_DIR_EXCEPTIONS = {
+    # 「검사 위치 모름」 알림 표시 — 이름이 작업 세션 ID 라 홈에 두면 영원히 남아 같은 ID 를 다시 쓰는 세션에서 알림이
+    # 사라진다(SEC-FIX-4-b-1). 막기·통과에는 닿지 않는다. 여는 방식(링크를 따라가지 않기)은 SEC-FIX-4-b-3.
+    ("hooks/error-topics-guard.py", "main"),
+}
 
 
 def tracked_files():
@@ -782,6 +799,59 @@ class EngineLint(unittest.TestCase):
         self.assertEqual([n for n, _ in known if n in checklist], [], "점검표는 Gate D 가 읽지 않는다 — 스킬 이름은 스크립트가 찍는다")
         for g in "bcd":
             self.assertIn("「보조 스킬 —」", (gate / f"gate-{g}" / "SKILL.md").read_text(encoding="utf-8"), f"gate-{g}")
+
+    def test_state_dir_copies_stay_identical(self):
+        copies = {}
+        for path in (p for p in shipped_files() if p.suffix == ".py"):
+            text = path.read_text(encoding="utf-8")
+            for node in ast.parse(text).body:
+                if isinstance(node, ast.FunctionDef) and node.name == "state_dir":
+                    copies[path.relative_to(ROOT).as_posix()] = ast.get_source_segment(text, node)
+        self.assertEqual(tuple(sorted(copies)), STATE_DIR_HOOKS,
+                         "state_dir() 를 가진 훅이 목록과 다르다 — 새 훅이 사본을 가지면 STATE_DIR_HOOKS 에 더한다")
+        first = copies[STATE_DIR_HOOKS[0]].splitlines()
+        diffs = []
+        for name in STATE_DIR_HOOKS[1:]:
+            lines = copies[name].splitlines()
+            at = next((i for i, (a, b) in enumerate(zip(first, lines)) if a != b), None)
+            if at is None and len(first) != len(lines):
+                at = min(len(first), len(lines))
+            if at is not None:
+                got = lines[at].strip() if at < len(lines) else "(끝)"
+                diffs.append(f"{name}: 함수 {at + 1}째 줄 「{got}」 — {STATE_DIR_HOOKS[0]} 와 다르다")
+        self.assertEqual(diffs, [], "state_dir() 사본 다섯이 어긋났다 — 다섯 곳을 함께 고친다:\n" + "\n".join(diffs))
+
+    def test_hooks_keep_state_out_of_the_shared_temp_dir(self):
+        found = []
+        for path in (p for p in shipped_files() if p.suffix == ".py"):
+            rel = path.relative_to(ROOT).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+            docs = {id(n.body[0].value) for n in ast.walk(tree)
+                    if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                    and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute):
+                    what = node.attr if node.attr in ("gettempdir", "tempdir") and getattr(node.value, "id", "") == "tempfile" else ""
+                elif isinstance(node, ast.Name):
+                    what = node.id if node.id == "gettempdir" else ""
+                elif isinstance(node, ast.alias):
+                    what = node.name if node.name in ("gettempdir", "tempdir") else ""
+                elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docs:
+                    what = (repr(node.value) if node.value in ("TMPDIR", "TEMP", "TMP") or node.value.startswith("/tmp")
+                            else "")
+                else:
+                    what = ""
+                if not what:
+                    continue
+                func = parent.get(node)
+                while func is not None and not isinstance(func, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    func = parent.get(func)
+                name = func.name if func is not None else "<모듈>"
+                if name != "state_dir" and (rel, name) not in TEMP_DIR_EXCEPTIONS:
+                    found.append(f"{rel}:{getattr(node, 'lineno', '?')} {name}() 에서 {what}")
+        self.assertEqual(found, [], "공유 임시 폴더를 state_dir() 밖에서 쓴다 — 상태 파일은 state_dir() 로, 꼭 필요하면 "
+                         "TEMP_DIR_EXCEPTIONS 에 이유와 함께:\n" + "\n".join(found))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

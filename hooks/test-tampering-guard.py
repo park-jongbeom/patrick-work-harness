@@ -13,6 +13,8 @@ Two scopes (S2, 2026-10-22 — the guard used to see only uncommitted changes un
      Changes committed since then are checked with the same patterns but only WARN, and the
      same findings are reported once per session (they stay in history; repeating them every
      response would only teach the user to ignore the message). Skipped without a transcript.
+     The "already reported" record lives in `~/.claude/harness-state` (state_dir(); the temp
+     dir only when that folder cannot be used — SEC-FIX-4-b-2, 2026-12-22).
 
 Patterns detected:
   A: @Disabled annotation introduced
@@ -264,9 +266,31 @@ def session_commit_findings(base):
     return [(p, f"[이번 세션 커밋 {base[:7]}..HEAD] {d}") for p, d in findings]
 
 
+def state_dir():
+    """차단 횟수 파일을 둘 폴더 — 이 사용자만 여는 곳 (SEC-FIX-4-a, 2026-12-22).
+
+    공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
+    후보는 비어 있지 않은 첫 값: `HARNESS_STATE_DIR`(시험) → (`CLAUDE_CONFIG_DIR` 또는 `~/.claude`)/harness-state.
+    절대 경로 · 만들기(0700) · 쓰기 가능 중 하나라도 어긋나거나 예외가 나면 예전 자리(임시 폴더)를 쓴다 —
+    횟수를 못 쓰면 연속 차단 한도가 풀리지 않아 응답마다 막힌다(FIX-B-STALE-GUARD-PARSER-1 과 같은 모양).
+    """
+    try:
+        path = os.environ.get("HARNESS_STATE_DIR") or os.path.join(
+            os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+            "harness-state")
+        if os.path.isabs(path):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            if os.access(path, os.W_OK | os.X_OK):
+                return path
+    except Exception:
+        pass
+    return tempfile.gettempdir()
+
+
 def _state_path(session_id):
     safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
-    base_dir = os.environ.get("TEST_TAMPERING_GUARD_STATE_DIR") or tempfile.gettempdir()
+    # 자기 덮어쓰기(시험이 쓴다)가 먼저, 없으면 사용자 전용 폴더 — 임시 폴더는 state_dir() 의 폴백뿐이다(SEC-FIX-4-b-2).
+    base_dir = os.environ.get("TEST_TAMPERING_GUARD_STATE_DIR") or state_dir()
     return os.path.join(base_dir, f".test-tampering-guard-{safe}.seen")
 
 

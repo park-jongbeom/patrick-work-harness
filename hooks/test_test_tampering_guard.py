@@ -390,6 +390,9 @@ class TestSessionScope(unittest.TestCase):
     def setUp(self):
         self.repo = tempfile.mkdtemp(prefix="ttg-s-")
         self.state = tempfile.mkdtemp(prefix="ttg-state-")
+        # 자식의 임시 폴더(`TMPDIR`) — 미리 만든다. 없으면 gettempdir() 가 조용히 실제 /tmp 로 넘어간다(SEC-FIX-4-b-2).
+        self.tmp = os.path.join(self.state, "tmp")
+        os.makedirs(self.tmp)
         _git(self.repo, "init", "-q")
         _git(self.repo, "config", "user.email", "t@t.t")
         _git(self.repo, "config", "user.name", "t")
@@ -472,6 +475,81 @@ class TestSessionScope(unittest.TestCase):
         rc, out, err = self._run(transcript=False)
         self.assertEqual((rc, out.strip()), (0, ""), err)
 
+
+    # ── 「한 번만 알림」 기록의 자리 (SEC-FIX-4-b-2, 2026-12-22) ──
+    # 공유 임시 폴더에 두면 같은 PC 의 다른 계정이 맞는 기록을 먼저 둬 그 세션의 변조 알림을 지울 수 있었다.
+    def _run_env(self, overrides, session_id="S-1"):
+        """덮어쓰기 없이 — 부모의 상태·설정·임시 폴더 변수를 걷어 내고 임시 폴더를 self.tmp 로 준 뒤 overrides 를 얹는다."""
+        drop = ("TEST_TAMPERING_GUARD_STATE_DIR", "HARNESS_STATE_DIR", "CLAUDE_CONFIG_DIR", "TEMP", "TMP")
+        env = {k: v for k, v in os.environ.items() if k not in drop}
+        env.update({"TEST_TAMPERING_GUARD_REPO_ROOT": self.repo, "PYTHONIOENCODING": "utf-8", "TMPDIR": self.tmp})
+        env.update(overrides)
+        payload = {"session_id": session_id, "transcript_path": self.transcript}
+        proc = subprocess.run(
+            [sys.executable, SCRIPT], cwd=self.repo, env=env,
+            input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return proc.returncode, proc.stdout, proc.stderr
+
+    @staticmethod
+    def _seen(folder, session_id="S-1"):
+        return os.path.join(folder, f".test-tampering-guard-{session_id}.seen")
+
+    def _commit_tampering(self):
+        (Path(self.repo) / "tests/FooTest.java").write_text(NO_ASSERT_FOO)
+        self._commit("drop asserts", DURING)
+
+    def test_seen_record_lives_in_state_dir(self):
+        self._commit_tampering()
+        hs = os.path.join(self.state, "hs")
+        rc, out, err = self._run_env({"HARNESS_STATE_DIR": hs})
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Pattern B", _system_message(out))
+        self.assertTrue(os.path.isfile(self._seen(hs)))
+        self.assertFalse(os.path.exists(self._seen(self.tmp)))
+        self.assertEqual(self._run_env({"HARNESS_STATE_DIR": hs})[1].strip(), "")   # 두 번째는 조용하다
+
+    def test_record_planted_in_temp_dir_is_ignored(self):
+        self._commit_tampering()
+        # 옛 자리에 맞는 기록을 먼저 둔다 — 남이 digest 를 계산해 둔 경우와 같다.
+        self.assertIn("Pattern B", _system_message(self._run_env({"TEST_TAMPERING_GUARD_STATE_DIR": self.tmp})[1]))
+        self.assertTrue(os.path.isfile(self._seen(self.tmp)))
+        rc, out, err = self._run_env({"HARNESS_STATE_DIR": os.path.join(self.state, "hs")})
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Pattern B", _system_message(out))
+
+    def test_default_state_dir_under_claude_config(self):
+        self._commit_tampering()
+        cfg = os.path.join(self.state, "cfg")
+        rc, out, err = self._run_env({"CLAUDE_CONFIG_DIR": cfg})
+        self.assertEqual(rc, 0, err)
+        folder = os.path.join(cfg, "harness-state")
+        self.assertTrue(os.path.isfile(self._seen(folder)))
+        self.assertFalse(os.path.exists(self._seen(self.tmp)))
+        if os.name != "nt":
+            self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+
+    def test_uncreatable_state_dir_falls_back_to_temp(self):
+        self._commit_tampering()
+        blocker = os.path.join(self.state, "plain-file")
+        with open(blocker, "w", encoding="utf-8") as f:
+            f.write("x")
+        env = {"HARNESS_STATE_DIR": os.path.join(blocker, "sub")}
+        rc, out, err = self._run_env(env)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("Pattern B", _system_message(out))
+        self.assertTrue(os.path.isfile(self._seen(self.tmp)))        # 자식이 self.tmp 를 임시 폴더로 썼다
+        self.assertEqual(self._run_env(env)[1].strip(), "")          # 폴백에서도 한 번만 알린다
+
+    def test_override_comes_before_state_dir(self):
+        self._commit_tampering()
+        ov = os.path.join(self.state, "ov")
+        os.makedirs(ov)
+        hs = os.path.join(self.state, "hs")
+        rc, out, err = self._run_env({"TEST_TAMPERING_GUARD_STATE_DIR": ov, "HARNESS_STATE_DIR": hs})
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(os.path.isfile(self._seen(ov)))
+        self.assertFalse(os.path.exists(self._seen(hs)))
 
 # 한국어 윈도 파이썬은 인코딩을 주지 않은 subprocess 파이프를 locale.getencoding() 인 cp949 로 읽는다. 로캘을 바꾸면
 # 리눅스에서는 인자까지 깨져 노트북과 다른 실패가 나므로, 그 함수만 cp949 로 바꿔 훅을 실행한다(UTF-8 모드는 끈다).
