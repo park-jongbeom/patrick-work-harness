@@ -398,6 +398,8 @@ METRICS = [
     ("`install.sh` 는 은퇴한 훅의 자리에 빈 스크립트를", None, None,
      "노트북이 이 판 이상으로 보낸 요약의 `hook_errors` 에 은퇴한 훅 넷(`claude-gate-guard`·`comprehension-ledger-stale-guard`·"
      "`comprehension-pending-guard`·`skill-usage-auto`)의 파일 없음 오류 수(0)"),
+    ("`install.sh` 는 훅을 프로젝트마다 등록한 PC 에", None, None,
+     "그 노트북에서 사용자가 센 전역 설정의 하네스 훅 수(0) · 같은 노트북이 이 판 이상으로 보낸 첫 요약의 `guards` 에 하네스 가드가 있는지"),
 ]
 
 

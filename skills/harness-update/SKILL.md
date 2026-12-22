@@ -236,6 +236,7 @@ Ask the user where Gate E should record lessons (default `error_topics_path: "do
 Append the `/init` Step 3 `autonomous_lane:` block with `enabled: false`. Do not turn it on here — say that the user can set
 `enabled: true` and commit the file to opt in (`gate-a/SKILL.md §0-Lane`), and that the lane also needs `archive_path` for the card
 ledger. The lane guard itself arrives with the plugin update; a user who installed with `install.sh` must re-run it to wire the guard.
+On a PC that wires hooks per project `install.sh` leaves the wiring alone: copy the `lane-scope-guard.py` entries from `${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json` into this project's settings, writing each command as `python3 "<absolute hooks folder>/lane-scope-guard.py"`, even when Axis B counts the hooks as wired.
 
 ### Axis H — Vault reference setting
 

@@ -345,6 +345,248 @@ class TestRetiredHooksWiredInProjects(unittest.TestCase):
         self.assertEqual((self.read(), self.backups()), (text, []))
 
 
+class TestKeepsPerProjectWiring(unittest.TestCase):
+    """훅을 프로젝트마다 등록한 PC 에는 전역 등록을 더하지 않는다 (INSTALL-WIRING-KEEP-1, 2026-12-22).
+
+    전역과 프로젝트에 다른 꼴로 적힌 같은 훅은 두 번 돈다. 하네스가 깔려 있는데 전역 등록이 없으면 그 배치로 보고 건너뛴다.
+    훅이 필요한 PC 를 잘못 건너뛰면 훅이 하나도 돌지 않으므로, 첫 등록이 죽은 PC 는 표식의 `wiring: pending` 줄로 가려 다시 등록한다.
+    """
+
+    FOLDER = ".claude/hooks/patrick-work-harness"
+
+    def setUp(self):
+        self.home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.proj = os.path.join(self.home, "proj")
+        os.makedirs(os.path.join(self.proj, ".claude"))
+        os.makedirs(os.path.join(self.home, ".claude"))
+        self.hooks_dir = os.path.join(self.home, ".claude", "hooks", "patrick-work-harness")
+        self.settings = os.path.join(self.home, ".claude", "settings.json")
+        self.mark = os.path.join(self.hooks_dir, ".harness-owned")
+
+    def install(self, *extra, rc=0, target=None, **env):
+        env = {**os.environ, "HOME": self.home, "HARNESS_INSTALL_NO_RSYNC": "1", **env}
+        proc = subprocess.run(["bash", INSTALL, "--source", ROOT, "--target", target or self.proj, "--no-skills", *extra],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+                              stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(proc.returncode, rc, proc.stdout + proc.stderr)
+        return proc.stdout + proc.stderr
+
+    def write(self, cfg, path=None):
+        text = cfg if isinstance(cfg, str) else json.dumps(cfg, ensure_ascii=False)
+        with open(path or self.settings, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read_bytes(self):
+        with open(self.settings, "rb") as f:
+            return f.read()
+
+    def wired(self):
+        """전역 설정의 하네스 훅 — [(이벤트, matcher, 스크립트 이름)]."""
+        if not os.path.exists(self.settings):
+            return []
+        hooks = json.loads(self.read_bytes().decode("utf-8")).get("hooks", {})
+        found = [(ev, e.get("matcher"), re.search(r"patrick-work-harness[/\\]([\w-]+\.py)", h["command"]))
+                 for ev, entries in hooks.items() for e in entries for h in e["hooks"]]
+        return [(ev, matcher, m.group(1)) for ev, matcher, m in found if m]
+
+    def marker(self):
+        with open(self.mark, encoding="utf-8") as f:
+            return f.read()
+
+    def per_project(self):
+        """깔려 있고 전역 등록은 없는 PC — 한 번 깐 뒤 전역 설정을 지운다."""
+        self.install()
+        os.remove(self.settings)
+
+    def entry(self, name, matcher=None):
+        e = {"hooks": [{"type": "command", "command": f'python "{self.home}/{self.FOLDER}/{name}"'}]}
+        return e if matcher is None else {"matcher": matcher, **e}
+
+    def test_per_project_layout_is_kept(self):
+        self.per_project()
+        stale = os.path.join(self.hooks_dir, "gate-a-sync-guard.py")
+        with open(stale, "w") as f:
+            f.write("# 옛 판\n")
+        self.write("patrick-work-harness install marker.\nversion: 1.35.2\ninstalled_at: 2026-12-01T00:00:00Z\n", self.mark)
+        out = self.install()
+        self.assertFalse(os.path.exists(self.settings), "전역 설정을 새로 만들었다")
+        self.assertIn("전역 등록 건너뜀", out)
+        self.assertIn("--wire-global", out)
+        self.assertIn("훅이 돌지 않는다", out, "어디에도 등록이 없는 프로젝트인데 경고가 없음")
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/hooks 는 " + self.hooks_dir, out, "hooks.json 을 그대로 옮기면 없는 파일을 부른다")
+        with open(stale, encoding="utf-8") as f:
+            self.assertNotEqual(f.read(), "# 옛 판\n", "훅 파일이 갱신되지 않음")
+        self.assertNotIn("1.35.2", self.marker())
+        self.assertNotIn("pending", self.marker())
+        # 대상 프로젝트에 등록이 있으면 경고가 아니라 그대로 쓴다고 말한다 — settings.local.json 도 본다
+        self.write({"hooks": {"Stop": [self.entry("gate-a-sync-guard.py")]}}, os.path.join(self.proj, ".claude", "settings.local.json"))
+        out = self.install()
+        self.assertFalse(os.path.exists(self.settings))
+        self.assertIn("이 프로젝트 설정에 등록된 훅을 그대로 쓴다", out)
+        self.assertNotIn("훅이 돌지 않는다", out)
+        # 홈 폴더가 대상이면 어느 프로젝트에 등록했는지 알 수 없다
+        out = self.install(target=self.home)
+        self.assertFalse(os.path.exists(self.settings))
+        self.assertIn("여기서 알 수 없다", out)
+        self.assertNotIn("훅이 돌지 않는다", out)
+
+    def test_wire_global_registers_anyway(self):
+        self.per_project()
+        self.install("--wire-global")
+        first = self.read_bytes()
+        self.assertIn(("Stop", ".*", "gate-a-sync-guard.py"), self.wired())
+        self.install()                                   # 이제 전역 배치다 — 옵션 없이 다시 깔아도 그대로
+        self.assertEqual(self.read_bytes(), first)
+
+    def test_a_path_in_permissions_is_not_wiring(self):
+        self.per_project()
+        self.write({"permissions": {"allow": [f"Bash(python3 {self.hooks_dir}/lane_card.py:*)"]},
+                    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}})
+        before = self.read_bytes()
+        self.assertIn("전역 등록 건너뜀", self.install())
+        self.assertEqual(self.read_bytes(), before)
+
+    def test_same_hook_in_another_form_is_registered_once(self):
+        self.write({"hooks": {
+            "Stop": [self.entry("gate-a-sync-guard.py"), self.entry("gate-e-sync-guard.py", "*"), self.entry("error-topics-guard.py", ".*")],
+            "PreToolUse": [self.entry("commit-msg-guard.py", "Bash"), self.entry("lane-scope-guard.py", "Skill")]}})
+        self.install()
+        first = self.read_bytes()
+        seen = [(ev, name) for ev, _, name in self.wired()]
+        for name in ("gate-a-sync-guard.py", "gate-e-sync-guard.py", "error-topics-guard.py", "master-plan-stale-guard.py"):
+            self.assertEqual(seen.count(("Stop", name)), 1, name)
+        self.assertEqual([m for _, m, name in self.wired() if name == "commit-msg-guard.py"], ["Bash|PowerShell"])
+        self.assertEqual(sorted(m for ev, m, name in self.wired() if (ev, name) == ("PreToolUse", "lane-scope-guard.py")),
+                         ["Edit|Write|MultiEdit|NotebookEdit", "Skill"])
+        self.install()
+        self.assertEqual(self.read_bytes(), first)
+
+    def test_an_unfinished_first_registration_is_retried(self):
+        self.write("{ // 깨진 설정")
+        self.install(rc=1)
+        self.assertIn("wiring: pending", self.marker())
+        self.write("{}")
+        out = self.install()
+        self.assertIn(("Stop", ".*", "gate-a-sync-guard.py"), self.wired())
+        self.assertNotIn("하네스가 만든 폴더가 아니다", out)
+        self.assertNotIn("pending", self.marker())
+        # 프로젝트별 배치에서 올리다 죽으면 다음 설치도 건너뛴다
+        self.write("{ // 깨진 설정")
+        self.install(rc=1)
+        self.assertNotIn("pending", self.marker())
+        self.write("{}")
+        self.assertIn("전역 등록 건너뜀", self.install())
+        self.assertEqual(self.wired(), [])
+
+    def test_paths_reach_python_as_arguments(self):
+        """윈도 python 은 Git Bash 가 바꿔 준 인수의 경로만 알아본다 — 인수의 경로만 다른 꼴로 바꾸는 python3 로 흉내 낸다."""
+        native = self.home + "-native"
+        os.symlink(self.home, native)
+        self.addCleanup(os.remove, native)
+        bin_dir = os.path.join(self.home, "bin")
+        os.makedirs(bin_dir)
+        with open(os.path.join(bin_dir, "python3"), "w") as f:
+            f.write(f'#!/bin/bash\na=()\nfor x in "$@"; do case "$x" in "{self.home}"/*) x="{native}${{x#{self.home}}}";; esac; a+=("$x"); done\n'
+                    f'exec "{sys.executable}" "${{a[@]}}"\n')
+        os.chmod(os.path.join(bin_dir, "python3"), 0o755)
+        self.install(PATH=bin_dir + os.pathsep + os.environ["PATH"])
+        commands = [h["command"] for es in json.loads(self.read_bytes())["hooks"].values() for e in es for h in e["hooks"]]
+        self.assertTrue(commands)
+        self.assertEqual([c for c in commands if native not in c], [], "바뀌지 않은 경로가 등록됨 — 윈도 python 이 찾지 못한다")
+
+    def test_settings_are_utf8_whatever_the_locale(self):
+        legacy = {"PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "LC_ALL": "C", "PYTHONIOENCODING": "cp1252"}
+        for text in ('{"env": {"NOTE": "한글"}}', '\ufeff{"env": {"NOTE": "한글"}}', '{"env": {"NOTE": "\\ud55c\\uae00"}}'):
+            with self.subTest(text):
+                shutil.rmtree(self.hooks_dir, True)
+                self.write(text)
+                self.install(**legacy)
+                self.assertEqual(json.loads(self.read_bytes().decode("utf-8"))["env"], {"NOTE": "한글"})
+                self.assertIn(("Stop", ".*", "gate-a-sync-guard.py"), self.wired())
+
+    def test_dry_run_makes_the_same_call_and_writes_nothing(self):
+        self.assertIn("훅 등록 예정", self.install("--dry-run"))
+        self.assertFalse(os.path.exists(self.hooks_dir))
+        self.per_project()
+        before = tree_digest(self.home)
+        out = self.install("--dry-run")
+        self.assertIn("전역 등록 건너뜀", out)
+        self.assertNotIn("훅 등록 예정", out)
+        self.assertIn("훅 등록 예정", self.install("--dry-run", "--wire-global"))
+        self.assertEqual(tree_digest(self.home), before)
+        self.write("{ // 깨진 설정")
+        before = tree_digest(self.home)
+        self.assertIn("읽지 못해", self.install("--dry-run"))
+        self.assertEqual(tree_digest(self.home), before)
+
+    def test_retired_hooks_do_not_count_as_wiring(self):
+        self.per_project()
+        retired = {"hooks": {"Stop": [self.entry("skill-usage-auto.py")]}}
+        self.write(retired, os.path.join(self.proj, ".claude", "settings.json"))
+        self.assertIn("훅이 돌지 않는다", self.install())       # 곧 지울 등록을 「그대로 쓴다」고 말하지 않는다
+        self.write(retired)
+        self.assertIn("전역 등록 건너뜀", self.install())
+
+    def test_an_entry_for_another_home_does_not_replace_a_working_one(self):
+        """다른 PC 에서 옮겨 온 설정 — 전역 배치지만 여기서는 돌지 않는 등록이라 돌 등록을 더한다."""
+        self.install()
+        other = f'python3 "/home/other-pc/{self.FOLDER}/gate-a-sync-guard.py"'
+        self.write({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": other}]}]}})
+        self.install()
+        commands = [h["command"] for e in json.loads(self.read_bytes())["hooks"]["Stop"] for h in e["hooks"]]
+        self.assertIn(f"python3 {self.hooks_dir}/gate-a-sync-guard.py", commands)
+        self.write({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": other}]}]}},
+                   os.path.join(self.proj, ".claude", "settings.json"))
+        os.remove(self.settings)
+        self.assertIn("훅이 돌지 않는다", self.install())
+
+    def test_home_forms_are_the_same_hook(self):
+        for path in ("$HOME", "${HOME}", "~"):
+            with self.subTest(path):
+                shutil.rmtree(self.hooks_dir, True)
+                command = f'h="{path}/{self.FOLDER}/gate-a-sync-guard.py"; [ -f "$h" ] || exit 0; python3 "$h"'
+                self.write({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}})
+                self.install()
+                self.assertEqual([name for _, _, name in self.wired()].count("gate-a-sync-guard.py"), 1)
+
+    def test_a_home_with_a_space_is_wired(self):
+        self.home = os.path.join(self.home, "a b")
+        self.proj = os.path.join(self.home, "proj")
+        os.makedirs(os.path.join(self.proj, ".claude"))
+        os.makedirs(os.path.join(self.home, ".claude"))
+        self.settings = os.path.join(self.home, ".claude", "settings.json")
+        self.write({"hooks": {"PreToolUse": [self.entry("commit-msg-guard.py", "Bash")]}})
+        self.install()
+        first = self.read_bytes()
+        self.assertEqual([m for _, m, name in self.wired() if name == "commit-msg-guard.py"], ["Bash|PowerShell"])
+        command = next(h["command"] for e in json.loads(first)["hooks"]["PreToolUse"] for h in e["hooks"] if "commit-msg" in h["command"])
+        proc = subprocess.run(["bash", "-c", command], input="{}", capture_output=True, text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.install()
+        self.assertEqual(self.read_bytes(), first)
+
+    def test_registering_nothing_is_a_failure(self):
+        src = os.path.join(self.home, "src")
+        for name in ("skills", "hooks"):
+            os.makedirs(os.path.join(src, name))
+        shutil.copy(os.path.join(ROOT, "plugin.json"), src)
+        env = {**os.environ, "HOME": self.home, "HARNESS_INSTALL_NO_RSYNC": "1"}
+        proc = subprocess.run(["bash", INSTALL, "--source", src, "--target", self.proj, "--no-skills"], capture_output=True,
+                              text=True, encoding="utf-8", env=env, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("하나도 찾지 못했다", proc.stderr)
+        self.assertIn("wiring: pending", self.marker())
+        self.install()
+        self.assertIn(("Stop", ".*", "gate-a-sync-guard.py"), self.wired())
+
+    def test_settings_that_cannot_be_encoded_stay_as_they_were(self):
+        self.write('{"env": {"NOTE": "\\ud83d"}}')         # 짝 없는 글자 — UTF-8 로 쓸 수 없다
+        before = self.read_bytes()
+        self.install(rc=1)
+        self.assertEqual(self.read_bytes(), before)
+
+
 class TestUnknownSourceFails(unittest.TestCase):
 
     def test_missing_source_directory_is_an_error(self):

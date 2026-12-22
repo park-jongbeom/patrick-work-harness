@@ -115,10 +115,9 @@ def _lane_paths(hooks_cfg):
 def _run_install_registration(home, hooks_dir):
     """install.sh 의 배선 헤레독을 그대로 떼어 임시 HOME 에 실행한다."""
     text = open(os.path.join(ROOT, "install.sh"), encoding="utf-8").read()
-    code = re.search(r"python3 - <<PYEOF\n(.*?)\nPYEOF", text, re.S).group(1)
-    code = (code.replace("${GLOBAL_SETTINGS}", os.path.join(home, ".claude", "settings.json"))
-                .replace("${GLOBAL_HOOKS_DIR}", hooks_dir).replace("${HOOK_PY}", "python3"))
-    subprocess.run([sys.executable, "-c", code], check=True, capture_output=True, text=True)
+    code = re.search(r"""python3 - "\$MODE" "\$GLOBAL_SETTINGS"[^\n]*<<'PYEOF'\n(.*?)\nPYEOF""", text, re.S).group(1)
+    subprocess.run([sys.executable, "-c", code, "apply", os.path.join(home, ".claude", "settings.json"), hooks_dir, "python3",
+                    "", "false", os.path.join(home, "proj", ".claude")], check=True, capture_output=True, text=True)
     with open(os.path.join(home, ".claude", "settings.json"), encoding="utf-8") as f:
         return json.load(f)["hooks"]
 

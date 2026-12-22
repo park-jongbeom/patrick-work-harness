@@ -91,7 +91,7 @@ Ask the user (or infer from Step 1 scan) for the following fields:
 | `detail_plan_file` | Detail-plan filename + subdirectory (meaningful only when `plan_tier: "2"`) | `""` |
 | `single_plan_file` | Single plan-doc filename (meaningful only when `plan_tier: "1"`) | `WORK_PLAN.md` |
 | `single_plan_threshold` | Slimming line-count threshold for `single_plan_file` (meaningful only when `plan_tier: "1"`) | ask user — suggest 500 lines as a starting point, re-tune after ~10 sessions of observed growth |
-| `autonomous_lane` | Allow the autonomous lane (`gate-a/SKILL.md §0-Lane`): a plan with an acceptance command and no 멈춤 trigger (push·deploy, data deletion, secrets, schema, several repositories, `.claude/`) runs C→D→E without human stops; other triggers only show on the review card. 「자율 레인 승인: Phase N 까지」 repeats cycles until that Phase's completion criteria are checked (`plan_tier: "1"` only, at most `max_cycles`), committing each cycle locally, and asks for the cards' verdicts at the end. Needs a git repository and `archive_path` (the card ledger lives there). The lane guard comes from the plugin's `hooks.json` or `install.sh` — `/init` does not wire it. Triggers and defaults → `SKILL_DETAIL.md §Lane Routing`, the loop → `§Lane Loop` | `false` |
+| `autonomous_lane` | Allow the autonomous lane (`gate-a/SKILL.md §0-Lane`): a plan with an acceptance command and no 멈춤 trigger (push·deploy, data deletion, secrets, schema, several repositories, `.claude/`) runs C→D→E without human stops; other triggers only show on the review card. 「자율 레인 승인: Phase N 까지」 repeats cycles until that Phase's completion criteria are checked (`plan_tier: "1"` only, at most `max_cycles`), committing each cycle locally, and asks for the cards' verdicts at the end. Needs a git repository and `archive_path` (the card ledger lives there). The lane guard comes from the plugin's `hooks.json` or from `install.sh`. On a PC that wires hooks per project, copy its entries from `hooks.json` the way Step 6 describes, even when the other guards are already wired. Triggers and defaults → `SKILL_DETAIL.md §Lane Routing`, the loop → `§Lane Loop` | `false` |
 | `reply_language` | Language of chat replies: `ko` or `en`. Session docs, plans, reports and commit messages stay Korean either way, and the Korean labels the guards parse never change. Ask once; an existing project switches by editing the key and running `/harness-update` | `ko` |
 | `vault_ref` | Obsidian vault excerpt at session start (`hooks/vault-context.py`) and the `vault-ref` skill in Gate A. Ask whether this project's work is recorded in an Obsidian vault. Yes → the vault folder (several candidates when PCs differ; the `VAULT_REF_PATH` environment variable wins), a hub note, sections to quote (`"<note> :: <head>"`), the daily folder and a daily sub-heading or tag. Never point it at a note under `90 Private` | `false` |
 | `verify_areas` | Work areas and their paths, for Gate B plan verification (`hooks/gate_areas.py` picks a plan's areas from its changed files; `skills/gate-b/CHECKLIST.md` holds each area's checks). Names: `backend` `web` `mobile` `db` `deploy` `batch` `cli` `ai` `docs`. Propose from the Step 1 scan — `react-native`·`expo`·`pubspec.yaml`·`android/`·`ios/` → `mobile`, `react-dom`·`next`·`vite`·`vue`·`svelte` → `web` (Capacitor·Cordova: both), a server framework → `backend`, migrations·`*.sql` → `db`, `Dockerfile`·`.github/workflows/` → `deploy`, scheduled jobs·crawlers → `batch`, LLM SDK calls → `ai`, `*.md` → `docs` — with the folders they live in, and confirm with the user. Without it, only docs·db·deploy·native mobile folders are recognised and the rest shows as 미분류 | proposed by Step 1 scan |
@@ -302,8 +302,10 @@ grep -h "session-dashboard-sync.py" ~/.claude/settings.json .claude/settings.jso
 - **Otherwise nothing wires them** — a source copy (skills copied by hand), or scripts left unregistered (`install.sh --no-hooks`,
   a hand-copied hooks folder). Wire the 3 guards into the target repo's `.claude/settings.json` with the **absolute path** of the
   folder that holds the scripts — the one `ls` found, else the source copy's `hooks/` folder (create the file if absent; merge
-  into an existing `hooks` object — do not clobber other events). For every guard instead of these 3, run `install.sh` without
-  `--no-hooks`:
+  into an existing `hooks` object — do not clobber other events). For every guard instead of these 3, copy the entries of
+  `hooks.json` in that folder, writing each command as `python3 "<absolute hooks folder>/<script>"`. Re-running `install.sh`
+  does not wire them on a PC whose projects wire their own hooks — it leaves `~/.claude/settings.json` alone there — and its
+  `--wire-global` would run every guard twice in the projects already wired:
 
 ```json
 {
@@ -348,7 +350,8 @@ These live in the user's `~/.claude/settings.json`, outside the target repo, so 
    committed `settings.json`, because the path differs per PC. Merge into an existing array; without a yes, write nothing. It stops
    the permission prompt each time the `vault-ref` skill reads a note (read access only).
 2. A source copy (the 「file is missing」 case above) also needs a `SessionStart` entry for `vault-context.py` with the absolute
-   path and `"timeout": 10`. The plugin's `hooks.json` and `install.sh` already wire it.
+   path and `"timeout": 10`, and so does a project on a PC that wires hooks per project. The plugin's `hooks.json` and an
+   `install.sh` that registered the hooks in `~/.claude/settings.json` already wire it.
 3. Check: run `CLAUDE_PROJECT_DIR="$PWD" python3 "${CLAUDE_PLUGIN_ROOT}/hooks/vault-context.py" </dev/null | head -3` (a source copy:
    its own `hooks/` path) and show the header — vault path and last commit. 「볼트 폴더 없음」 → fix `vault_paths`.
 

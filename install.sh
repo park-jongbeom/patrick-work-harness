@@ -19,8 +19,13 @@
 #
 #   # 내려받지 않고 로컬 원본(이 저장소 체크아웃)에서 설치 — 오프라인·시험용
 #   ./install.sh --source /path/to/patrick-work-harness --target /path/to/your-project
+#
+#   # 훅을 프로젝트마다 등록해 둔 PC 를 전역 등록으로 바꾸기 — 프로젝트 설정의 등록을 먼저 지운다(남기면 두 번 돈다)
+#   ./install.sh --wire-global --target /path/to/your-project
 
 set -euo pipefail
+# 설치 안의 python 이 한글을 찍다가 화면 인코딩(cp949·cp1252) 때문에 죽지 않게 한다 (2026-12-22).
+export PYTHONIOENCODING=utf-8
 
 REPO="park-jongbeom/patrick-work-harness"
 BASE_URL="https://github.com/${REPO}"
@@ -31,6 +36,7 @@ TARGET_DIR="$(pwd)"
 INSTALL_HOOKS=true
 INSTALL_SKILLS=true
 DRY_RUN=false
+WIRE_GLOBAL=false
 SOURCE_DIR=""
 
 # ── 인수 파싱 ───────────────────────────────────────────
@@ -41,6 +47,7 @@ while [[ $# -gt 0 ]]; do
     --no-hooks)  INSTALL_HOOKS=false; shift ;;
     --no-skills) INSTALL_SKILLS=false; shift ;;
     --dry-run)   DRY_RUN=true; shift ;;
+    --wire-global) WIRE_GLOBAL=true; shift ;;
     --source)    SOURCE_DIR="$2"; shift 2 ;;
     -h|--help)
       sed -n '/^# Usage/,/^[^#]/p' "$0" | grep '^#' | sed 's/^# \?//'
@@ -364,20 +371,47 @@ for path in files:
 PYEOF
 }
 
+# 표식 — 이 폴더를 하네스가 만들었다는 표시와 깔린 판. 사용: write_owner_mark [pending]
+OWNER_MARK="${GLOBAL_HOOKS_DIR}/.harness-owned"
+write_owner_mark() {
+  {
+    printf 'patrick-work-harness install marker. Safe to delete this folder.\n'
+    printf 'version: %s\n' "${VERSION#v}"
+    printf 'installed_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    if [[ "${1:-}" == pending ]]; then printf 'wiring: pending\n'; fi
+  } > "$OWNER_MARK"
+}
+
 if [[ "$INSTALL_HOOKS" == true && -d "${SRC}/hooks" ]]; then
+  # 🔴 훅을 프로젝트마다 등록한 PC 의 배치를 지킨다 (INSTALL-WIRING-KEEP-1, 2026-12-22).
+  #    그런 PC 에 전역 등록을 더하면, 다른 꼴로 적힌 같은 훅이 두 번 돈다. 이미 깔려 있으면(표식) 전역 등록이 하나도 없을 때
+  #    아래 등록 단계가 건너뛴다. 표식에 `wiring: pending` 이 있으면 첫 등록이 끝나지 않은 PC 라 건너뛰지 않는다 — 훅이 어디에도
+  #    없는데 설치는 성공으로 보이게 된다.
+  KEEP_WIRING=false
+  if [[ "$WIRE_GLOBAL" == false && -f "$OWNER_MARK" ]] && ! grep -q '^wiring: pending' "$OWNER_MARK"; then
+    KEEP_WIRING=true
+  fi
+  # 훅 배선에 쓸 Python 인터프리터 결정 (HARNESS-SYNC-RECONCILE-2-a, 2026-08-07)
+  #   Windows: `py` (Python Launcher) — Claude Code 훅은 로그인 셸을 거치지 않아
+  #            Git Bash 의 `python3` shim 을 신뢰할 수 없다.
+  #   그 외:   `python3` (POSIX 표준)
+  # 배선 문자열에만 적용 — 아래 헤레독 자체는 설치 셸(Git Bash/POSIX)에서 실행되므로 python3 유지.
+  case "${OSTYPE:-}" in
+    msys*|cygwin*|win32*) HOOK_PY="py" ;;
+    *)                    HOOK_PY="python3" ;;
+  esac
   if [[ "$DRY_RUN" == true ]]; then
+    MODE=dry
     HOOK_COUNT=$(ls "${SRC}/hooks/" | grep '\.py$' | grep -v '^test_' | wc -l | tr -d ' ')
     echo "[5/5] [DRY-RUN] 훅 ${HOOK_COUNT}종 설치 예정 → ${GLOBAL_HOOKS_DIR}/ (미적용)"
-    echo "      [DRY-RUN] settings.json 훅 등록 예정: ${GLOBAL_SETTINGS} (미적용)"
-    clean_project_settings dry
   else
+    MODE=apply
     echo "[5/5] 훅 설치 중..."
 
     # 훅 파일을 ~/.claude/hooks/patrick-work-harness/ 에 복사.
     # 이 폴더는 하네스 전용이라 --delete 로 구버전 훅을 정리하는 것이 맞다.
     # 다만 사용자가 같은 이름의 폴더를 다른 용도로 쓰고 있을 수 있으므로,
     # 하네스가 만든 폴더인지 표식으로 확인한 뒤에만 지운다 (2026-09-23).
-    OWNER_MARK="${GLOBAL_HOOKS_DIR}/.harness-owned"
     if [[ -d "$GLOBAL_HOOKS_DIR" && ! -f "$OWNER_MARK" ]]; then
       if [[ -n "$(ls -A "$GLOBAL_HOOKS_DIR" 2>/dev/null)" ]]; then
         echo "      ⚠️  ${GLOBAL_HOOKS_DIR} 가 하네스가 만든 폴더가 아니다(표식 없음)."
@@ -426,38 +460,90 @@ PYEOF
     #    이전에는 문구 한 줄뿐이라 **설치된 것이 어느 판인지 알 방법이 없었다**.
     #    `/harness-update` 는 harness-answers.yml 의 `_engine_version` 만 보고 판정하는데,
     #    그 필드가 틀리면 교차 확인할 근거가 없다. 기계가 읽는 `version:` 줄을 둔다.
-    {
-      printf 'patrick-work-harness install marker. Safe to delete this folder.\n'
-      printf 'version: %s\n' "${VERSION#v}"
-      printf 'installed_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    } > "$OWNER_MARK"
+    #    등록보다 먼저 쓴다 — 등록이 죽어도 디스크의 판은 새것이다. 등록이 끝나면 pending 없이 다시 쓴다.
+    if [[ "$KEEP_WIRING" == true ]]; then write_owner_mark; else write_owner_mark pending; fi
     echo "      훅 파일 → ${GLOBAL_HOOKS_DIR}/"
 
-    # 훅 배선에 쓸 Python 인터프리터 결정 (HARNESS-SYNC-RECONCILE-2-a, 2026-08-07)
-    #   Windows: `py` (Python Launcher) — Claude Code 훅은 로그인 셸을 거치지 않아
-    #            Git Bash 의 `python3` shim 을 신뢰할 수 없다.
-    #   그 외:   `python3` (POSIX 표준)
-    # 배선 문자열에만 적용 — 아래 헤레독 자체는 설치 셸(Git Bash/POSIX)에서 실행되므로 python3 유지.
-    case "${OSTYPE:-}" in
-      msys*|cygwin*|win32*) HOOK_PY="py" ;;
-      *)                    HOOK_PY="python3" ;;
-    esac
     echo "  훅 인터프리터: ${HOOK_PY} (OSTYPE=${OSTYPE:-unknown})"
+  fi
 
-    # settings.json 에 훅 등록
-    python3 - <<PYEOF
-import json, os, sys
+  # settings.json 에 훅 등록 — dry 는 등록할지 건너뛸지만 말한다.
+  # 🔴 경로는 인수로 넘긴다. 윈도 python 은 Git Bash 가 바꿔 준 인수의 경로만 알아보고, 본문에 글자로 든 `/c/Users/…` 는 찾지 못한다.
+  python3 - "$MODE" "$GLOBAL_SETTINGS" "$GLOBAL_HOOKS_DIR" "$HOOK_PY" "$RETIRED_HOOKS" "$KEEP_WIRING" "$CLAUDE_DIR" <<'PYEOF'
+import json, os, re, sys
 
-settings_path = os.path.expanduser("${GLOBAL_SETTINGS}")
-hooks_dir = "${GLOBAL_HOOKS_DIR}"
-hook_py = "${HOOK_PY}"
+mode, settings_path, hooks_dir, hook_py, retired_names, keep_wiring, project = sys.argv[1:]
+tag = "[DRY-RUN] " if mode == "dry" else ""
+
+HOME = os.path.dirname(os.path.dirname(settings_path)).replace("\\", "/")
+WINDOWS = re.match(r"[A-Za-z]:", HOME)
+
+def plain(text):
+    # 같은 경로의 여러 꼴($HOME · ~ · 역슬래시 · 윈도의 /c/…)을 하나로
+    text = str(text).replace("\\", "/")
+    text = re.sub(r"\$\{HOME\}|\$HOME\b|(?<![\w/.])~(?=/)", lambda _: HOME, text)
+    return re.sub(r"(?<![\w/.:])/([A-Za-z])/", r"\1:/", text).casefold() if WINDOWS else text
+
+HERE = re.compile(re.escape(plain(hooks_dir)) + r"/([\w-]+\.py)(?![\w.-])")
+
+def our_script(cmd):
+    # 이 설치 폴더의 훅을 부르는 명령이면 그 스크립트 이름. 다른 PC 의 홈을 가리키는 등록은 여기서 돌지 않으므로 아니다.
+    found = HERE.search(plain(cmd))
+    return found.group(1) if found else None
+
+def load(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8-sig") as f:   # 기본 인코딩은 윈도에서 cp949 다
+        return json.load(f)
+
+def live_scripts(cfg, script=our_script):
+    # 은퇴한 훅은 세지 않는다 — 빈 스크립트라 돌아도 아무 일도 하지 않는다
+    names = {script(h.get("command")) for entries in (cfg.get("hooks") or {}).values()
+             for entry in entries for h in entry.get("hooks", [])}
+    return names - {None} - set(retired_names.split())
+
+def any_home(cmd):
+    # 전역 배치인지 볼 때는 홈이 달라도 센다 — 다른 PC 에서 옮겨 온 설정이면 돌 등록을 새로 더해야 한다
+    found = re.search(r"\.claude/hooks/patrick-work-harness/([\w-]+\.py)(?![\w.-])", str(cmd).replace("\\", "/"))
+    return found.group(1) if found else None
+
+UNREADABLE = (OSError, ValueError, AttributeError, TypeError)
 
 # 기존 settings.json 로드 (없으면 빈 dict)
-if os.path.exists(settings_path):
-    with open(settings_path) as f:
-        cfg = json.load(f)
-else:
-    cfg = {}
+try:
+    cfg = load(settings_path)
+    wired = bool(live_scripts(cfg, any_home))
+except UNREADABLE as e:
+    if mode != "dry":
+        raise
+    print(f"      [DRY-RUN] 전역 설정을 읽지 못해 등록할지 판정하지 못했다: {settings_path} ({type(e).__name__}) — 실제 설치는 여기서 멈춘다")
+    sys.exit(0)
+
+if keep_wiring == "true" and not wired:
+    print(f"      {tag}전역 등록 건너뜀: 하네스가 이미 깔려 있는데 전역 설정에 하네스 훅이 없다 — 훅을 프로젝트마다 등록한 PC 로 본다")
+    if os.path.isdir(project) and os.path.samefile(project, os.path.dirname(settings_path)):
+        print("        대상이 홈 폴더라 프로젝트에 훅을 등록했는지는 여기서 알 수 없다")
+    else:
+        here = False
+        for name in ("settings.json", "settings.local.json"):
+            try:
+                here = here or bool(live_scripts(load(os.path.join(project, name))))
+            except UNREADABLE:
+                print(f"        읽지 못했다: {os.path.join(project, name)}")
+        if here:
+            print("        이 프로젝트 설정에 등록된 훅을 그대로 쓴다")
+        else:
+            print("        ⚠️  전역에도 이 프로젝트에도 등록이 없다 — 이 프로젝트에서는 훅이 돌지 않는다")
+    print(f"        프로젝트에 등록할 훅(새로 생긴 훅도)은 {hooks_dir}/hooks.json 의 항목을 옮겨 적는다 —")
+    python_too = f", python3 는 {hook_py} 로" if hook_py != "python3" else ""
+    print(f"        ${{CLAUDE_PLUGIN_ROOT}}/hooks 는 {hooks_dir} 로{python_too} 바꿔 적는다(그 변수는 프로젝트 설정에서 비어 있다).")
+    print("        전역 등록으로 바꾸려면 프로젝트마다 있는 등록을 먼저 지우고 --wire-global 로 다시 설치한다.")
+    print("        지우지 않으면 훅이 두 번 돌고, 한 번 바꾸면 다음 설치부터도 전역에 등록된다.")
+    sys.exit(0)
+if mode == "dry":
+    print(f"      [DRY-RUN] settings.json 훅 등록 예정: {settings_path} (미적용)")
+    sys.exit(0)
 
 hooks = cfg.setdefault("hooks", {})
 
@@ -548,14 +634,22 @@ NEW_HOOKS = {
     ],
 }
 
+def scope(matcher):
+    # 없음·""·"*" 는 「전부」다. ".*" 도 모든 이름에 맞고, Stop 은 matcher 를 아예 보지 않는다(공식 hooks 문서).
+    return "" if matcher in (None, "", "*", ".*") else matcher
+
+def same_hook(a, b):
+    # 이 설치 폴더의 훅이면 따옴표·인터프리터·경로 꼴이 달라도 같은 훅이다 (2026-12-22)
+    return a == b or (our_script(a) is not None and our_script(a) == our_script(b))
+
 def cmd_exists(hook_list, cmd, matcher=None):
     # matcher 까지 같아야 중복이다 (2026-10-22). 명령만 보면 같은 훅을 다른 matcher 에 거는 배선
     # (lane-scope-guard: Edit 계열 + Skill)의 두 번째가 「이미 있음」으로 빠진다.
     for entry in hook_list:
-        if entry.get("matcher") != matcher:
+        if scope(entry.get("matcher")) != scope(matcher):
             continue
         for h in entry.get("hooks", []):
-            if h.get("command") == cmd:
+            if same_hook(h.get("command"), cmd):
                 return True
     return False
 
@@ -563,13 +657,12 @@ def cmd_exists(hook_list, cmd, matcher=None):
 #    PreToolUse 훅의 스크립트가 없으면 python3 없는파일.py 가 exit 2 로 끝나고, PreToolUse 에서
 #    exit 2 는 「차단」이다(공식 hooks 문서 — 파일 없음 예외는 Stop 등 일부 이벤트만). 등록만 되고
 #    파일이 없으면 모든 Edit·Write·Skill 호출이 막힐 수 있다(예: main 의 install.sh 로 이전 릴리스를 설치).
-def script_of(cmd):
-    return cmd.split()[-1].strip('"')
+registered = 0
 
 # 은퇴한 훅의 배선을 지운다 (2026-11-05). 훅 파일은 위 복사의 삭제 단계로 사라지는데 배선이 남으면, Stop 에서는 응답마다
 # 훅 오류가 남고 PreToolUse 에서는 막힌다. 이 설치 폴더를 가리키는 배선만 지운다 — 다른 사본을 가리키는 배선과 같은 항목의
 # 사용자 훅은 사용자 것이다.
-retired_scripts = {f"{hooks_dir}/{name}" for name in "${RETIRED_HOOKS}".split()}
+retired_scripts = {f"{hooks_dir}/{name}" for name in retired_names.split()}
 
 def is_retired(hook):
     parts = str(hook.get("command", "")).split()
@@ -577,11 +670,11 @@ def is_retired(hook):
 
 # matcher 를 넓힌 훅의 옛 항목 (2026-11-06). cmd_exists 는 matcher 까지 같아야 중복으로 보므로, 옛 항목이 남으면
 # 새 항목이 더해져 Bash 커밋을 두 번 검사한다. 이 설치 폴더를 가리키는 것만 지운다.
-REMATCHED = {f"{hooks_dir}/commit-msg-guard.py": "Bash"}
+REMATCHED = {"commit-msg-guard.py": "Bash"}
 
 def is_rematched(entry, hook):
-    script = str(hook.get("command", "")).split()[-1:]
-    return bool(script) and script[0].strip('"') in REMATCHED and REMATCHED[script[0].strip('"')] == entry.get("matcher")
+    script = our_script(hook.get("command"))
+    return script in REMATCHED and REMATCHED[script] == entry.get("matcher")
 
 changed = False
 for event in list(hooks):
@@ -611,15 +704,25 @@ for event, entries in NEW_HOOKS.items():
     existing = hooks.setdefault(event, [])
     for entry in entries:
         for h in entry["hooks"]:
-            if not os.path.isfile(script_of(h["command"])):
-                print(f"      건너뜀(파일 없음): {event} {os.path.basename(script_of(h['command']))}")
+            script = h["command"][len(hook_py) + 1:]
+            if not os.path.isfile(script):
+                print(f"      건너뜀(파일 없음): {event} {os.path.basename(script)}")
                 break
+            registered += 1
+            if " " in script:                     # 홈 경로에 공백이 있으면 따옴표가 있어야 셸이 한 경로로 읽는다
+                h["command"] = f'{hook_py} "{script}"'
             if not cmd_exists(existing, h["command"], entry.get("matcher")):
                 existing.append(entry)
                 changed = True
                 break
 
+if not registered:
+    # 끝난 것으로 치면 표식이 다음 설치를 「프로젝트마다 등록한 PC」로 보게 해 훅이 계속 돌지 않는다
+    sys.exit(f"[ERROR] 등록할 훅 파일을 하나도 찾지 못했다: {hooks_dir}")
+
 if changed:
+    # 바이트로 바꾸는 것까지 끝낸 뒤에 파일을 연다 — 쓰다가 못 바꾸는 글자를 만나면 사용자 설정이 잘린 채 남는다 (2026-12-22).
+    data = json.dumps(cfg, indent=2, ensure_ascii=False).encode("utf-8")
     os.makedirs(os.path.dirname(settings_path), exist_ok=True)
     # 🔴 사용자의 전역 설정을 고치기 전에 백업한다 (2026-09-23).
     #    이 파일에는 하네스와 무관한 사용자 설정이 함께 산다. 이전에는 백업 없이
@@ -629,14 +732,14 @@ if changed:
         backup = f"{settings_path}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
         shutil.copy2(settings_path, backup)
         print(f"      기존 설정 백업: {backup}")
-    with open(settings_path, "w") as f:
-        json.dump(cfg, f, indent=2, ensure_ascii=False)
+    with open(settings_path, "wb") as f:
+        f.write(data)
     print(f"      settings.json 훅 등록 완료: {settings_path}")
 else:
     print("      훅이 이미 등록되어 있습니다 (중복 건너뜀)")
 PYEOF
-    clean_project_settings apply
-  fi
+  if [[ "$MODE" == apply ]]; then write_owner_mark; fi
+  clean_project_settings "$MODE"
 else
   echo "[5/5] 훅 설치 건너뜀"
 fi

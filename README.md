@@ -166,6 +166,13 @@ When a release drops a hook, `install.sh` also takes its entry out of `~/.claude
 `.claude/settings.json` and `settings.local.json` (a backup is kept). It leaves an empty script under the old name, so an entry
 left in another project does nothing instead of blocking every call.
 
+If you wire the hooks per project instead of in `~/.claude/settings.json`, a reinstall keeps it that way: when the hooks folder is already
+installed and `~/.claude/settings.json` wires none of its hooks, `install.sh` updates the files, leaves the wiring alone and says so.
+Registering them globally as well would run each hook twice. Hooks added by a later release are not wired for you on such a PC — copy
+their entries from `hooks.json` in the hooks folder, with `${CLAUDE_PLUGIN_ROOT}/hooks` replaced by that folder's absolute path (the
+variable is empty outside a plugin). To switch to global wiring, remove the entries from your projects first, then run
+`install.sh --wire-global`.
+
 Files created after installation:
 
 ```
@@ -489,6 +496,12 @@ Claude Code 는 이 변수를 플러그인 스킬에서만 채우고, 프로젝�
 
 없앤 훅의 등록은 `~/.claude/settings.json` 과 대상 프로젝트의 `.claude/settings.json`·`settings.local.json` 에서 지운다(백업을 남긴다).
 옛 이름에는 빈 스크립트를 두어, 다른 프로젝트에 남은 등록이 호출을 막지 않고 아무 일도 하지 않게 한다.
+
+훅을 `~/.claude/settings.json` 이 아니라 프로젝트마다 등록해 쓰는 PC 에서는 다시 설치해도 그 배치를 지킨다. 훅 폴더가 이미 깔려 있고
+`~/.claude/settings.json` 에 그 폴더의 훅이 하나도 없으면, 파일만 새것으로 바꾸고 등록은 건너뛴 뒤 화면에 알린다. 전역에도 등록하면 같은
+훅이 두 번 돌기 때문이다. 이런 PC 에서는 나중 판에서 새로 생긴 훅이 저절로 걸리지 않는다 — 훅 폴더의 `hooks.json` 에서 그 항목을 옮겨
+적되 `${CLAUDE_PLUGIN_ROOT}/hooks` 는 그 폴더의 절대경로로 바꾼다(플러그인이 아니면 그 변수는 비어 있다).
+전역 등록으로 바꾸려면 프로젝트의 등록을 먼저 지우고 `install.sh --wire-global` 을 돌린다.
 
 설치 후 생성되는 파일:
 
