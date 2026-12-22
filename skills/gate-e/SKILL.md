@@ -104,7 +104,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
 
    > No creating a new document per session — always append to an existing topic file.
 
-4. **FIX-B / DEP handoff** — process Gate C's FIX-B·DEP items at the source in the same turn:
+4. **FIX-B / DEP handoff** — process Gate D's FIX-B·DEP items at the source in the same turn:
    - FIX-B item → register in the plan document (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) or as a next-session Gate A candidate
    - Next-session decision → record in the `${SESSION_INDEX_FILE}` YAML `next_action` field. Replace the whole value with what comes next (≤ 2 sentences) — drop finished items; history lives in the WORKLOG and archive
    - `${SESSION_INDEX_FILE}` YAML `sessions_since_audit += 1`

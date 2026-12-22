@@ -675,7 +675,7 @@ Update DOC_INDEX.md Layer 2 row `Status` as each section is filled:
 | `Partial` | At least one Gate section filled |
 | `Complete` | All gates for this session have filled their sections |
 
-## Verification Checklist (for Gate C after /init)
+## Verification Checklist (after /init)
 
 - [ ] C1: `.claude/harness-answers.yml` exists and is valid YAML
 - [ ] C2: `_engine_version` matches `plugin.json` → `version`

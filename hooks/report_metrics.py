@@ -391,6 +391,8 @@ METRICS = [
     ("공식 안내와 어긋나거나 쓰임이 없는", lambda rows: sum(r["gates"].split().count("d") for r in rows), 20,
      "진행 표시 — 이 판 뒤 Gate D 실행 수(모든 PC). 판정은 서버 프로젝트 대화 기록의 gate-c → gate-d 호출 사이 사용자 글(되돌리기 발동이 아닌 회차에서 25% 이하) · "
      "세션 원장의 사람 지적 세션 비율(20% 이하) · Gate D 다음 글에서 구현을 되돌린 회차(20개 중 2개 이하)"),
+    ("없앤 스킬의 사본을 `/harness-update` 가", _skill("harness-update"), 5,
+     "진행 표시 — 이 판 뒤 `/harness-update` 실행 수(모든 PC). 남은 사본은 서버에서 `ls <프로젝트>/.claude/skills` 로, 노트북은 사용자가 같은 명령으로 본다"),
 ]
 
 

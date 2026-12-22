@@ -90,7 +90,7 @@ If `CHANGELOG.md` is absent or the section is empty, output "변경 내역 없�
 
 ## Step 3 — Checklist: what needs applying
 
-Inspect the current repo state across 9 axes (A–I). Mark each ✅ (ok) or ❌ (needs update):
+Inspect the current repo state across 10 axes (A–J). Mark each ✅ (ok) or ❌ (needs update):
 
 | # | Axis | Check | Needs update condition |
 |---|------|-------|------------------------|
@@ -103,6 +103,7 @@ Inspect the current repo state across 9 axes (A–I). Mark each ✅ (ok) or ❌ 
 | G | **Autonomous-lane setting** | `harness-answers.yml` has an `autonomous_lane:` block | Block absent — every plan then takes the review lane, which is safe but leaves the setting invisible |
 | H | **Vault reference setting** | `harness-answers.yml` has a `vault_ref:` block, and neither `.claude/settings.json` nor `.claude/settings.local.json` has a `SessionStart` entry running a `vault-context.py` outside the harness hooks folder | Block absent, or such an entry exists — an earlier per-project copy of the excerpt hook; next to the harness hook it puts the excerpt in twice — or the block lacks a key from the Axis H added-keys list (neither the key nor its `# key:` comment line) |
 | I | **Verify areas setting** | `harness-answers.yml` has a `verify_areas:` block | Block absent — Gate B then recognises only docs·db·deploy·native mobile folders and lists the rest as 미분류 |
+| J | **Retired skills** | Neither `.claude/skills/` nor `~/.claude/skills/` holds a harness copy of a retired skill (Axis J list) | One is there — `install.sh` never deletes a skill, so the old copy keeps loading and answers requests meant for the current ones |
 
 Output the checklist table with ✅/❌ per row, then:
 - If all ✅: "모든 항목 최신 상태 — 갱신 불필요합니다."
@@ -261,6 +262,20 @@ ledger. The lane guard itself arrives with the plugin update; a user who install
 - A `learning_path` key stays as it is — the comprehension ledger it pointed at is retired (the lane guard still treats the folder as a
   document folder), and removing it is the user's choice.
 
+### Axis J — Retired skills
+
+The harness dropped `error-log`, `doc-update`, `comprehend-gate` and `export-roles`. A project set up before that keeps the copies, and their
+descriptions still match everyday requests — `doc-update` answers 「하네스 업데이트」, `comprehend-gate` answers the 「발동」 that Gate B prints today.
+
+- Run `ls .claude/skills ~/.claude/skills` and `Read` the `SKILL.md` of each folder with one of those names. It is the harness copy when it
+  speaks of the harness Gates, `CURRENT_SESSION` or `_engine_version`. The user's own skill under the same name stays — say so in the report.
+  A folder with any other name is not this axis's business.
+- Search the project's `CLAUDE.md`, `.claude/rules/` and `.claude/harness-answers.yml` for the names you will remove. A line that sends the
+  reader to a removed skill goes into the approval with its new wording (`error-log` → Gate E records errors itself, `doc-update` →
+  `/harness-update`, `comprehend-gate` → Gate B).
+- List every folder and line in the Step 4 approval. Then: committed and unchanged in git → delete the folder, the history keeps it. Not in
+  git, or changed since the last commit → move it to a `retired-skills/` folder beside that `skills/` folder and say where it went.
+
 ---
 
 ## Step 6 — Update `_engine_version`
@@ -270,7 +285,7 @@ All other fields remain unchanged.
 
 ---
 
-## Verification Checklist (for Gate C after /harness-update)
+## Verification Checklist (after /harness-update)
 
 - [ ] C1: `harness-answers.yml` → `_engine_version` equals latest engine version
 - [ ] C2: `CLAUDE.md` HARNESS zone version tag matches latest: `<!-- HARNESS:START v{latest} -->`, and its `Chat replies =` line matches `reply_language`
@@ -281,6 +296,7 @@ All other fields remain unchanged.
 - [ ] C7: `harness-answers.yml` sets `error_topics_path` or `code_repos`, and the lesson store `README.md` exists
 - [ ] C8: `harness-answers.yml` has a `vault_ref:` block with every Axis H added key (set or commented), and no project settings file wires a `vault-context.py` outside the harness hooks folder
 - [ ] C9: `harness-answers.yml` has a `verify_areas:` block whose area names are all in the `/init` Step 2 list
+- [ ] C10: no harness copy of an Axis J skill is left in `.claude/skills/` or `~/.claude/skills/`, and no project rule file sends the reader to one
 
 ---
 
@@ -288,5 +304,5 @@ All other fields remain unchanged.
 
 - `/harness-update` is **explicit-invoke only** (D-4 decision). The SessionStart hook may detect version mismatch and *notify*, but reconciliation requires explicit invocation.
 - Idempotent: re-running when already up to date exits cleanly at Step 1 or reports all-✅ at Step 3.
-- **Scope**: `/harness-update` is the full upgrade path — HARNESS zone + hooks + dashboard + stubs in one run (HARNESS-zone reconcile is Axis A).
+- **Scope**: `/harness-update` is the full upgrade path — HARNESS zone + hooks + dashboard + stubs + retired skills in one run (HARNESS-zone reconcile is Axis A).
 - **Relation to `/init`**: `/init` is for new repos. `/harness-update` is for existing init'd repos. Never run `/init` on an existing repo to apply updates — use `/harness-update`.

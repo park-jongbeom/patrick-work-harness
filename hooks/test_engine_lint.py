@@ -8,7 +8,7 @@
   1. 소스 저장소 전용 이름 — 목록은 커밋하지 않는 `sync-from-source.local` 의 `name` 줄에서 읽고 추적 중인 모든 파일을 본다
      (공개 저장소에 이름을 적지 않는다, 2026-11-05). 목록이 없는 곳(깨끗한 컨테이너)에서는 건너뛴다 — 이름은 동기화로만
      들어오고, 동기화와 릴리스 전 시험은 목록이 있는 작업 서버에서 돈다.
-  2. 은퇴한 스킬 참조 — /error-log · /doc-update · /export-roles.
+  2. 은퇴한 스킬 참조 — /error-log · /doc-update · /comprehend-gate · /export-roles.
   3. 어떤 설치 경로도 만들지 않는 파일 참조 — HARNESS_EVOLUTION_LOG.
   4. 프로젝트에 있을 수도 없을 수도 있는 파일(CLAUDE_DETAIL.md) 은 「없으면 건너뛴다」는
      단서와 함께만 언급한다.
@@ -126,6 +126,11 @@
      `TEMP_DIR_EXCEPTIONS` 에 이유와 함께 둔다 (SEC-FIX-4-b-2).
  54. Gate C 는 멈추지 않고 Gate D 로 이어 가고, 멈추는 경우 다섯을 적어 둔다. README·`/init` 틀이 옛 「Gate C 뒤 확인 대기」를 말하지
      않는다 (2026-12-22, OFFICIAL-ALIGN-1 — 멈춤 263번 중 226번의 답이 이어 가라는 말뿐이었다). Gate D 뒤의 정지는 남는다.
+ 55. 은퇴한 스킬은 돌아오지 않고, `/harness-update` 의 점검표와 Axis J 가 그 이름을 모두 다룬다 — install.sh 는 스킬을 지우지 않아 옛
+     사본이 프로젝트에 남아 계속 불린다. 점검표의 축 수는 본문과 README 가 말하는 수와 같다 (2026-12-22, RETIRED-SKILL-1 — 서버
+     프로젝트 두 곳에 은퇴한 스킬 사본 넷이 여섯 달 남아 있었고, README 는 축이 9개인데 8개라고 적었다).
+ 56. 검증은 Gate D 다 — 스킬이 검증 점검표·DEP 재검증·FIX-B/DEP 의 출처를 Gate C 라고 부르지 않는다 (2026-12-22, RETIRED-SKILL-1 —
+     C 가 검증이던 옛 순서의 말이 네 스킬에 남아 있었다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -139,7 +144,7 @@ import sys
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("ENGINE_LINT_ROOT") or pathlib.Path(__file__).resolve().parent.parent)
-RETIRED_SKILLS = ("error-log", "doc-update", "export-roles")
+RETIRED_SKILLS = ("error-log", "doc-update", "comprehend-gate", "export-roles")
 NEVER_CREATED = ("HARNESS_EVOLUTION_LOG",)
 OPTIONAL_PROJECT_FILES = ("CLAUDE_DETAIL.md",)
 OPTIONAL_QUALIFIERS = ("skip", "N/A", "2>/dev/null", "if present", "if your project")
@@ -256,6 +261,29 @@ class EngineLint(unittest.TestCase):
     def test_no_references_to_files_nothing_creates(self):
         found = hits("|".join(map(re.escape, NEVER_CREATED)))
         self.assertEqual(found, [], "어느 설치 경로도 만들지 않는 파일을 가리킴:\n" + "\n".join(found))
+
+    def test_update_removes_retired_skills(self):
+        update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+        axis_j = re.search(r"^### Axis J.*?(?=^### Axis|^---)", update, re.S | re.M)
+        self.assertTrue(axis_j, "/harness-update 에 은퇴한 스킬을 치우는 절차(Axis J)가 없음")
+        for name in RETIRED_SKILLS:
+            self.assertFalse((ROOT / "skills" / name).exists(), name)
+            self.assertIn(f"`{name}`", axis_j.group(0), name)
+        self.assertRegex(update, r"\| J \| \*\*Retired skills", "점검표에 줄이 없으면 Step 5 가 이 축을 실행하지 않는다")
+
+    def test_update_axis_count_matches_the_checklist(self):
+        update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+        axes = re.findall(r"^\| ([A-Z]) \| \*\*", update, re.M)
+        self.assertEqual(axes, [chr(65 + i) for i in range(len(axes))], "축 글자가 차례대로가 아님")
+        self.assertIn(f"{len(axes)} axes (A–{axes[-1]})", update)
+        said = re.findall(r"(\d+)[- ]axis", (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertTrue(said, "README 에서 축 수를 못 찾음 — 정규식을 본다")
+        self.assertEqual(set(said), {str(len(axes))}, "README 가 말하는 축 수가 점검표와 다름")
+
+    def test_verification_is_not_called_gate_c(self):
+        found = hits(r"Verification Checklist \(for Gate C|re-verif\w+ at the (?:first|next) (?:session's )?Gate C|"
+                     r"Gate C(?:'s)? FIX-B|FIX-B[^|\n]{0,20} (?:from|of) Gate C\b")
+        self.assertEqual(found, [], "검증(Gate D)을 Gate C 라고 부름:\n" + "\n".join(found))
 
     def test_optional_project_files_are_qualified(self):
         bad = []
