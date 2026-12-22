@@ -1,20 +1,19 @@
 ---
 name: gate-c
 description: "Code implementation after the Gate A approval. Use on '계획대로 구현', 'Gate A 승인', '구현', 'Gate C 시작', 'Gate C 진행', etc."
-effort: medium
 ---
 
-# Gate C Procedure (follow order strictly)
+# Gate C Procedure
 
-0. **Gate B check** — `${CURRENT_SESSION_FILE}` must hold a `## Gate B — 계획 검증` block with `### 검증 항목`, written before the approval. Missing (an old plan, or Gate A stopped without it) → run `/gate-b` now and STOP for the approval it asks for; do not implement first. The Gate B rows are what Gate D verifies.
+0. **Gate B check** — `${CURRENT_SESSION_FILE}` must hold a `## Gate B — 계획 검증` block with `### 검증 항목`, written before the approval. Missing (an old plan, or Gate A stopped without it) → run `/gate-b` now and STOP for the approval it asks for; do not implement first. The Gate B rows are what Gate D verifies. Approved in part (「-a 만 승인」) → first cut the plan's `### 변경 파일`, its Steps and the Gate B rows to that part, and write the rest in `next_action`.
 
 1. **Based on the Gate A detailed plan**, implement the code
-   - Follow the file list·change direction·execution order approved at Gate A verbatim
+   - Follow the approved file list, direction and execution order
    - No additional changes·refactoring·comment cleanup beyond the plan
    - **Companion skills**: for each skill the Gate B block's 「보조 스킬 —」 line marks `Gate C`, call it with the Skill tool before writing the code it covers — skip one that does not fit this code and say so. Its advice outside the plan is listed, not applied (`SKILL_DETAIL.md §Companion Skills`)
-   - **Escalated review (R-14)**: when the Dashboard's R/V/D row (Gate A's scoring) has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
+   - **Escalated review (R-14)**: when the dashboard's `R/V/D 분해` row has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
 
-2. After implementation, summarize the result as text output — include the items below:
+2. After implementation, write the result into the Gate C block:
    - The actual changed-file list (state the reason if it differs from the Gate A plan)
    - Per-file key implementation summary (design decisions·core before→after difference)
    - Differences from the Gate A plan and their reasons (if none, "계획 그대로 구현")
@@ -23,41 +22,40 @@ effort: medium
 
 If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
 
-3. Update the plan document(s) (status: `C (확인 대기)`, write the Gate C block) — **run the file-editing tool**
+3. Update the plan document(s) (write the Gate C block; status `C ✅` when you go on to Gate D, `C (확인 대기)` when you stop)
    - Plan document(s) — tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + Gate C block
 
-4. STOP — await user document review·confirmation (unless a batch run was authorized — see §Batch runs)
+4. **Go on to Gate D in the same response** — call `/gate-d` with the Skill tool. The approval covered the plan and its verification; the user judges the verified result. Stop here instead, and say what you need, when:
+   - the change needed a file the plan does not list, or another approach than the approved one
+   - 「명세·시험 충돌」 (below)
+   - Gate D needs something only the user can do first — a device, a login, a secret, a decision
+   - the Gate B block's `### 되돌리기 판정` reads 발동 (stored data, auth, payment, deploys)
+   - the user asked for the implementation only (「구현까지만」)
+
+   In the autonomous lane only a 막힘 stops here: 발동 goes on the review card and open choices follow §Autonomous lane.
 
 > **Gate C runs only the tests it wrote or changed** — once, after Step 1, one file or case at a time (`python3 -m unittest tests.test_x`, `pytest tests/test_x.py`, `npx vitest run src/x.test.ts`, etc.). An error inside the test code itself (a `TypeError`, a bad fixture or import) is fixed here. A new test the planned code fails → fix the code, when the plan sets the value the test expects. **Changing what a test expects is not settled here**: write 「명세·시험 충돌」 with the assertion and the plan line, and STOP — the user decides which side is wrong. The full suite, the build, the run on the code before the change and mutations stay in Gate D. In the autonomous lane do not edit the test either: a failing new test that a plan-settled code fix does not clear is a 막힘.
-> Without a batch authorization, Gate D starts in a separate turn after the user confirms Gate C.
 
-## Scope of 「구현해라」-like Instructions
+## Scope of 「구현해라」-like instructions
 
-「구현해」「계획대로 구현」「다음 계획을 구현해라」 reach **Gate C at most** — they never authorize Gate D·E.
-At the Gate A stage, 「계획대로 구현」 is the Gate A approval — Gate B already ran before it, so it starts Gate C (Step 0 checks the Gate B block).
-To run C→D→E without stopping, the user must say so in a sentence that names the range — see §Batch runs.
+「구현해」「계획대로 구현」「다음 계획을 구현해라」 reach **Gate D at most** — implementation and its verification. They never authorize Gate E, a commit or a push.
+At the Gate A stage, 「계획대로 구현」 is the Gate A approval.
+To go through Gate E without stopping, the user names the range — see §Batch runs.
 
 ## Batch runs (C~E·D~E 일괄)
 
-The single definition of the batch phrases (gate-d and gate-e only point here). Defined 2026-10-22: the phrases had been used
-(24 sessions in one month, 10 of them security-related) with no procedure behind them.
+The single definition of the batch phrases (gate-d and gate-e only point here).
 
-- **Meaning**: 「C~E 일괄」 = run Gate C → Gate D → Gate E without the human STOP between them. 「D~E 일괄」 = Gate D → Gate E.
-  **Gate D is never skipped** — a batch removes the waiting, not the verification.
+- **Meaning**: 「C~E 일괄」「D~E 일괄」 = go on to Gate E after Gate D, without the stop between them. **Gate D is never skipped.**
 - **Authorization**: only a sentence that names the range counts — 「C~E 일괄」「Gate C부터 E까지 한 번에」「D~E 일괄」. 「진행」「구현」
-  「계획대로 구현」 alone never authorize a batch (they reach Gate C at most, as above).
-- A batch phrase never skips Gate B — it starts at Gate C, after the Gate A·B response. 「가드 우회 진행」 lifts only the Gate A size limit.
-- **Not for hard-trigger sessions**: if the session touches security·auth, DB schema·migrations, a public API contract, destructive or
-  irreversible operations, more than one repository, or a change that tests cannot verify — keep every STOP and tell the user why the batch
-  was declined. When unsure, decline.
-- **Stop inside a batch**: if Gate D ends with any FIX-B/DEP item, a non-converging verification loop, or a build failure, STOP after Gate D
-  and report — do not run Gate E on a failing verification.
+  「계획대로 구현」 alone do not. It takes effect after the Gate A approval, so Gate B has always run.
+- **Not for high-risk sessions**: security·auth, DB schema·migrations, a public API contract, destructive or irreversible operations,
+  more than one repository, or a change that tests cannot verify — keep the Gate D stop and tell the user why. When unsure, keep it.
+- **Stop inside a batch**: any Step 4 stop above; and if Gate D ends with a FIX-B/DEP item, a non-converging loop or a build failure,
+  STOP there and report — do not run Gate E on a failing verification.
 - **Record**: add `> 일괄 실행: C~E (승인 문구: 「…」)` (or `D~E`) at the top of each Gate block written during the batch.
-- The guards still apply during a batch: the test-write guard in Gate D, the test-tampering guard, and the
-  Gate E guard, which sends the session back when ✅E is written (in `CURRENT_SESSION.md` or `SESSION_INDEX.md`) without the Gate D markers
-  (`self-debug N회`·`FIX-B N건`).
 
 ## Autonomous lane (자율 레인)
 
@@ -77,30 +75,19 @@ holds the scope; this section holds the procedure. It runs like a C~E batch (abo
 
 ---
 
-## Advisor Escalation (optional)
+## Open design choices
 
-During Gate C execution, if the situation below applies, you may make a **single call** to an Opus subagent for advice and then return.
-
-**Gate C trigger conditions** (call only in these situations):
-- A design branch not in the Gate A plan is discovered
-- Conflict with an existing architecture pattern — cannot judge which direction is correct
-- Cannot choose among 2+ implementation options
-
-**Call prohibited** (resolve directly): syntax·API reference lookup (Grep/WebFetch suffices)
-
-**Session-cumulative max_uses**: 3 times. On exceeding → **escalate**: ① `git stash push -u -m "gate-c rollback" -- <this plan's changed files>` to set this plan's work aside — never discard it ② report to the user — the stash name, which files were set aside, what was attempted, and why it failed → request a new Gate A re-plan.
-
-Detailed call template·recording method·guardrails → **CLAUDE_DETAIL.md §Advisor Escalation** (a project file — skip if your project has none)
+The plan left a choice open, or the code contradicts it: decide it yourself when the user would not notice the difference, and write the choice in the Gate C block. When it changes what the user gets, stop and ask (the autonomous lane decides by its own rule above). To give up on an approach, set this plan's work aside with `git stash push -u -m "gate-c rollback" -- <this plan's changed files>` — never discard it — and report the stash name.
 
 ---
 
-## This Gate response's mandatory final output
+## Final output
 
-After completing the entire Gate C procedure (code implementation + plan document(s) update), output the block below at the **very end** of the response.
-Omitting it or replacing it with other content is a **PROC violation**.
+Only when you stop at Gate C, end the response with the reason and this block (otherwise Gate D's block ends it):
 
 ```
 ---
-**다음 단계**: Gate C 확인 후 「Gate D 시작」또는 「검증」으로 응답하면 `/gate-d` (Gate D 검증)가 시작됩니다.
-**권장 모델 전환**: ${CURRENT_SESSION_FILE} "Gate별 권장 모델" 표를 참조하여 필요 시 `/model {모델}` 실행 후 진행하세요.
+**구현한 것**: <the changed files and what each does now · differences from the plan, or 「계획 그대로 구현」>
+**멈춘 이유**: <one line — what the user has to decide or do>
+**다음 단계**: 확인 후 「Gate D 시작」또는 「검증」으로 응답하면 `/gate-d` (Gate D 검증)가 시작됩니다.
 ```

@@ -388,6 +388,9 @@ METRICS = [
     ("Gate E 가드는 그 세션의 아카이브에", None, None,
      "이 서버 대화 기록의 Stop 훅 차단 줄 `[GATE-E-SYNC] Gate D 기록 없이 ✅E` 마다 그 세션 ID 의 "
      "`<archive_path>/ARCHIVE_YYYY-MM-DD_{세션ID}.md` 에 `self-debug`·`FIX-B N건` 이 둘 다 있던 차단 수(0) — 옛 사본을 부르는 프로젝트의 세션은 뺀다"),
+    ("공식 안내와 어긋나거나 쓰임이 없는", lambda rows: sum(r["gates"].split().count("d") for r in rows), 20,
+     "진행 표시 — 이 판 뒤 Gate D 실행 수(모든 PC). 판정은 서버 프로젝트 대화 기록의 gate-c → gate-d 호출 사이 사용자 글(되돌리기 발동이 아닌 회차에서 25% 이하) · "
+     "세션 원장의 사람 지적 세션 비율(20% 이하) · Gate D 다음 글에서 구현을 되돌린 회차(20개 중 2개 이하)"),
 ]
 
 

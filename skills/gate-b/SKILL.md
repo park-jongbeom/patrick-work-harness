@@ -1,14 +1,12 @@
 ---
 name: gate-b
 description: "Plan verification before the Gate A approval — picks the plan's work areas, turns on the matching checks, answers them with evidence, and runs a fresh-context review when security·idempotency·concurrency checks are on or the change is hard to undo. Gate A calls it in the same response; also on 'Gate B', '계획 검증'."
-effort: medium
 ---
 
-# Gate B Procedure — Plan verification (follow order strictly)
+# Gate B Procedure — Plan verification
 
 > **Purpose**: check the plan before the user approves it — against the checks that fit **this** work (a mobile change gets lifecycle checks, not web ones), with answers a command or a file line backs. Gate D later runs the same rows. Why: the comprehension Gate B ran about 500 times and changed a plan 2~3 times, while a reviewer that reads only the plan text changed 131 of 134; Gate D's fixed backend checklist was 「N/A」 for 76% of SQL rows (GATE-B-VERIFY-1).
 > **Location**: gate-a writes the plan → **this gate, in the same response** → the user approves once → gate-c.
-> **Model**: runs in Gate A's response, so Gate A's model. The reviewer is a `Plan` subagent.
 
 ## Step 0. Areas
 
@@ -74,19 +72,19 @@ Then update the plan document(s) (tier-aware, `SKILL_DETAIL.md §Plan-Doc Update
 
 ---
 
-## This Gate response's mandatory final output
+## Final output
 
-After the whole procedure, output the block below at the **very end** of the response. Omitting it or replacing it with other content is a **PROC violation**.
+End the response with this block:
 
 ```
 ---
-**다음 단계**: Gate A·B 검토 후 「Gate A 승인」또는 「계획대로 구현」으로 승인하면 `/gate-c` (Gate C 구현)가 시작됩니다.
-**권장 모델 전환**: ${CURRENT_SESSION_FILE} "Gate별 권장 모델" 표를 참조하여 필요 시 `/model {모델}` 실행 후 진행하세요.
+**다음 단계**: Gate A·B 검토 후 「Gate A 승인」또는 「계획대로 구현」으로 승인하면 구현(`/gate-c`)하고 이어서 검증(`/gate-d`)까지 한 뒤 결과를 보고합니다.
 ```
 
 Inside the block, before 다음 단계, add only what applies:
 
 - **The verification changed the plan** (files, execution order, rollback, or a 올림): `**검증이 바꾼 것**: <one line each>` — first, so the user sees it before approving.
-- **Hard-to-undo 발동**: `**되돌리기 어려운 변경**: <reason>` and under it `**가장 깨지기 쉬운 곳**: <the briefing item in one sentence>`.
+- **Hard-to-undo 발동**: `**되돌리기 어려운 변경**: <reason>`, under it `**가장 깨지기 쉬운 곳**: <the briefing item in one sentence>`, and end the 다음 단계 line with 「구현 뒤 검증 전에 한 번 멈춥니다」 — Gate C stops there after 「Gate A 승인」 (the autonomous lane does not; its card shows it).
+- **The plan proposes a split** (`### Gate A 범위 점검`): `**나눌 수 있음**: -a … / -b … — 「-a 만 승인」이면 그 부분만 구현하고 나머지는 다음 작업으로 남깁니다`.
 - **A ● row is 검증 못 함 in plan** (the environment cannot run it): `**사람이 확인할 것**: <ID> — <the check>`.
 - **The plan's lane is 자율**: `**자율 레인**: 「자율 레인 승인」이면 사람 정지 없이 구현·검증하고 검토 카드를 받습니다. 「자율 레인 승인: Phase N 까지」면 그 Phase 까지 반복합니다. 「Gate A 승인」은 검토 레인입니다.`

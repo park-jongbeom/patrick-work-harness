@@ -4,7 +4,7 @@ description: "WORKLOG recording, session cleanup, and archiving after Gate D con
 effort: low
 ---
 
-# Gate E Procedure (follow order strictly)
+# Gate E Procedure
 
 ---
 
@@ -87,7 +87,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    - **재발 방지 규칙**: 다음 세션이 지켜야 할 1줄 규칙
    - **근거**: 세션ID · 실행한 명령과 그 출력 발췌 (또는 커밋 해시) — 1회 관찰이면 「1회 관찰」이라고 쓴다
    - **채택한 변경**: 훅 / 시험 / 스킬 문구 / 없음(교훈만)
-   - **검증**: 모델 · 날짜 (예: `claude-opus-5-5 · 2026-10-21`)
+   - **검증**: 모델 · 날짜 (`<모델 ID> · YYYY-MM-DD`)
    - **상태**: 유효 (뒤에 대체되면 이 줄만 「대체됨 → [날짜] 세션ID」로 바꾼다)
    - **범위**: 프로젝트 (하네스 자체의 결함으로 보이면 「엔진 후보: 이유 1줄」)
    ```
@@ -109,7 +109,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    - Next-session decision → record in the `${SESSION_INDEX_FILE}` YAML `next_action` field. Replace the whole value with what comes next (≤ 2 sentences) — drop finished items; history lives in the WORKLOG and archive
    - `${SESSION_INDEX_FILE}` YAML `sessions_since_audit += 1`
    - ※ **The session-status ✅E flip is performed in bulk at Step 5, not this step** — preventing Step 4/5 duplication (GATE-E-ENFORCE-1)
-   - ⛔ **No counter value in prose (AUDIT-COUNTER-STALE-FIX-1)**: Do not copy the `sessions_since_audit` **number or the `=N → /audit 권장` phrase** into the `next_action`·`priority_note`·`${CURRENT_SESSION_FILE}` 「다음 행동」 prose. Whether to recommend audit is announced by ② below, which reads the canonical YAML and **outputs only in this response** (a number baked into prose goes stale immediately after the audit reset → misleads the next session. The same recurring incident is recorded in the SESSION_INDEX YAML comment). If a recommendation must be left in prose, only the qualitative expression 「⚡ /audit 권장(정본 YAML 기준)」 without a number is allowed.
+   - **No counter value in prose (AUDIT-COUNTER-STALE-FIX-1)**: Do not copy the `sessions_since_audit` **number or the `=N → /audit 권장` phrase** into the `next_action`·`priority_note`·`${CURRENT_SESSION_FILE}` 「다음 행동」 prose. Whether to recommend audit is announced by ② below, which reads the canonical YAML and **outputs only in this response** (a number baked into prose goes stale immediately after the audit reset → misleads the next session. The same recurring incident is recorded in the SESSION_INDEX YAML comment). If a recommendation must be left in prose, only the qualitative expression 「⚡ /audit 권장(정본 YAML 기준)」 without a number is allowed.
 
 4-B. **§5 handoff retrieval** (conditional) — If there is an item pulled into this session's scope from §5 at Gate A 0-A, confirm the processing trace and delete that line: `plan_tier: "2"` (or field absent) → `<master_plan_file> §5`; `plan_tier: "1"` → `<single_plan_file>`'s handoff-notes section.
 
@@ -133,25 +133,23 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
 
    **(b) `${SESSION_INDEX_FILE}` YAML** — that session's `gate:` → `✅E (...)`
 
-   **(c) `${CURRENT_SESSION_FILE}`** — update **all** of ①②③ below (PROC violation if even one is omitted):
+   **(c) `${CURRENT_SESSION_FILE}`** — update **all** of ①②③ below (the guard below fires only when ① and ② are both missing):
    - ① Header block `> **현재 상태**:` → `✅E 완료 (날짜)`
    - ② Dashboard table `| 현재 Gate |` → `✅E 완료`
    - ③ Dashboard table `| Gate 진행 |` row → the last `E☐`/`E⏳` to `E✅`
 
 
 > **Enforcement device**: Omitting this Step 5(c) is detected by `gate-e-sync-guard.py` (Claude Code `Stop` hook) as a SESSION_INDEX ↔ CURRENT_SESSION ✅E mismatch, blocking response termination (GATE-E-ENFORCE-1).
-> Splitting content output and document update across different turns is a PROC violation.
 
 ---
 
-## This Gate response's mandatory final output
+## Final output
 
-After completing the entire Gate E procedure (WORKLOG + archive + plan document(s) update), output the block below at the **very end** of the response.
-Omitting it or replacing it with other content is a **PROC violation**.
+End the response with these blocks:
 
 **Output order**: ① **Gate E 산출물 위치** → ② 문서 상태 요약 → ③ audit 권장 여부 → ④ 세션 완료 안내
 
-**① Gate E deliverable location** — After Gate E completion, output the deliverable paths explicitly so the user can trace the result. This is the key output for preventing user misunderstanding, so do not omit it:
+**① Gate E deliverable location** — After Gate E completion, output the deliverable paths explicitly so the user can trace the result.
 
 ```
 ── Gate E 산출물 위치 ──────────────────────

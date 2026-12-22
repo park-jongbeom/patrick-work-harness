@@ -61,7 +61,9 @@
      엔진 실행에서는 변수 해석이 갈려 아카이브가 한 단계 더 들어갔다 (2026-11-05).
  31. Gate E 는 아카이브 첫 줄에 `final_status:` 를 쓴다 — gate-a·doc-cleanup 이 읽는데 쓰는 지시가 없었고, doc-cleanup 은 인덱스의 ✅E 행을
      먼저 지워 이 필드가 마지막 근거다 (2026-11-05).
- 32. gate-a 의 R/V/D 예시는 V 표와 맞는다 (2026-11-05).
+ 32. 스킬은 모델을 배정하거나 검사하지 않는다 — 「권장 모델」·「모델 검증」·`/model {`·R-13 이 없다 (2026-12-22, OFFICIAL-ALIGN-1.
+     검사 줄은 석 달 동안 581번 찍히고 0번 멈췄고, 대화 중간의 모델 전환은 캐시와 앞선 추론을 버린다). 머리의 `effort:` 는 사용자가
+     고른 수준을 덮으므로 `low`(기록·정리 스킬)만 허용한다.
  33. 배포 파이썬은 텍스트 파이프·파일을 열 때 인코딩을 적는다 — 적지 않으면 한국어 윈도에서 cp949 로 읽혀 한글에서 죽는다. 변조 가드가
      한국어 윈도 PC 의 한글 문서 프로젝트에서 10/22 부터 Stop 680회를 이렇게 실패해 검사가 통째로 빠졌다 (2026-11-06).
  34. install.sh 의 따옴표 없는 heredoc(변수를 펼치는 파이썬 블록) 안에는 백틱·`$(` 를 쓰지 않는다 — 주석이라도 bash 가 명령으로 실행한다.
@@ -122,6 +124,8 @@
      `TMPDIR`/`TEMP`/`TMP`·`/tmp` 로 시작하는 문자열(독스트링 제외). 짐작할 수 있는 이름을 그 폴더에 두면 같은 PC 의 다른 계정이 먼저
      파일을 둬 가드를 끌 수 있었다(2026-12-17 보안 점검, SEC-FIX-4). `mkdtemp` 는 이름이 무작위라 보지 않는다. 예외는
      `TEMP_DIR_EXCEPTIONS` 에 이유와 함께 둔다 (SEC-FIX-4-b-2).
+ 54. Gate C 는 멈추지 않고 Gate D 로 이어 가고, 멈추는 경우 다섯을 적어 둔다. README·`/init` 틀이 옛 「Gate C 뒤 확인 대기」를 말하지
+     않는다 (2026-12-22, OFFICIAL-ALIGN-1 — 멈춤 263번 중 226번의 답이 이어 가라는 말뿐이었다). Gate D 뒤의 정지는 남는다.
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -180,8 +184,8 @@ def repo_names():
             names.add(n)
             paths.add((rel / n).as_posix())
     return names, paths
-#: Gate A~E 본문 바이트 합의 상한. 2026-11-05 축소 뒤 값에 여유를 조금 둔 것이다.
-GATE_SKILLS_BUDGET = 79_000
+#: Gate A~E 본문 바이트 합의 상한. 2026-12-22 축소(73,888 → 약 60,300) 뒤 값에 여유를 조금 둔 것이다.
+GATE_SKILLS_BUDGET = 62_000
 RETIRED_HOOKS = ("claude-gate-guard.py", "comprehension-ledger-stale-guard.py", "comprehension-pending-guard.py",
                  "skill-usage-auto.py")
 BATCH_DEFINITION_HEADING = "## Batch runs (C~E·D~E 일괄)"
@@ -499,11 +503,13 @@ class EngineLint(unittest.TestCase):
         if readers:
             self.assertRegex(gate_e, r"first line[^\n]*`final_status: ✅E", "읽는 곳은 있는데 쓰는 지시가 없음")
 
-    def test_rvd_examples_match_the_volume_table(self):
-        gate_a = (ROOT / "skills" / "gate-a" / "SKILL.md").read_text(encoding="utf-8")
-        for m in re.finditer(r"변경파일 (\d+) \+(\d)", gate_a):
-            files, score = int(m.group(1)), int(m.group(2))
-            self.assertEqual(score, 1 if files <= 3 else 2, m.group(0))
+    def test_skills_do_not_route_models(self):
+        found = hits(r"권장 모델|모델 검증|모델 미달|/model \{|\bR-13\b|Advisor Escalation", files=list((ROOT / "skills").rglob("*.md")))
+        self.assertEqual(found, [], "모델 배정·검사 문구가 돌아왔다 — 모델은 사용자가 세션 시작에 고른다:\n" + "\n".join(found))
+        pins = {p.parent.name: m.group(1) for p in sorted((ROOT / "skills").glob("*/SKILL.md"))
+                for m in [re.search(r"\A---\n(?:.*\n)*?(?:effort|model): *(\S+)\n(?:.*\n)*?---\n", p.read_text(encoding="utf-8"))] if m}
+        self.assertEqual({k: v for k, v in pins.items() if v != "low"}, {}, "사용자가 고른 effort·모델을 덮는 스킬")
+        self.assertFalse(set(pins) & {"gate-a", "gate-b", "gate-c", "gate-d"}, "계획·구현·검증은 세션의 effort 를 따른다")
 
     def test_sync_script_reads_names_from_the_local_list(self):
         sync = (ROOT / "sync-from-source.sh").read_text(encoding="utf-8")
@@ -602,10 +608,10 @@ class EngineLint(unittest.TestCase):
             self.assertEqual(number(label + r" over (\d+)", text, f"commit-up 의 {var} 임계값"),
                              number(label + r" \| (\d+) lines", cleanup, f"doc-cleanup 의 {var} 임계값"),
                              f"{var} 임계값이 doc-cleanup 과 다름")
-        closing = gate_e[gate_e.index("mandatory final output"):]
+        closing = gate_e[gate_e.index("## Final output"):]
         self.assertIn("/commit-up", closing, "Gate E 의 끝 안내가 마무리 스킬을 가리키지 않음")
         # 다음 작업은 새 대화에서 — 받은 자료(2026-11-12)의 하네스 대화 둘이 사흘·회차 11~17개를 이어 써 응답마다 42만~47만 토큰이 실렸다
-        final = text[text.index("mandatory final output"):]
+        final = text[text.index("## Final output"):]
         self.assertIn("/clear", final, "마무리 블록이 새 대화를 권하지 않음")
         self.assertIn("/clear", closing, "Gate E 의 끝 안내가 새 대화를 권하지 않음")
 
@@ -748,6 +754,20 @@ class EngineLint(unittest.TestCase):
         loop = re.search(r"^## §Lane Loop.*?(?=^## |\Z)", detail, re.S | re.M)
         self.assertTrue(loop, "SKILL_DETAIL 의 `§Lane Loop` 절을 못 찾음")
         self.assertIn("**Choices the plan leaves open**", loop.group(0), "자율 레인 예외가 가리키는 선택 규칙이 `§Lane Loop` 에 없음")
+
+    def test_gate_c_goes_on_to_gate_d_and_gate_d_stops(self):
+        gate_c = (ROOT / "skills" / "gate-c" / "SKILL.md").read_text(encoding="utf-8")
+        start = gate_c.find("\n4. **Go on to Gate D in the same response**")
+        self.assertGreater(start, 0, "gate-c Step 4 가 Gate D 로 이어 가지 않음")
+        step4 = gate_c[start:gate_c.index("\n> ", start)]
+        needed = {"계획 밖": "the plan does not list", "시험 충돌": "「명세·시험 충돌」", "사람만 할 일": "only the user can do",
+                  "되돌리기": "발동", "구현만": "「구현까지만」"}
+        self.assertEqual([k for k, v in needed.items() if v not in step4], [], "gate-c Step 4 에서 빠진 멈춤 조건")
+        self.assertRegex((ROOT / "skills" / "gate-d" / "SKILL.md").read_text(encoding="utf-8"), r"\n7\. STOP", "gate-d 가 끝에서 멈추지 않음")
+        old = hits(r"Gate C 확인 후|/gate-c \| Code implementation \| Await user confirmation|after the user confirms Gate C",
+                   files=shipped_files() + [ROOT / "README.md"])
+        old = [h for h in old if "test_engine_lint.py" not in h]
+        self.assertEqual(old, [], "옛 「Gate C 뒤 확인 대기」 문장:\n" + "\n".join(old))
 
     def test_gate_c_runs_only_new_tests_and_stops_before_changing_an_expectation(self):
         """GATE-C-NEWTEST-1 (2026-12-19) — Gate C 는 이번에 쓰거나 바꾼 시험만 돌린다. 사람 없이 시험을 코드에 맞춰 고치는 길을

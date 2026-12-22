@@ -103,9 +103,9 @@ class TestTestWriteGuard(unittest.TestCase):
     # gate-c 가 남긴 「C (확인 대기)」라서, 상태만 보면 지켜야 할 루프에서 가드가 꺼진다.
 
     def test_last_gate_d_in_transcript_asks_while_status_is_still_c(self):
-        _, out = run_hook("Edit", "tests/test_x.py", "C (확인 대기)",
-                          transcript=[skill_call("gate-c"), skill_call("gate-d")])
-        self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+        for status in ("C (확인 대기)", "C ✅"):  # 뒤의 것은 Gate C 가 멈추지 않고 이어 갈 때(OFFICIAL-ALIGN-1)
+            _, out = run_hook("Edit", "tests/test_x.py", status, transcript=[skill_call("gate-c"), skill_call("gate-d")])
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask", status)
 
     def test_slash_command_and_plugin_prefix_count(self):
         for line in (slash("gate-d"), skill_call("patrick-work-harness:gate-d"),

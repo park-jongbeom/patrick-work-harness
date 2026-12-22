@@ -33,9 +33,14 @@ Solves the most common problems that arise when using AI coding tools (Claude Co
                          no code change
 ```
 
-Gate D is never skipped. Saying 「C~E 일괄」 (or 「D~E 일괄」) runs C → D → E without stopping in between, except for
-high-risk sessions (security, migrations, public API, irreversible or cross-repo work) and whenever verification fails —
-see `skills/gate-c/SKILL.md` §Batch runs.
+After the approval, Gate C goes straight on to Gate D and you judge the verified result. It stops after implementing when the
+plan no longer holds (a file outside the plan, a spec–test conflict), you have to do something first, the change is hard to undo,
+or you said 「구현까지만」. Gate D is never skipped. Saying 「C~E 일괄」 also skips the stop after Gate D, except for high-risk sessions (security,
+migrations, public API, irreversible or cross-repo work) and whenever verification fails — see `skills/gate-c/SKILL.md` §Batch runs.
+
+**Model and effort are yours.** No Gate picks or checks a model: choose one when the session starts and keep it, because a switch
+mid-session re-reads the whole conversation. Planning, implementation and verification run at the session's effort level; only the
+record-keeping skills set `low` for themselves (`skills/SKILL_DETAIL.md` §Model and Effort).
 
 **Two lanes (off by default).** Gate A also routes each plan. A plan that would push or deploy, delete data, touch secrets,
 a schema or stored data, `.claude/` or git hooks, or more than one repository — or that has no acceptance command — takes the
@@ -50,7 +55,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 |------|------|-------------|
 | A | **Plan** | Per-file change plan — scope, steps, risks. No code until approved. |
 | B | **Plan verification** | Runs in Gate A's response, before the approval — area checks from `skills/gate-b/CHECKLIST.md`, each answered in the plan with what Gate D will run; conditional fresh-context review. Stops only for the approval. |
-| C | **Implement** | Code implementation — follow Gate A plan exactly. Tests run in Gate D. |
+| C | **Implement** | Code implementation — follow the Gate A plan, run only the new or changed tests, then go on to Gate D. |
 | D | **Verify** | Test plan · execution · failure classification, and each Gate B check run with evidence (or marked 「검증 못 함」). Fills the `## Verification Checklist` marker Gate C leaves. |
 | E | **Record** | WORKLOG + long-form archive. Flip all 3 docs to ✅E. |
 
@@ -62,7 +67,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 |---------|------|
 | `/gate-a` | Build a change plan — inspect files · steps · scope, then wait for approval |
 | `/gate-b` | Plan verification before the approval — area checks, hard-to-undo verdict, conditional fresh-context review |
-| `/gate-c` | Implement code — follow the Gate A plan exactly, then wait for confirmation |
+| `/gate-c` | Implement code — follow the Gate A plan exactly, then go on to `/gate-d` |
 | `/gate-d` | Verify — test plan · execution · failure classification (FIX-B / DEP) · Gate B checks |
 | `/gate-e` | Session wrap-up — create WORKLOG · archive · flip 3 docs to ✅E |
 | `/commit-up` | Close the work in one request — slim over-threshold session documents, run the audit only when it is due, commit work and records by explicit path, report. Never pushes |
@@ -227,8 +232,8 @@ or
 #### Gate C → D → E (implement · verify · record)
 
 ```
-/gate-c   ← implement (exactly per Gate A plan)
-/gate-d   ← verify (test plan · execution · failure classification)
+/gate-c   ← implement (exactly per Gate A plan) — starts on the approval, then goes on to Gate D by itself
+/gate-d   ← verify (test plan · execution · failure classification), then stops for you
 /gate-e   ← record (WORKLOG + archive)
 ```
 
@@ -352,8 +357,14 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
                          변경 없음
 ```
 
-Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이라고 하면 C → D → E 를 중간 정지 없이 이어 간다. 단 위험 세션
-(보안·마이그레이션·공개 API·비가역·저장소 간 작업)과 검증이 실패한 경우는 예외다 — `skills/gate-c/SKILL.md` §Batch runs.
+승인하면 Gate C 가 Gate D 까지 이어 가고, 사람은 검증된 결과를 판정한다. 구현 뒤에 멈추는 것은 계획이 더는 맞지 않을 때(계획 밖
+파일·명세와 시험의 충돌), 사용자가 먼저 할 일이 있을 때, 되돌리기 어려운 변경일 때, 「구현까지만」이라고 했을 때다. Gate D 는 건너뛰지 않는다. 「C~E 일괄」이라고
+하면 Gate D 뒤의 정지도 뺀다. 단 위험 세션(보안·마이그레이션·공개 API·비가역·저장소 간 작업)과 검증이 실패한 경우는 예외다 —
+`skills/gate-c/SKILL.md` §Batch runs.
+
+**모델과 effort 는 사용자가 고른다.** 어느 Gate 도 모델을 배정하거나 검사하지 않는다. 세션을 시작할 때 하나를 골라 끝까지 쓴다 —
+중간에 바꾸면 대화 전체를 캐시 없이 다시 읽는다. 계획·구현·검증은 세션의 effort 로 돌고, 기록·정리 스킬만 스스로 `low` 로 돈다
+(`skills/SKILL_DETAIL.md` §Model and Effort).
 
 **두 레인 (기본은 꺼짐).** Gate A 는 계획마다 레인도 정한다. 푸시·배포, 데이터 삭제, 비밀값, 스키마·저장 데이터, `.claude/`·git
 훅, 둘 이상의 저장소에 닿거나 수락 명령이 없는 계획은 위의 검토 레인으로 간다. 그 밖의 계획은 **자율 레인**으로 갈 수 있다 —
@@ -366,7 +377,7 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 |------|------|------|
 | A | **계획** | 파일별 변경 계획 — 범위·Step·위험 점검. 승인 전 코드 변경 없음(절차 규칙이며 사전 차단 훅은 없다 — 위 설계 원칙 참고). |
 | B | **계획 검증** | Gate A 응답 안에서 승인 전에 — `skills/gate-b/CHECKLIST.md` 의 영역별 점검 항목에 계획이 답하고 Gate D 가 돌릴 검증을 적는다. 조건부 새 문맥 검토. 승인에서만 멈춘다. |
-| C | **구현** | 코드 구현 — Gate A 계획 그대로. 시험은 Gate D 에서 돈다. |
+| C | **구현** | 코드 구현 — Gate A 계획 그대로. 새로 쓰거나 바꾼 시험만 돌리고 Gate D 로 이어 간다. |
 | D | **검증 + 리팩터** | 검증 루프와 Gate B 항목 실행(못 한 것은 「검증 못 함」), 이후 조건부 리팩터 (실패 항목·리뷰 지적 3건 이상 또는 명시적 요청 시 실행). |
 | E | **기록** | WORKLOG + 장문 archive 생성. 3문서 ✅E 전환. |
 
@@ -378,7 +389,7 @@ Gate D 는 건너뛰지 않는다. 「C~E 일괄」(또는 「D~E 일괄」)이�
 |--------|------|
 | `/gate-a` | 변경 계획 수립 — 파일·Step·범위 점검·승인 대기 |
 | `/gate-b` | 승인 전 계획 검증 — 영역별 점검 항목·되돌리기 판정·조건부 새 문맥 검토 |
-| `/gate-c` | 코드 구현 — Gate A 계획 그대로 구현 후 확인 대기 |
+| `/gate-c` | 코드 구현 — Gate A 계획 그대로 구현한 뒤 `/gate-d` 로 이어 간다 |
 | `/gate-d` | 검증 — 시험 계획·실행·실패 분류(FIX-B/DEP)·Gate B 항목 |
 | `/gate-e` | 세션 정리 — WORKLOG·archive 생성·3문서 ✅E 갱신 |
 | `/commit-up` | 한 마디로 마무리 — 임계값 넘은 세션 문서 정리, 차례가 됐을 때만 audit, 작업과 기록을 경로 지정해 커밋, 결과 보고. 푸시는 하지 않음 |
@@ -541,8 +552,8 @@ Gate A 승인
 #### Gate C → D → E (구현·검증·기록)
 
 ```
-/gate-c   ← 구현 (Gate A 계획 그대로)
-/gate-d   ← 검증 (시험 계획·실행·실패 분류)
+/gate-c   ← 구현 (Gate A 계획 그대로) — 승인하면 시작하고 Gate D 로 스스로 이어 간다
+/gate-d   ← 검증 (시험 계획·실행·실패 분류) 뒤 확인을 기다린다
 /gate-e   ← 기록 (WORKLOG + archive)
 ```
 

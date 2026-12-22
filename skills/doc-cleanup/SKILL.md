@@ -4,121 +4,12 @@ description: "Resolves session-document bloat and restores token optimization. U
 effort: low
 ---
 
-# doc-cleanup Procedure (follow order strictly)
+# doc-cleanup Procedure
 
 ## Overview
 
 Run when, after Gate E completion, the line count of any applicable plan document (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern` and Step 0-B below) exceeds its threshold.
 Migrate completed-session details to the archive and restore active documents to the progressive-disclosure principle.
-
----
-
-## Step 0-A — R/V/D 3-axis classification + model verification (mandatory, PROC-MODEL-RUBRIC-2 revision)
-
-> **PROC enforcement**: This Step must be performed before the Step 0-B measurement. Proceeding past Step 0-B while ignoring this Step's STOP verdict is a **PROC violation**.
->
-> **Single-canonical declaration**: This Step 0-A "doc-cleanup-specific R/V/D scoring" (0-A-a) + "tier verdict" (0-A-b) is the **shared canonical for doc-cleanup·gate-e**. The gate-e SKILL cites·applies this table directly.
-> Philosophy, sources, estimation guide, and R-13 guard → `SKILL_DETAIL.md §Model Rubric Common` (not auto-loaded — load via `Read` when needed).
-
-### Step 0-A-a. doc-cleanup-specific R/V/D 3-axis classification
-
-**Measurement targets (5 metadata)** — measure directly with the 5 commands below, then substitute into the R/V/D items:
-
-```bash
-# (1) Plan-document line counts — row set depends on harness-answers.yml → plan_tier (see Step 0-B)
-#     plan_tier: "2" (or field absent):
-wc -l \
-  ${CLAUDE_PROJECT_DIR}/${CURRENT_SESSION_FILE} \
-  ${CLAUDE_PROJECT_DIR}/${SESSION_INDEX_FILE} \
-  ${CLAUDE_PROJECT_DIR}/<master_plan_file> \
-  ${CLAUDE_PROJECT_DIR}/<detail_plan_file>
-#     plan_tier: "1":
-wc -l \
-  ${CLAUDE_PROJECT_DIR}/${CURRENT_SESSION_FILE} \
-  ${CLAUDE_PROJECT_DIR}/${SESSION_INDEX_FILE} \
-  ${CLAUDE_PROJECT_DIR}/<single_plan_file>
-
-# (2) §5 「즉시 처리 대상」 item count
-#     plan_tier: "2" (or field absent): ${CLAUDE_PROJECT_DIR}/<master_plan_file>
-#     plan_tier: "1": ${CLAUDE_PROJECT_DIR}/<single_plan_file>
-awk '/^### 즉시 처리 대상/,/^### 의존 대기/' ${CLAUDE_PROJECT_DIR}/<master_plan_file> | grep -c "^- \["
-awk '/^### 즉시 처리 대상/,/^### 의존 대기/' ${CLAUDE_PROJECT_DIR}/<single_plan_file> | grep -c "^- \["
-
-# (3) §5 「의존 대기」 item count
-awk '/^### 의존 대기/,/^### 조건부/' ${CLAUDE_PROJECT_DIR}/<master_plan_file> | grep -c "^- \["
-awk '/^### 의존 대기/,/^### 조건부/' ${CLAUDE_PROJECT_DIR}/<single_plan_file> | grep -c "^- \["
-
-# (4) §5 「조건부」 item count
-awk '/^### 조건부/,/^---/' ${CLAUDE_PROJECT_DIR}/<master_plan_file> | grep -c "^- \["
-awk '/^### 조건부/,/^---/' ${CLAUDE_PROJECT_DIR}/<single_plan_file> | grep -c "^- \["
-
-# (5) Index stale candidates (R-9 absorbed; assume 0 if Step 4-A not run)
-#     Post-verify with the actual detected count after Step 4-A runs
-```
-
-> The 5 measured values above are produced by Bash execution **within this response**, and those numbers are substituted into the R/V/D items below. No estimation·omission.
-
-#### R (Reasoning Depth) — Opus promotion gate
-
-| Item | Definition | Score |
-|------|------------|-------|
-| R-D1 | §5 「외부 검증 필요 후보」 ≥ 3 items (user-explicit-response classification reasoning needed) | +3 |
-| R-D2 | Index–canonical inconsistency (Step 4-A-d) ≥ 1 (canonical-decision reasoning) | +3 |
-| R-D3 | Suspect candidates (Step 6) ≥ 5 (delete·move user-approval classification reasoning) | +3 |
-
-> **R total ≥ 6 (= 2+ items)** → Opus 5.5 candidate. 0 items = standard slimming (most doc-cleanup calls land here).
-
-#### V (Volume) — Sonnet ↔ Haiku branch signal
-
-| Item | Measurement basis | Score |
-|------|-------------------|-------|
-| V-D1 | (1) Number of the applicable plan documents over threshold (row set per Step 0-B — up to 4 under `plan_tier: "2"`, up to 3 under `plan_tier: "1"`) — 1 +1 / 2~3 +2 / 4 +3 | +1~3 |
-| V-D2 | §5 reclaim-target items ((2)+(3)+(4)) 1~3 +0 / 4~7 +1 / 8+ +2 | +0~2 |
-| V-D3 | Plan-doc slimming fired (double-count absorbed) — count of {plan documents over their own threshold: `plan_tier: "2"` → `<detail_plan_file>`/`<master_plan_file>`; `plan_tier: "1"` → `<single_plan_file>` alone} firing, 1 +1 / 2 +2 | +0~2 |
-
-> **Double-count rule (V-D3 absorption)**: The old separate counts of #3·#4 are absorbed into V-D3 as a single item. When plan-doc slimming fires, V-D1 (over threshold +1) + V-D3 (slimming fired +1) = total +2 (differs from the old +5 — since single scoring is abolished, sum comparison is meaningless; R/V/D are evaluated independently). Under `plan_tier: "1"` there is only one possible plan doc, so V-D3 naturally caps at +1 (no separate 1-tier formula needed — the generic "count of over-threshold plan docs" phrasing auto-degrades).
->
-> **#5 (index stale) handling**: Per detection in the Step 4-A scan, do not add to V-D2's item count (preserve only the PLAN-SYNC-N session-retirement absorption effect; V measures only call volume). Index stale is auto-corrected·recorded in Step 4-A.
-
-#### D (Determinism / Format Strictness) — Sonnet forcing gate
-
-| Item | Definition | Score |
-|------|------------|-------|
-| D-D1 | Fixed slimming pattern (Step 1~3·5 — category ### preservation guard + threshold-based branch) | +1 |
-| D-D2 | Fixed output format (Step 7 result table) | +1 |
-| D-D3 | Many reclaim·delete guards (permanent-record 2 sub-sections preserved·preserve-first when ambiguous·external-verification separated) | +1 |
-
-> **D total ≥ 2** → Sonnet forced (Opus promotion blocked). doc-cleanup is also inherently D=3 (all 3 items satisfied) — fixed slimming·fixed output·reclaim guards are the SKILL definition itself. Hence a standard call with R = 0 is **always Sonnet default**, and Opus promotion is considered only when an R-D* item fires.
-
-### Step 0-A-b. doc-cleanup per-Gate model decision rule
-
-doc-cleanup is a single-SKILL one-shot run, so there is no Gate branching. Decision rule:
-
-| Decision priority | Condition | Recommended model |
-|-------------------|-----------|-------------------|
-| (1) | R ≥ 6 (2+ R-D items) | **Opus 5.5** |
-| (2) | R = 0 + V ≤ 1 + D ≥ 2 (most standard slimming) | **Haiku 5.5** (D forces Sonnet as default, but if R=0+V≤1 the simple fixed slimming allows Haiku downgrade) |
-| (3) | otherwise (R = 0~3 + V ≥ 2) | **Sonnet 5.5 (default)** |
-
-> **Revision meaning**: The old "total ≤3 = Haiku, 4~8 = Sonnet, 9+ = Opus" + "double-count" single mapping is abolished. R/V/D 3-axis independent measurement separates "complex classification reasoning (R)" from "over-threshold volume (V)" — Opus only when R fires.
->
-> **Fable 5.1**: not a regular tier in this decision table — see `SKILL_DETAIL.md §Fable 5.1` for the exception-escalation-only rule (applies identically to doc-cleanup).
-
-### Step 0-A-b'. R-13 cost-justification guard
-
-> R-13 guard (Opus output format·auto-downgrade conditions·STOP format) → `SKILL_DETAIL.md §3` (not auto-loaded — load via `Read` when needed). Note: use `{R-D 항목}` prefix in the Opus output format line when citing doc-cleanup-specific R items.
-
-### Step 0-A-c. Current-model detection + Step 0-A-d. STOP verdict
-
-Apply the **same procedure** as `audit/SKILL.md` Step 0-c / Step 0-d (single canonical). Format·bypass handling·detection-failure handling are all identical. However, the R/V/D decomposition output uses the doc-cleanup-specific item names (R-D1~D3 / V-D1~D3 / D-D1~D3).
-
-Summary:
-- Current tier ≥ recommended → proceed normally (to Step 0-B). Output 1 line at the start of this response: 「✅ 모델 검증: 현재 {모델} ≥ 권장 {권장} (R={항목 1줄 또는 0} / V={점수 분해} / D={항목 1줄})」.
-- Current tier < recommended → STOP. Output the same format (only the R/V/D decomposition item names are doc-cleanup-specific). (a) on approval, proceed to Step 0-B + a final 1-line bypass record / (b) re-invoke after `/model` switch.
-
-> **Decomposition output obligation**: Output the **R/V/D 3-axis decomposition** in the first line of this response. Showing only the total·omitting the decomposition is a **PROC violation**. When producing Opus, the R-13 cost-justification 1 line is also mandatory (Step 0-A-b' format).
-
-> **R-12 self-contradiction avoidance (memo)**: The doc-cleanup SKILL itself is fixed slimming, so it is not a direct target of the R-12 guard (changed files ≤ 7 / Step ≤ 5). However, the "1-line entry principle" for the Step 1-b §5 append·Step 4-b reclaim is kept (no multi-line entries — inheriting the gate-a R-12 spirit).
 
 ---
 
@@ -431,7 +322,7 @@ Adjustment basis: average added lines per session × allowed session count.
 
 ---
 
-## This Skill's mandatory final output
+## Final output
 
 After completing the entire doc-cleanup procedure, output the block below at the **very end** of the response.
 

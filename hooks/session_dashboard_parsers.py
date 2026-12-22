@@ -518,7 +518,7 @@ def parse_gate_a_plan(content):
             for m in re.finditer(r"^[-*]\s+(.+?)\s*$", risk_body, re.MULTILINE):
                 plan["risks"].append([_strip_md(m.group(1))])
 
-    # ── 범위 점검 체크박스(R-12): 계획 어디에 있든 전부 수집 ──
+    # ── 범위 점검 체크박스: 계획 어디에 있든 전부 수집 ──
     for m in re.finditer(r"^\s*[-*]\s*\[([ xX])\]\s*(.+?)\s*$", block, re.MULTILINE):
         line = m.group(2)
         # 한 줄에 `· [x] …` 로 여러 항목을 몰아 쓴 표기(실측 다수)를 분해

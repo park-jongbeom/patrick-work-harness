@@ -174,7 +174,7 @@ Each Gate is performed via /gate-a ~ /gate-e Skill commands.
 |------|-------|-------------|------------|
 | A | /gate-a | Per-file detailed change plan | Await user approval |
 | B | /gate-b | Plan verification (area checklist) | — runs before the Gate A approval |
-| C | /gate-c | Code implementation | Await user confirmation |
+| C | /gate-c | Code implementation | — goes on to Gate D (except the stops in gate-c Step 4) |
 | D | /gate-d | Verification (plan + execution) | Await user confirmation |
 | E | /gate-e | WORKLOG · archive | — |
 

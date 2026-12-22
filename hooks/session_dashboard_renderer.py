@@ -485,11 +485,11 @@ def render_gate_a_plan(plan):
             f'                </div>\n'
         )
 
-    # ── 범위 가드(R-12) — 하나라도 미체크면 눈에 띄게 ──
+    # ── 범위 점검 — 하나라도 미체크면 눈에 띄게 ──
     checks_html = ""
     if checks:
         # 한도와 실제치를 함께 적은 항목은 **막대**로 — 「2/7」 은 숫자로 읽어야
-        # 알지만 막대는 한도 근접을 눈으로 보게 한다(R-12 는 쪼갤지 판단하는 자리).
+        # 알지만 막대는 한도 근접을 눈으로 보게 한다(쪼갤지 판단하는 자리).
         gauges = scope_gauges(checks)
         gauged_labels = {label for label, _a, _l in gauges}
         bars = ""
@@ -526,7 +526,7 @@ def render_gate_a_plan(plan):
         )
         checks_html = (
             '            <div class="plan-block">\n'
-            '                <div class="plan-block-title">범위 가드 (R-12)</div>\n'
+            '                <div class="plan-block-title">범위 점검</div>\n'
             f'{bars}{list_html}'
             '            </div>\n'
         )
@@ -926,6 +926,11 @@ def generate_html(
     except Exception:
         progress_html = ""
     plan_html = render_gate_a_plan(gate_a_plan)
+    # 권장 모델 칸은 2026-12-22 앞의 세션 문서에만 있다 — 새 문서에서는 빈 줄을 그리지 않는다
+    model_row = (
+        '                    <tr>\n                        <td><strong>권장 모델</strong></td>\n'
+        f"                        <td>{_esc(current_session['model_rec'])}</td>\n                    </tr>\n"
+    ) if current_session.get("model_rec") else ""
     # 계획 전문 — 요약 바로 아래. 요약이 「한눈에」라면 이쪽이 「읽고 이해」다
     plan_html += render_gate_documents(gate_docs)
 
@@ -1018,14 +1023,10 @@ def generate_html(
                         <td>{_esc(current_session['end_date'])}</td>
                     </tr>
                     <tr>
-                        <td><strong>검증 결과</strong></td>
+                        <td><strong>설계 판단 점수</strong></td>
                         <td>{_esc(current_session['test_result'])}</td>
                     </tr>
-                    <tr>
-                        <td><strong>권장 모델</strong></td>
-                        <td>{_esc(current_session['model_rec'])}</td>
-                    </tr>
-                </tbody>
+{model_row}                </tbody>
             </table>
         </div>
 

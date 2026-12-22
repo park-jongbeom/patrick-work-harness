@@ -1,12 +1,11 @@
 ---
 name: SKILL_DETAIL
-description: "Shared model-rubric detail + plan-doc update pattern for gate-a~e, audit, doc-cleanup. Load on demand (not auto-loaded). Reference via Read when R-13 guard, tier-aware plan-doc update wording, the lane-routing limits and evidence (§Lane Routing), or the lane loop procedure (§Lane Loop) are needed."
+description: "Shared detail for gate-a~e, audit and doc-cleanup, loaded on demand via Read: tier-aware plan-doc update wording, model and effort choice (§Model and Effort), lane routing (§Lane Routing), the lane loop (§Lane Loop), companion skills and Layer 2 documents."
 ---
 
-# Skill Common Model Rubric Detail
+# Skill Common Detail
 
-> **Load-on-demand** — this file is NOT auto-loaded. Load it explicitly via `Read` when the R-13 cost-justification guard, PROC-MODEL-RUBRIC rationale, or the tier-aware plan-doc update pattern is needed during a Gate response.
-> **Canonical home**: this file is the single source for the shared sections below. Skill-specific R/V/D item tables and model decision rules remain inline in each skill.
+> **Load-on-demand** — not auto-loaded. `Read` the section a skill names. This file is the single source for the shared sections below.
 
 ---
 
@@ -28,84 +27,16 @@ Do not assert a fixed document count ("3 documents", "4 documents") in prose —
 
 ---
 
-## §Model Rubric Common
+## §Model and Effort
 
-### §1. PROC-MODEL-RUBRIC Philosophy and Sources
+The Gates do not pick a model, and none of them stops because of the model in use. The user picks one model and effort level when the session starts:
 
-> **Revision (PROC-MODEL-RUBRIC-1/2, 2026-05-06 · model-generation refresh HARNESS-MODEL-ROUTING-1, 2026-07-06)**: Single-score summation → tier mapping abolished. Model is decided by **3-axis independent measurement** (R / V / D).
-> Basis: Anthropic's official selection matrix, 2026-10-15 (Opus 5.5=complex agentic coding·large refactors · Sonnet 5.5=everyday coding and agentic tool use · Haiku 5.5=lowest latency and price, sub-agent tasks · Fable 5.1=highest capability, hours-long agent sessions)·METR multi-axis capability research·Anthropic's official recommended "Sonnet orchestrator + Haiku worker" pattern·deep-research findings on the current 4-model lineup ((internal research note, if your project maintains one)).
-> Sources: [Models overview](https://platform.claude.com/docs/en/about-claude/models/overview) · [Choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) · [Pricing](https://platform.claude.com/docs/en/about-claude/pricing) · [METR Time Horizon by Domain](https://metr.org/blog/2025-07-14-how-does-time-horizon-vary-across-domains/)
+- **One model for the whole session.** A switch re-reads the whole conversation uncached ([prompt caching](https://code.claude.com/docs/en/prompt-caching)), and no other model can read Opus 5.6's reasoning so far ([migration guide](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)).
+- **Tune effort before changing the model** ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)). Levels do not carry over between models: after an upgrade start at the new model's default and compare on your own tasks ([effort](https://platform.claude.com/docs/en/build-with-claude/effort)).
+- **The Gates run at the session's level.** Raise it before `/gate-a` when the result depends on cases that are easy to overlook — a bug in code you did not write, a schema change with many readers. A skill's `effort:` line overrides whatever level the user picked, so only record-keeping skills carry one (`low`: gate-e, doc-cleanup, commit-up, vault-ref, harness-feedback).
+- Current models, prices and defaults → [models overview](https://platform.claude.com/docs/en/about-claude/models/overview). They are not copied here, because the table this section replaced kept falling behind.
 
-### §2. Estimation Guide
-
-**Estimation guide**:
-- The old "assume the upper bound / when tier is ambiguous go one step up" bias rule is **abolished** (a cause of systematic Opus bias).
-- R items are qualitative — **if ambiguous, score 0** (conservative on Opus promotion, cost-saving).
-- V is measured as-is. D is +1 only when there is an explicit requirement.
-- When ambiguous, the model **converges to Sonnet default** (median balance).
-
-### §3. R-13 Cost-Justification Guard (PROC-MODEL-RUBRIC-1/2)
-
-> **PROC enforcement**: When producing an Opus 5.5 recommendation, **listing the R items in one line is mandatory**. Producing Opus while R = 0 is a PROC violation. If the **2× output-token cost vs Sonnet ($20 vs $10 per 1M, Opus 5.5 : Sonnet 5.5, verified 2026-09-24)** is not justified by R items, auto-downgrade to Sonnet.
-
-**Opus recommendation output format**:
-
-```
-> 💰 비용 정당화 (R-13): R{N}건 ({R 항목 1줄 나열}) — Sonnet 대비 2× 비용 정당화. 미충족 시 Sonnet 다운그레이드.
-```
-
-**Auto-downgrade conditions**:
-
-- **R = 0 + Opus produced** → **PROC violation**, force-downgrade to Sonnet + output STOP format
-- **R = 1 (single item, score 3) + Opus produced** → 1-line warning + recommend downgrade to user (not forced — borderline case)
-- **R ≥ 2 (score 6+) + Opus produced** → normal
-
-**Example (normal)**:
-> 💰 비용 정당화 (R-13): R 2건 (R1 신규 도메인 모델 + R3 매칭 가중치 신규 알고리즘) — Sonnet 대비 2× 비용 정당화.
-
-**STOP format (on violation)**:
-
-```
-⚠️ R-13 비용 정당화 미충족 — Opus 산출이지만 R = 0
-   변경 내용: V={점수 분해} + D={항목}만 발생, R 항목 없음
-   조치: 자동 Sonnet 다운그레이드. /model sonnet 후 재진입 권고.
-```
-
-### §5. Model Selection Criteria (reference summary, PROC-MODEL-RUBRIC-1 revision)
-
-> The exact production uses **Step 0-A-a R/V/D 3-axis classification** + **Step 0-A-b per-Gate decision rule** + **Step 0-A-b' R-13 cost-justification guard**. This table is a summary for intuitive understanding of the result, not the scoring canonical.
-
-| Model | Price (in/out per 1M) | Fit work | Default Gate mapping |
-|-------|----------------------|----------|----------------------|
-| Opus 5.5 | **$4 / $20** | Long-horizon agent · new architecture decision · science·math reasoning · high-resolution vision — **only when R items ≥ 2** | R≥6 only (A·B·D all) |
-| Sonnet 5.5 | **$2 / $10** | **Standard coding implementation·verification·refactor (default)** · everyday coding and agentic tool use (official matrix) · strict instruction following · smallest-diff consistency · **2× cheaper than Opus 5.5 (output tokens: $10 vs $20)** | A·B·C·D default |
-| Haiku 5.5 | from $0.10 / $0.50 | Cleanup·labeling·repeated-pattern application·real-time response·sub-agent tasks (official matrix) | E always, B/C on downgrade |
-
-> Switch command: `/model opus` · `/model sonnet` · `/model haiku`
-> Fast mode: `/fast` (same model, faster output) — usable alongside Haiku work
-> **Multi-model patterns** (official): an executor that escalates hard decisions to an advisor, or an orchestrator that delegates bulk work to lower-cost workers ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model) → Combine models). When the work is one dependent chain, "the orchestrator's model alone at lower effort came out ahead in every case measured" — "tune one model before you add a second" ([Optimizing for cost and intelligence](https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence)).
-
-> **모델 라인업 기준일: 2026-10-15** (출처: [Models overview](https://platform.claude.com/docs/en/about-claude/models/overview) 조회).
-> 현행은 **Fable 5.1 · Opus 5.5 · Sonnet 5.5 · Haiku 5.5** 이고(Sonnet 5·Haiku 4.5 는 레거시),
-> 기본 effort 는 Fable 5.1 `high` · Opus 5.5 `medium` · Sonnet 5.5 `high` · Haiku 5.5 `medium` 이다.
-> 현행 모델은 모두 adaptive thinking 이라 **thinking 을 끄는 설정이 없다**(Opus 5.5·Fable 5.1 은
-> `disabled` 가 400 오류 — [Thinking](https://platform.claude.com/docs/en/build-with-claude/thinking)). 그래서 이 표는 effort 만 적는다.
-> 🔴 **이 표는 낡는다.** 모델명을 사전지식으로 단정하지 말고, 기준일이 오래됐으면
-> `https://platform.claude.com/docs/en/about-claude/models/overview` 를 **조회해서**
-> 확인한 뒤 고친다 — 이전 판은 `Opus 4.8`·`Fable 5`(둘 다 레거시)에 두 세대 머물러 있었다.
-
-### §Fable 5.1 (exception escalation only, HARNESS-MODEL-ROUTING-1, 2026-07-06)
-
-> **SSOT for Fable 5.1**: all other skill files (`CLAUDE.md`, `gate-a`, `audit`, `doc-cleanup`) reference this section rather than re-describing Fable 5.1 — edit here only.
-
-- **Positioning**: per Anthropic's official docs, Fable 5.1 is "Anthropic's most capable widely released model, built for the most demanding reasoning and long-horizon agentic work" (Mythos-class). Despite the name, it is **not** a storytelling/creative-writing specialist model — that framing appears only in third-party marketing blogs, not in Anthropic's own positioning.
-- **In the official selection matrix** (corrected 2026-10-15 — the earlier "absent from the matrix" was wrong): Fable 5.1 is the row for "the highest available capability" (hours-long agent sessions, multistep deep research). Anthropic's rule is to move to it only when Opus 5.5 at `xhigh`/`max` effort still falls short ([choosing a model](https://platform.claude.com/docs/en/about-claude/models/choosing-a-model)).
-- **Price**: $10 / $50 per 1M (in/out) — **2.5× Opus 5.5 ($4/$20)**, verified against the official
-  pricing table on 2026-09-24. *(The pre-2026-09-24 text said "2× ($5/$25)"; that was the Opus 4.8-era
-  price left behind when the model names were updated. Re-check prices when you re-check model names.)*
-- **Benchmark edge**: a real capability edge exists on agentic coding benchmarks, but whether it justifies the price gap at single-developer session scale is unproven (no usage data yet). *(Benchmark figures are not repeated here — they go stale faster than this file is edited.)*
-- **Harness rule (user decision, 2026-07-06)**: Fable 5.1 is **not** part of the regular R/V/D routing table for any Gate. Invoke it only when **both** conditions hold: (a) the task is a large-scale migration or a multi-day full-autonomy session, and (b) the user has explicitly approved the escalation in a sentence (e.g. 「Fable 5.1로 진행 승인」). It never appears as an auto-produced recommendation — only as a current-model value once the user has manually switched to it.
-- **Basis**: (internal research note, if your project maintains one) (106-agent deep research, 2026-07-06).
+> Why the model routing was removed (2026-12-22): each Gate scored R/V/D, printed a recommended model and could stop below it. On one machine over three months the check was printed 581 times and stopped 0 times, and 94% of Gate C runs used Opus although the rule said Sonnet.
 
 ## §Claim↔Evidence Cross-Check Background (HARNESS-CLAIM-EVIDENCE-1)
 
@@ -134,22 +65,6 @@ containing 1 ⓒ (an insertion point written from structural inference without o
 specified it). The `파일:줄` test is what caught it — which is both the evidence that the criterion
 works and the reason the criterion must stay falsifiable.
 
-## §Why the Old Model-Routing Rules Were Abolished (PROC-MODEL-RUBRIC-1/2)
-
-> Moved out of `gate-a/SKILL.md` on 2026-09-24 (HARNESS-CONTEXT-DIET-1). These explain **why the
-> current rules replaced older ones**. The rules themselves stay in gate-a; only the "what it
-> replaced" history lives here, because it is needed when someone questions the design — not on
-> every Gate A run.
-
-- **"Gate B = same model as A" auto-inheritance — abolished (PROC-MODEL-RUBRIC-1), then moot.** Since GATE-B-VERIFY-1
-  Gate B is plan verification inside Gate A's response, so it has no model of its own; its reviewer is a `Plan` subagent.
-- **"Task complexity (L·M·H) → recommended model" single mapping — abolished (PROC-MODEL-RUBRIC-2).**
-  A one-dimensional complexity label cannot stay consistent with R/V/D 3-axis scoring: two tasks
-  with the same "M" can differ on every axis. The 3-axis format also makes a follow-up Gate's model
-  verification **re-scorable with the same metadata**, which a collapsed label cannot support.
-
----
-
 ## §Lane Routing (review · autonomous)
 
 > Canonical detail for `gate-a/SKILL.md §0-Lane` (added 2026-10-22). gate-a keeps only the entry
@@ -160,7 +75,7 @@ works and the reason the criterion must stay falsifiable.
 > finds the guard in `${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json` (plugin), `~/.claude/settings.json` (`install.sh`) or
 > `.claude/settings.json`. Until a project wires it, every plan takes the review lane.
 
-A plan goes to the **autonomous lane** only when **no 멈춤 row below applies**. A 표시 row does not stop the plan — write it under `표시 트리거` and the review card shows it (user decision 2026-11-23: stop only on what cannot be undone, and on 막힘). **When unsure, review** — the opposite tie rule from R scoring's 「애매하면 0점」; a row you cannot place counts as 멈춤. The user may always move a plan up to review; a plan with a 멈춤 trigger is never moved down to autonomous.
+A plan goes to the **autonomous lane** only when **no 멈춤 row below applies**. A 표시 row does not stop the plan — write it under `표시 트리거` and the review card shows it (user decision 2026-11-23: stop only on what cannot be undone, and on 막힘). **When unsure, review** — the opposite of the R score, where unsure is 0; a row you cannot place counts as 멈춤. The user may always move a plan up to review; a plan with a 멈춤 trigger is never moved down to autonomous.
 
 | Trigger | Look for | 멈춤·표시 |
 |---|---|---|
@@ -234,8 +149,8 @@ archived sessions with both numbers, 14 grew past the plan — so the guard coun
 | Verification apparatus | an agent that may edit its own tests can pass by weakening them — the reason `test-write-guard.py` exists |
 | R items · ambiguity | no external evidence validates model-scored reasoning risk, so the rule uses categories, not scores, and sends ambiguity to review |
 
-**Tie rule.** R scoring leans low on purpose (「애매하면 0점」) to save model cost. Lane routing must
-lean the other way, or ambiguous work drifts into the autonomous lane.
+**Tie rule.** The R score leans low (unsure → 0). Lane routing leans the other way, or ambiguous
+work drifts into the autonomous lane.
 
 **Fail-closed reading.** `session_dashboard_parsers.parse_lane_decision` returns 검토 for a missing
 section, a blank field, a lane value other than 자율, any trigger, a non-hash base commit, no
@@ -258,8 +173,8 @@ Skill tool — the lane's rules live in those skills (gate-c §Autonomous lane: 
 done without the skills, so those rules were never loaded (2026-11-24).
 - **Gate A** — cycle 1 is the approved plan. A later cycle plans the first remaining criterion `next` listed and rewrites the
   session document for the new session (the previous cycle is already archived). A 자율 plan goes on to Gate C without step
-  4's STOP. If Gate A stops for any other reason — the plan reads 검토, the model check, the R-12 scope guard — the loop ends
-  there: STOP as a normal Gate A.
+  4's STOP. A plan that would need a split takes only its first part. If the plan reads 검토, the loop ends there: STOP as a
+  normal Gate A.
 - **Gate C** — `/gate-c`: implement the plan under its §Autonomous lane rules. A check you can pass only by changing a test
   or an acceptance command is a 막힘.
 - **Choices the plan leaves open** (Gate A or C): follow a precedent — DECISION_LOG, the plan document, an earlier answer from
@@ -293,7 +208,7 @@ Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
 ## §Code-Review Escalation Rationale (Gate C end · R-14)
 
-`/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than the single-pass 7-item self-check Gate D used before GATE-B-VERIFY-1, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost — the same R/V/D-based escalation principle Gate A already applies to model selection (R-13) and scope guarding (R-12) — and the guaranteed fallback is the Gate B rows Gate D 3-B runs, which do not depend on the Skill.
+`/code-review`'s multi-angle finder + independent verifier pattern catches more (cross-file breakage, reuse/simplification gaps, altitude issues) than the single-pass 7-item self-check Gate D used before GATE-B-VERIFY-1, but costs materially more tokens/time and depends on a client capability outside this harness's control. Reserve it for sessions where the blast radius justifies the cost; the guaranteed fallback is the Gate B rows Gate D 3-B runs, which do not depend on the Skill.
 
 Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test files as read-only (R-2-G; the test-write guard asks first, the autonomous lane forbids it), so a fix made after a Gate D review rarely brought its test. Across 19 sessions on one machine that delegated the review, 14 changed code because of it: 6 pushed the tests for those fixes to a later session, 4 checked them only with a throwaway script, and 4 wrote them in the same session — one of them had moved the review to the end of Gate C. In the autonomous lane, 2 of 2 Gate D reviews that changed code pushed their tests on. Two projects recorded the same cause in three lessons. The review reads the diff; the tests for its fixes join Gate C's run of new and changed tests, and the full suite runs in Gate D.
 

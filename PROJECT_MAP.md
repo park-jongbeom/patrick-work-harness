@@ -21,7 +21,7 @@ patrick-work-harness/
 │   ├── harness-update/
 │   ├── init/
 │   ├── vault-ref/
-│   └── SKILL_DETAIL.md       # Shared rubric / advisor escalation detail
+│   └── SKILL_DETAIL.md       # Shared detail (plan-doc update, model and effort, lanes, companion skills)
 ├── CHANGELOG.md
 ├── README.md
 ├── RELEASE_POLICY.md

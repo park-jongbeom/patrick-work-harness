@@ -73,6 +73,17 @@ class TestGenerateHtml(unittest.TestCase):
         for mark in ("ZS", "ZG", "ZF", "ZD", "ZT", "ZM"):
             self.assertIn(mark, html, f"{mark} 가 렌더링되지 않았다")
 
+    def test_model_row_only_for_docs_that_have_one(self):
+        """모델 배정을 뺀 뒤(2026-12-22) 새 문서에는 권장 모델 칸이 없다 — 빈 줄을 그리지 않고, 옛 문서는 그대로 보인다."""
+        self.assertNotIn("권장 모델", render(cs(test_result="R=0")))
+        self.assertIn("권장 모델", render(cs(model_rec="C: Sonnet")))
+
+    def test_judgment_score_is_not_labelled_as_a_verification_result(self):
+        """`R/V/D 분해` 칸의 점수가 「검증 결과」 이름으로 나와, 시험 결과로 읽혔다."""
+        html = render(cs(test_result="R=3: R5 새 인증 규칙"))
+        row = html[:html.index("R=3: R5")].rsplit("<tr>", 1)[1]
+        self.assertIn("설계 판단 점수", row)
+
 
 class TestTitleFallbackChain(unittest.TestCase):
     """배너 제목 폴백 — 앞 단계가 비었을 때만 다음으로 내려간다."""

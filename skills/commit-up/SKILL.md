@@ -4,7 +4,7 @@ description: "Closes finished work in one request: slims over-threshold session 
 effort: low
 ---
 
-# commit-up Procedure (follow order strictly)
+# commit-up Procedure
 
 One request closes the work: documents → audit check → commits → report.
 
@@ -51,9 +51,9 @@ One request closes the work: documents → audit check → commits → report.
 - No `git push`. The user decides when (「올려라」). If the branch has an upstream, report ahead/behind in the final block.
 - Beyond what `doc-cleanup` does under its own guard, delete nothing. No `git reset`, `git clean` or `git stash`, no amending or rebasing. If something looks like it should go, list it and ask.
 
-## This Skill's mandatory final output
+## Final output
 
-Output the block below at the **very end** of the response — one 「커밋」 line per commit.
+End the response with this block — one 「커밋」 line per commit.
 
 ```
 ── 마무리 ──────────────────────────────────
