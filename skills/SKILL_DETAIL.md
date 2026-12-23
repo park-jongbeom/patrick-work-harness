@@ -91,7 +91,7 @@ A plan goes to the **autonomous lane** only when **no 멈춤 row below applies**
 | Public contract | API endpoints, CLI flags, hook input/output | 표시 |
 | Any R item (R1–R5) | architecture, concurrency, algorithm, math, security policy | 표시 |
 | Ambiguity | any open question or undecided point in this plan — settled by `§Lane Loop`'s choice rule | 표시 |
-| No acceptance command | no command whose output decides pass/fail | 멈춤 |
+| No acceptance command | no command whose exit code decides pass/fail | 멈춤 |
 | Size | over `max_files` changed files (new test files excluded) or `max_lines` estimated lines | 표시 |
 | Protected path | any `protected_paths` match from the settings | 멈춤 |
 | Not a git repository | | 멈춤 |
@@ -104,10 +104,16 @@ Write the result as the section right after `### 이해 브리핑`, in exactly t
 - **멈춤 트리거**: 없음
 - **표시 트리거**: 기존 시험 수정 — tests/test_slug.py
 - **기준 커밋**: `3bb3b42`
-- **수락 명령**: `python3 -m pytest tests/test_slug.py -q`
+- **수락 명령**: `python3 -m pytest tests/test_slug.py -q` → 기대: 모두 통과
 ```
 
-`기준 커밋` is `git rev-parse --short HEAD` at planning time. Put each acceptance command in backticks. Files come from `### 변경 파일`, so every entry there needs a `` `path` ``. `표시 트리거` lists each 표시 row that applies and where (`없음` if none). For the review lane write `- **레인**: 검토` and `- **멈춤 트리거**: {row} — {where}`; the other fields may be left out. The older single label `걸린 트리거` (any trigger → review) still parses for plans from older skill copies — never mix it with the new labels.
+`기준 커밋` is `git rev-parse --short HEAD` at planning time. Files come from `### 변경 파일`, so every entry there needs a `` `path` ``. `표시 트리거` lists each 표시 row that applies and where (`없음` if none). For the review lane write `- **레인**: 검토` and `- **멈춤 트리거**: {row} — {where}`; the other fields may be left out. The older single label `걸린 트리거` (any trigger → review) still parses for plans from older skill copies — never mix it with the new labels.
+
+**How `수락 명령` runs.** `lane_card.py card --run` runs every backticked span in this field as its own command, from the repository root, and passes it on exit code 0 alone — it never judges the output.
+
+- **Backticks hold commands only.** An expected value or a file name in backticks is run too, and fails the card. Write it outside, as above. Use inline backticks: a fenced block is not read, so the plan falls to review.
+- **The exit code must carry the verdict.** A command that prints a wrong value still passes, and so does a failing test piped into `| tail`. A test runner's own exit code is enough — do not run it twice to check its count. For anything else compare inside the command: `test "$(…)" = 3`, `grep -q …`, `! grep -q …`.
+- **The shell is not bash.** It is `/bin/sh`; on Debian and Ubuntu `[[ ]]` fails there, and `pipefail` works only on newer releases. On Windows it is `cmd.exe`, which has no `test` or `grep` of its own and groups words with double quotes only — do not rely on `$(…)` either. For a plan that runs on Windows use the test runner or `python -c "…"` with an `assert`.
 
 **Settings** — `.claude/harness-answers.yml`, read at the base commit (`git show HEAD:…`), never from
 the working tree, so a running session cannot loosen its own policy (the same principle as a

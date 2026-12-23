@@ -29,6 +29,7 @@
  15. gate-a 의 `### 레인 판정` 예시는 `parse_lane_decision` 이 새 형식(멈춤·표시 트리거)의 「자율」로 읽는다 (S6, 2026-10-22,
      LANE-LOOP-1-c 2026-11-24 — 레인 범위 훅이 이 파서로
      계획을 읽으므로, 스킬이 가르치는 형식과 파서가 어긋나면 자율 레인이 아무 말 없이 영영 열리지 않거나 잘못 열린다).
+     그 예시의 수락 명령은 명령 하나로만 읽힌다 — 카드는 이 칸의 백틱을 모두 명령으로 돌린다 (LANE-ACCEPT-FORM-1, 2026-12-23).
  16. 「자율 레인 승인」을 말하는 스킬이 있으면 gate-c 에 그 절차 절(`## Autonomous lane (자율 레인)`)이 있다 (S8c).
  17. `hooks/hooks.json` 에 배선된 훅은 README 훅 표(영문·한글)에 모두 있고, 종류 칸의 이벤트가 실제 배선과 같다 (S8c —
      표에 훅 3개가 빠져 있었고 dashboard-sync 를 Stop 이라 적었다. S5a 는 스킬 문구만 고쳐 README 를 놓쳤다).
@@ -390,6 +391,8 @@ class EngineLint(unittest.TestCase):
         doc = "## Gate A 계획\n\n" + examples[0] + "\n### 변경 파일 (1개)\n\n1. `src/x.py` (수정)\n"
         d = sdp.parse_lane_decision(doc)
         self.assertEqual((d["lane"], d["reasons"]), ("자율", []), "gate-a 예시를 파서가 자율로 읽지 못함")
+        self.assertEqual(d["acceptance"], ["python3 -m pytest tests/test_slug.py -q"],
+                         "예시의 수락 명령 칸에서 명령이 아닌 글이 백틱에 들었다 — 카드가 그것도 명령으로 돌린다")
         self.assertTrue(d["split"], "예시가 옛 형식(걸린 트리거) — 반복 레인은 멈춤·표시 트리거를 나눠 쓴다")
 
     def test_autonomous_lane_procedure_exists(self):
