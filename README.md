@@ -182,8 +182,9 @@ curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/
 
 - 「전역 등록 건너뜀」 (global wiring skipped): run the same command without `--dry-run`.
 - 「훅 등록 예정」 (hooks will be registered): the marker is missing. Close Claude Code, run the command without `--dry-run`, then copy the
-  backup it names (`~/.claude/settings.json.bak-<time>`) back over `~/.claude/settings.json`. This is needed only once — that install
-  leaves the marker, so later ones skip the global wiring.
+  backup it names (`~/.claude/settings.json.bak-<time>`) back over `~/.claude/settings.json`. If it names no backup, you had no global
+  settings file before; delete the new `~/.claude/settings.json` instead. This is needed only once — that install leaves the marker, so
+  later ones skip the global wiring.
 
 Files created after installation:
 
@@ -524,7 +525,8 @@ curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/
 
 - 「전역 등록 건너뜀」이 나오면 같은 명령을 `--dry-run` 없이 돌린다.
 - 「훅 등록 예정」이 나오면 표식이 없는 것이다. Claude Code 를 닫고 `--dry-run` 없이 돌린 뒤, 화면에 나온 백업(`~/.claude/settings.json.bak-<시각>`)을
-  `~/.claude/settings.json` 에 덮어 되돌린다. 한 번만 하면 된다 — 그 설치가 표식을 남겨 다음부터는 전역 등록을 건너뛴다.
+  `~/.claude/settings.json` 에 덮어 되돌린다. 백업이 안 나왔으면 원래 전역 설정이 없던 것이니, 새로 생긴 `~/.claude/settings.json` 을 지운다.
+  한 번만 하면 된다 — 그 설치가 표식을 남겨 다음부터는 전역 등록을 건너뛴다.
 
 설치 후 생성되는 파일:
 
