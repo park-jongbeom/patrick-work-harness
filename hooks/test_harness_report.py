@@ -30,6 +30,9 @@ GUARD = "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/lane-scope-guard.py\""
 TEST_GUARD = "python3 /home/u/.claude/hooks/patrick-work-harness/test-write-guard.py"
 SOURCE_GUARD = "python3 \"${CLAUDE_PROJECT_DIR}/../plans/hooks/master-plan-stale-guard.py\""
 TAMPER = "python3 /home/u/.claude/hooks/patrick-work-harness/test-tampering-guard.py"
+VAULT = "python3 /home/u/.claude/hooks/patrick-work-harness/vault-context.py"
+#: 볼트 훅이 내는 보통 글의 첫 줄(`vault-context.py` MARK) — 훅에 그대로 있는지는 꼬리표 없는 글머리 시험이 본다
+EXCERPT = "[볼트 발췌 — vault-context] 세션 시작 · 압축 때 하네스가 넣는 옵시디언 볼트 발췌\n볼트: /w/vault — 마지막 커밋 …"
 #: 변조 가드 경고 끝의 안내문(앞 두 줄은 빈 줄과 제목) — 뒤 두 줄이 훅에 그대로 있는지는 시험이 본다
 TAMPER_GUIDE = ["", "💡 Guidance:",
                 "  - Pattern A/B/C in test files: Likely reward-hacking. Revert and re-implement.",
@@ -234,6 +237,42 @@ class TestHookDecisions(ReportCase):
                          {"notice": 1, "context": 1, "fired": 2, "ms_median": 200, "ms_max": 200})
         self.assertNotIn("Stop", row["guards"])
         self.assertEqual(row["max_repeat_notice"]["owner"], "test-tampering-guard.py")
+
+    def test_plain_output_of_a_session_start_hook_counts_as_context(self):
+        """세션 시작 훅의 보통 글은 맥락에 들어가지만 기록에는 hook_success 의 stdout 으로만 남는다 — 전용 줄만 세던 동안 볼트
+        발췌가 들어간 세션이 늘 0 이었다(VAULT-COUNT-1)."""
+        self.session([hook("hook_success", "SessionStart:startup", VAULT, EXCERPT, content=EXCERPT, ms=100),
+                      hook("hook_success", "SessionStart:compact", VAULT, EXCERPT, content=EXCERPT, ms=200)])
+        self.assertEqual(self.rows()["s1"]["guards"],
+                         {"vault-context.py": {"context": 2, "fired": 2, "ms_median": 150, "ms_max": 200}})
+
+    def test_vault_excerpt_without_a_command_joins_its_hook_row(self):
+        """명령이 `command hook N` 으로만 남은 기록이 있다(2.1.345, 발췌 211회 중 46회) — 글머리로 볼트 훅의 행에 넣는다.
+        전에는 「SessionStart:clear」라는 다른 훅으로 세졌다."""
+        self.session([hook("hook_success", "SessionStart:clear", "command hook 2", EXCERPT, content=EXCERPT, ms=80)])
+        self.assertEqual(self.rows()["s1"]["guards"],
+                         {"vault-context.py": {"context": 1, "fired": 1, "ms_median": 80, "ms_max": 80}})
+
+    def test_other_hook_output_is_not_counted_as_context(self):
+        """Claude Code 는 출력이 `{` 로 시작하지 않을 때만 보통 글로 읽는다. JSON 으로 넣은 맥락은 전용 줄이 따로 남아 거기서 한 번만
+        세고, Stop·PostToolUse 의 보통 글은 맥락에 들어가지 않는다."""
+        other = "python3 /w/other.py"
+        added = json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "글"}}, ensure_ascii=False)
+        no_stdout = hook("hook_success", "SessionStart:startup", other)
+        del no_stdout["attachment"]["stdout"]
+        for label, lines, context in (
+                ("빈 출력", [hook("hook_success", "SessionStart:startup", other, " \n")], 0),
+                ("출력 칸이 없는 기록", [no_stdout], 0),
+                ("빈 JSON", [hook("hook_success", "SessionStart:startup", other, "{}")], 0),
+                ("JSON", [hook("hook_success", "SessionStart:startup", other, '\n{"continue": true}')], 0),
+                ("JSON 맥락", [hook("hook_success", "SessionStart:startup", other, added),
+                              hook("hook_additional_context", "SessionStart:startup", other, content=["글"])], 1),
+                ("Stop 의 글", [hook("hook_success", "Stop", other, "끝")], 0),
+                ("PostToolUse 의 글", [hook("hook_success", "PostToolUse:Edit", other, "갱신")], 0)):
+            with self.subTest(label):
+                self.session(lines)
+                g = self.rows()["s1"]["guards"]["other.py"]
+                self.assertEqual((g.get("context", 0), g.get("fired", 0)), (context, context))
 
     def test_untagged_notice_heads_are_still_in_their_hooks(self):
         """주인을 글귀로 찾으므로, 훅의 글귀가 바뀌면 보고서가 다시 조용히 이벤트 이름으로 센다 — 여기서 실패해야 한다.
@@ -1591,6 +1630,29 @@ class TestLocalVersionRows(ReportCase):
             self.assertFalse(any("engine_at_start" in r or r.get("segment") for r in rows))
         with self.state(self.SEEN):                              # 환경 변수는 부를 때 읽는다 — 들여온 뒤 바꿔도 닿는다
             self.assertEqual(hr.feedback_versions_seen(), self.SEEN["versions_seen"])
+
+
+class TestVaultPredictions(unittest.TestCase):
+    """볼트 예측 두 건은 발췌가 들어간 하네스 세션을 센다 — 옛 판의 행에는 맥락 칸이 없고 실행 시간만 있다(VAULT-COUNT-1)."""
+
+    ROWS = {"새 행": ({"context": 2, "fired": 2, "ms_median": 90, "ms_max": 90}, "a c d e", 1),
+            "시간만 있는 옛 행": ({"ms_median": 90, "ms_max": 90}, "a", 1),
+            "오류가 난 옛 행": ({"error": 1, "ms_median": 90, "ms_max": 90}, "a", 0),
+            "오류가 한 번 난 새 행": ({"context": 1, "fired": 1, "error": 1, "ms_median": 90, "ms_max": 90}, "a", 1),
+            "Gate 가 없는 세션": ({"context": 1, "fired": 1, "ms_median": 90, "ms_max": 90}, "", 0),
+            "볼트 훅이 없는 세션": (None, "a c", 0)}
+
+    def test_both_predictions_count_harness_sessions_with_an_excerpt(self):
+        rows = {label: {"gates": gates, "guards": {"lane-scope-guard.py": {"fired": 1, "ms_median": 5, "ms_max": 5},
+                                                   **({"vault-context.py": guard} if guard else {})}}
+                for label, (guard, gates, _) in self.ROWS.items()}
+        for head in ("옵시디언 볼트 발췌를 하네스 세션 시작 훅으로", "볼트 읽기 스킬과 Gate A 「볼트 참조」"):
+            count = next(m[1] for m in hr.METRICS if m[0] == head)
+            for label, (_, _, expected) in self.ROWS.items():
+                with self.subTest(f"{head} — {label}"):
+                    self.assertEqual(count([rows[label]]), expected)
+            self.assertEqual(count(list(rows.values())), 3)
+            self.assertEqual(count([]), 0)
 
 
 class TestPredictionsAfterTheUpdate(ReportCase):

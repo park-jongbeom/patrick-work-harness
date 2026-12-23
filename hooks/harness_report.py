@@ -9,6 +9,8 @@
 읽는 기록 형식(Claude Code 2.1.307 에서 확인):
   - 훅 실행: `attachment` 줄 — hook_success(stdout·command·durationMs·toolUseID), hook_system_message(알림),
     hook_additional_context, hook_blocking_error, hook_non_blocking_error
+  - 세션 시작 훅의 보통 글(`{` 로 시작하지 않는 stdout)은 맥락에 들어가지만 hook_success 로만 남는다(2.1.352 에서 확인).
+    출력이 없는 세션 시작 훅은 줄이 남지 않는다
   - 훅의 exit 2 거부: 도구 결과 「PreToolUse:X hook error: [명령]: …」
   - Stop 훅 묶음: system `stop_hook_summary`(hookInfos 의 command·durationMs)
   - 묻기(ask)의 결과: 같은 toolUseID 의 도구 결과가 오류면 거부, 아니면 허용
@@ -247,7 +249,9 @@ def _notice_owners():
 NOTICE_OWNERS = {**_notice_owners(), **{tag: name for name, tag in RETIRED_HOOKS.items() if tag}}
 #: 꼬리표 없는 엔진 알림의 첫 줄 글귀 → 그 알림을 내는 훅. Stop 알림에는 명령도 없어, 이 표가 없으면 이벤트 이름 「Stop」으로
 #: 다른 훅처럼 세진다(변조 가드 경고 11회가 「(기타) Stop」에 들었다, REPORT-TAMPER-NOTICE-1). 글귀가 훅 파일에 있는지 시험이 본다.
-UNTAGGED_NOTICES = {"REWARD-HACKING PATTERNS DETECTED": "test-tampering-guard.py"}
+#: 볼트 발췌는 명령이 `command hook N` 으로만 남은 기록이 있다(2.1.345, 211회 중 46회, VAULT-COUNT-1).
+UNTAGGED_NOTICES = {"REWARD-HACKING PATTERNS DETECTED": "test-tampering-guard.py",
+                    "[볼트 발췌 — vault-context]": "vault-context.py"}
 
 
 def guard_name(command="", content="", fallback=""):
@@ -905,6 +909,10 @@ def read_session(path):
                     if out.get("continue") is False:
                         g["stop"] += 1
                         fired = True
+                    text = as_text(att.get("stdout")).strip()
+                    if text and not text.startswith("{") and as_text(att.get("hookName")).startswith("SessionStart"):
+                        g["context"] += 1       # 전용 줄(hook_additional_context)은 JSON 으로 넣은 맥락에만 남는다
+                        g["fired"] += 1
                     if fired:
                         g["fired"] += 1
                         _guard_reason(guard_reasons, name, spec.get("permissionDecisionReason") or out.get("reason")

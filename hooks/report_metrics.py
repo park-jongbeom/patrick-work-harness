@@ -66,6 +66,16 @@ def _guard_reason_sessions(rows):
     return sum(1 for r in rows if r.get("guard_reasons"))
 
 
+def _vault_sessions(rows):
+    """볼트 발췌가 들어간 하네스 세션 수. 옛 판의 행은 맥락 칸 없이 실행 시간만 있다 — 출력이 없는 세션 시작 훅은 기록에 남지
+    않으므로, 시간이 있고 오류가 없으면 들어간 것으로 센다(VAULT-COUNT-1)."""
+    count = 0
+    for r in rows:
+        g = (r.get("guards") or {}).get("vault-context.py") or {}
+        count += bool(r.get("gates") and (g.get("context") or ("ms_median" in g and not g.get("error"))))
+    return count
+
+
 def _later_cycles(rows):
     """2회차 이상 사이클 수 — 대화 하나에서 이어 간 회차(문맥의 `carry` 둘째부터, FRESH-CYCLE-1)."""
     return sum(len(((r.get("context") or {}).get("carry") or [])[1:]) for r in rows)
@@ -223,9 +233,10 @@ METRICS = [
     ("세션 문서 값의 굵게·코드 표시를", None, None, "다음 릴리스 3회 — 이슈 보고와 받은 요약의 Gate B 판정 줄"),
     ("셸로 쓴 새 문맥 검토 기록은", _fresh("fired"), 10, "새 문맥 검토 발동 수 — 「기록 없는 발동」은 「새 문맥 검토」 표"),
     ("되돌리기 어려운 변경이면 Gate A 승인 줄", None, None, "갱신 뒤 알림 Gate B 회차 10회 — 사용자 확인(승인 자리의 줄은 보고서가 세지 않는다)"),
-    ("옵시디언 볼트 발췌를 하네스 세션 시작 훅으로", lambda rows: sum(1 for r in rows if (r.get("guards") or {}).get("vault-context.py", {}).get("context")), 10,
-     "볼트 발췌가 맥락에 들어간 세션 수 — 오류·가장 느린 실행은 가드 표, 발췌 머리는 사용자 확인"),
-    ("볼트 읽기 스킬과 Gate A 「볼트 참조」", lambda rows: sum(1 for r in rows if (r.get("guards") or {}).get("vault-context.py", {}).get("context")), 10,
+    ("옵시디언 볼트 발췌를 하네스 세션 시작 훅으로", _vault_sessions, 10,
+     "볼트 발췌가 맥락에 들어간 하네스 세션 수(모든 프로젝트) — 맥락 칸이 없는 옛 판의 행은 실행 시간으로 세고, 훅 이름이 빠진 "
+     "옛 행은 빠진다(하한). 오류·가장 느린 실행은 가드 표, 발췌 머리는 사용자 확인"),
+    ("볼트 읽기 스킬과 Gate A 「볼트 참조」", _vault_sessions, 10,
      "1/3 과 같은 표본 — vault-ref 호출 수와 Gate A 수는 스킬별 호출, 「### 볼트 참조」 절은 사용자 확인"),
     ("`/init`·`/harness-update` 가 볼트 설정 블록을", None, None, "v1.26.0 적용 직후 사용자 확인(H 축·발췌 한 번·권한 질문), 그 뒤는 1/3 표본"),
     ("새 문맥 검토 발동을 출력 일부에서도", _fresh("fired"), 20, "새 문맥 검토 발동 수 — 「알 수 없음」 비율은 「새 문맥 검토」 표"),
@@ -413,6 +424,8 @@ METRICS = [
     ("멈춤 트리거 칸의 「없음」은 뒤에 이유를 붙여도", _cards(), 20,
      "진행 표시 — 이 판 뒤 자율 레인 카드 수(원장 요약). 판정은 받은 세션 행 `lane_reasons` 의 「레인 판정을 자율로 읽지 못함」 "
      "수(0 — 「검토」나 걸린 트리거를 적은 계획은 뺀다) · 서버 프로젝트 계획 가운데 「없음 — 이유」로 통과했는데 멈춤 행에 해당하던 수(0)"),
+    ("세션 시작 훅이 보통 글로 넣은 맥락도 센다", None, None,
+     "받은 세션 행 — 이 판이 만든 행 가운데 `guards` 의 `vault-context.py` 에 `context` 없이 실행 시간만 있고 오류도 없는 수(0)"),
 ]
 
 
