@@ -126,12 +126,19 @@ class TestTwice(Case):
         self.put("project", one("Stop", "gate-a-sync-guard.py", folder=self.own), "settings.local.json")
         out = self.says(1)
         self.assertRegex(out, r"프로젝트 settings\.json\(\S+\) \+ 프로젝트 settings\.local\.json\(\S+\)")
-        self.assertNotIn("전역 쪽을", out)
+        self.assertNotRegex(out, "(전역|프로젝트) 쪽을 지우면")      # 두 등록이 모두 프로젝트 쪽이다 — 다 지우면 남는 것이 없다
+        self.assertIn("하나만 남기면", out)
         self.put("project", {}, "settings.local.json")
         self.put("project", merge(one("Stop", "gate-a-sync-guard.py", folder=self.own),
                                   one("Stop", "gate-a-sync-guard.py", folder=self.own, form="python3 {}")))
         out = self.says(1)
         self.assertRegex(out, r"프로젝트 settings\.json\(\S+\) 안에서 두 번: Stop gate-a-sync-guard\.py")
+        self.assertIn("하나만 남기면", out)
+        self.put("project", {})
+        self.put("global", merge(self.full(), one("Stop", "gate-a-sync-guard.py", folder=self.own)))
+        out = self.says(1, 0, 0)
+        self.assertRegex(out, r"전역 설정\(\S+\) \+ 전역 설정\(\S+\): Stop gate-a-sync-guard\.py")
+        self.assertNotIn("쪽을 지우면", out)
         self.assertIn("하나만 남기면", out)
 
     def test_three_places_are_one_hook(self):
@@ -153,8 +160,9 @@ class TestTwice(Case):
         out = self.says(HOOKS, 0, 0)
         self.assertIn("플러그인 + 전역 설정", out)
         self.assertIn("플러그인을 끄면", out)
-        self.put("project", {}, "settings.local.json", enabledPlugins={"patrick-work-harness@shop": False})
-        self.says(0, 0, 0)
+        self.assertNotIn("프로젝트 쪽을", out)
+        self.put("project", {}, "settings.local.json", enabledPlugins={"patrick-work-harness@shop": False, "other@shop": True})
+        self.says(0, 0, 0)                                    # 다른 플러그인이 켜진 것은 상관없다
 
     def test_what_each_removal_changes_is_said(self):
         self.put("global", self.full())
@@ -162,11 +170,11 @@ class TestTwice(Case):
         out = self.run_it()
         self.assertIn("프로젝트 쪽을 지우면", out)
         self.assertRegex(out, r"전역 쪽을 지우면.*다음 install\.sh 가 다시")      # 전역에 하나라도 남으면 설치가 16개를 채운다
-        self.assertNotIn("git 이 추적", out)
+        self.assertNotRegex(out, "git 이 추적|다만 남는 쪽이")
         if shutil.which("git"):
-            for cmd in (["init", "-q"], ["add", ".claude/settings.json"]):
+            for cmd, note in ((["init", "-q"], None), (["add", ".claude/settings.json"], "git 이 추적하므로")):
                 subprocess.run(["git", "-C", self.project, *cmd], check=True, capture_output=True)
-            self.assertIn("git 이 추적", self.run_it())
+                self.assertEqual(re.findall(r"git 이 추적\w+", self.run_it()), [note] if note else [], cmd)
 
 
     def test_the_narrower_side_is_not_called_enough(self):
@@ -181,6 +189,9 @@ class TestTwice(Case):
         out = self.says(1, 0)
         self.assertRegex(out, r"전역 쪽을 지우면: .*commit-msg-guard\.py\(PowerShell\)")
         self.assertNotRegex(out, r"프로젝트 쪽을 지우면: .*PowerShell")
+        # 어느 쪽에도 걸려 있지 않던 도구는 지워서 빠지는 것이 아니다
+        self.put("global", merge(cfg, one("PreToolUse", "commit-msg-guard.py", "Bash", self.shared)))
+        self.assertNotIn("다만 남는 쪽이", self.says(1, 1))
         # 플러그인을 끄면 설정에 없는 훅은 모두 사라진다
         self.put("global", one("Stop", "gate-a-sync-guard.py", folder=self.shared), enabledPlugins={"patrick-work-harness@shop": True})
         self.put("project", {})
@@ -197,6 +208,16 @@ class TestTwice(Case):
             for cmd in (["init", "-q"], ["add", ".claude/settings.json"]):
                 subprocess.run(["git", "-C", self.project, *cmd], check=True, capture_output=True)
             self.assertIn("git 이 추적하면", self.run_it(GIT_TEST_ASSUME_DIFFERENT_OWNER="1"))    # 폴더 주인이 달라 git 이 거절한다
+
+
+    @unittest.skipUnless(shutil.which("git"), "git 이 없다")
+    def test_a_project_below_the_repository_root_is_shared_too(self):
+        self.put("project", one("Stop", "gate-a-sync-guard.py", folder=self.own))
+        self.put("project", one("Stop", "gate-a-sync-guard.py", folder=self.shared), "settings.local.json")
+        self.assertNotIn("다른 PC 에서도 사라진다", self.says(1))
+        for cmd in (["init", "-q", self.dir], ["-C", self.project, "add", ".claude/settings.json"]):
+            subprocess.run(["git", *cmd], check=True, capture_output=True)
+        self.assertRegex(self.says(1), "git 이 추적하므로, 거기서 지우면 다른 PC 에서도 사라진다")
 
 
 class TestMissing(Case):
@@ -216,6 +237,12 @@ class TestMissing(Case):
         self.assertRegex(out, r"빠짐: SessionStart vault-context\.py · PreToolUse commit-msg-guard\.py\(PowerShell\)")
         self.assertIn("일부러 뺐으면", out)
 
+    def test_a_guard_on_another_event_does_not_fill_the_gap(self):
+        cfg = self.full()
+        cfg["Stop"] = [e for e in cfg["Stop"] if "gate-a-sync" not in e["hooks"][0]["command"]]
+        self.put("global", merge(cfg, one("PostToolUse", "gate-a-sync-guard.py", "", self.shared)))
+        self.assertIn("빠짐: Stop gate-a-sync-guard.py\n", self.says(0, 1))
+
     def test_the_dashboard_hook_counts_on_any_event(self):
         cfg = self.full()
         cfg.pop("PostToolUse")
@@ -226,7 +253,7 @@ class TestMissing(Case):
         self.put("global", self.stop("python3 /w/mine.py"))
         out = self.run_it()
         self.assertIn("어디에도 등록돼 있지 않다", out)
-        self.assertNotIn("gate-a-sync-guard.py", out)
+        self.assertNotRegex(out, "gate-a-sync-guard|빠짐")
         self.assertEqual(self.run_it("--quiet"), "")          # 설치는 이 경우를 이미 말한다
 
 
@@ -238,6 +265,7 @@ class TestCannotRun(Case):
         self.put("project", one("Stop", "gate-a-sync-guard.py", folder=away, form="py {}"))
         out = self.says(0, 0, 1)
         self.assertIn(f"{SELF_PLACE}({away}): Stop gate-a-sync-guard.py", out)
+        self.assertEqual(self.run_it("--quiet"), out)         # 말할 것이 이것뿐이어도 조용하지 않다
         cfg = self.full()
         cfg["Stop"] = [e for e in cfg["Stop"] if "gate-a-sync" not in e["hooks"][0]["command"]]
         self.put("global", cfg)
@@ -271,7 +299,8 @@ class TestCannotRun(Case):
     def test_path_forms_that_do_not(self):
         self.put("global", self.full())
         for form in ('h="$HOME/gone/{0}"; [ -f "$h" ] || exit 0; p=$(command -v python || command -v python3); "$p" "$h"',
-                     'python3 "$CLAUDE_PROJECT_DIR"/gone/{0}', "bash -c 'python3 /gone/{0}'", "python3 gone/{0}", "py C:\\gone\\{0}"):
+                     'python3 "$CLAUDE_PROJECT_DIR"/gone/{0}', "bash -c 'python3 /gone/{0}'", "python3 gone/{0}", "py C:\\gone\\{0}",
+                     "cd /somewhere && python3 /gone/{0}"):
             self.put("project", self.stop(form.format("gate-a-sync-guard.py")))
             self.says(0, 0, 1, form)
 
@@ -303,10 +332,17 @@ class TestReadsOnly(Case):
             f.write("{ // 주석\n}")
         out = self.says(1)
         self.assertRegex(out, r"읽지 못한 설정: 프로젝트 settings\.json")
-        self.assertNotRegex(out, r"빠짐 \d")
+        self.assertNotIn("빠짐", out)                        # 머리의 수도, 빠진 훅의 줄도 없다
         self.put("global", self.full())
         self.put("project", {}, "settings.local.json")
         self.assertIn("읽지 못한 설정", self.run_it("--quiet"))   # 조용하면 문제 없음으로 읽힌다
+
+    def test_settings_saved_with_a_bom_and_korean_letters_are_read(self):
+        # 윈도 편집기는 UTF-8 앞에 BOM 을 붙이고, 사람이 고친 설정에는 한글 경로가 글자 그대로 있다
+        self.put("global", self.full())
+        with open(os.path.join(self.project, ".claude", "settings.json"), "w", encoding="utf-8-sig") as f:
+            json.dump({"hooks": one("Stop", "gate-a-sync-guard.py", folder=self.own)}, f, ensure_ascii=False)
+        self.assertNotIn("읽지 못한 설정", self.says(1, 0, 0))
 
     def test_odd_shapes_do_not_crash(self):
         script = f"python3 {self.own}/test-write-guard.py"
@@ -354,18 +390,26 @@ class TestReadsOnly(Case):
 
     def test_the_home_folder_is_not_its_own_twin(self):
         own = os.path.join(self.project, ".claude", "settings.json")
-        self.put("project", self.full())
-        self.assertRegex(self.run_it("--global", own), r"겹침 0 · 빠짐 0")
+        self.put("project", merge(self.full(), one("Stop", "gate-a-sync-guard.py", folder=self.own), one("Stop", "gate-e-sync-guard.py", folder="/gone")))
+        out = self.run_it("--global", own)
+        self.assertIn("겹침 1 · 빠짐 0 · 못 도는 등록 1", out)    # 같은 파일을 두 번 읽으면 못 도는 등록이 2 가 된다
+        self.assertNotIn(SELF_PLACE, out)
 
     def test_the_installed_copy_reads_the_list_beside_it(self):
         away = os.path.join(self.dir, "설치본")
         os.makedirs(away)
         for name in ("hook_wiring.py", "hooks.json"):
             shutil.copy(os.path.join(HERE, name), away)
+        self.put("project", one("Stop", "gate-a-sync-guard.py", folder=self.own))
+        # `/harness-update` 는 인수 없이 부른다 — 프로젝트는 CLAUDE_PROJECT_DIR 이나 지금 폴더, 전역은 CLAUDE_CONFIG_DIR 이나 홈의 .claude
         self.put("global", self.full())
-        out = subprocess.run([sys.executable, os.path.join(away, "hook_wiring.py")], cwd=self.project, stdin=subprocess.DEVNULL,
-                             capture_output=True, env={**os.environ, "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_PROJECT_DIR": ""}, timeout=30)
-        self.assertRegex(out.stdout.decode("utf-8"), r"겹침 0 · 빠짐 0 · 못 도는 등록 0")
+        os.makedirs(os.path.join(self.dir, ".claude"))
+        shutil.copy(os.path.join(self.config, "settings.json"), os.path.join(self.dir, ".claude"))
+        bare = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR")}
+        for cwd, env in ((self.project, {"CLAUDE_CONFIG_DIR": self.config}), (self.project, {}), (away, {"CLAUDE_PROJECT_DIR": self.project})):
+            out = subprocess.run([sys.executable, os.path.join(away, "hook_wiring.py")], cwd=cwd, stdin=subprocess.DEVNULL,
+                                 capture_output=True, env={**bare, "HOME": self.dir, "USERPROFILE": self.dir, **env}, timeout=30)
+            self.assertRegex(out.stdout.decode("utf-8"), r"겹침 1 · 빠짐 0 · 못 도는 등록 0", env)
 
 
 class TestSkillUsesIt(unittest.TestCase):

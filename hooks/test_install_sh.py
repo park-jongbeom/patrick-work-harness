@@ -613,7 +613,10 @@ class TestKeepsPerProjectWiring(unittest.TestCase):
         self.project_settings({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}})
         self.assertNotIn(self.HEAD, self.install())
         # Claude Code 가 다른 설정 폴더를 쓰게 돼 있어도, 이 설치가 등록한 파일을 본다
-        self.assertNotIn(self.HEAD, self.install(CLAUDE_CONFIG_DIR=os.path.join(self.home, "elsewhere")))
+        elsewhere = {"CLAUDE_CONFIG_DIR": os.path.join(self.home, "elsewhere")}
+        self.assertNotIn(self.HEAD, self.install(**elsewhere))
+        self.project_settings({"hooks": {"Stop": [self.entry("gate-a-sync-guard.py")]}})
+        self.assertIn(f"{self.HEAD}: 겹침 1 · 빠짐 0", self.install(**elsewhere))
 
     def test_quiet_when_the_target_is_the_home_folder(self):
         self.install()
