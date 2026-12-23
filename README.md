@@ -173,6 +173,18 @@ their entries from `hooks.json` in the hooks folder, with `${CLAUDE_PLUGIN_ROOT}
 variable is empty outside a plugin). To switch to global wiring, remove the entries from your projects first, then run
 `install.sh --wire-global`.
 
+On such a PC, preview the update first. `install.sh` recognizes an existing install by the marker file `.harness-owned` in the hooks
+folder. If the hooks were copied there by hand, there is no marker, and the first install registers them globally too.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/main/install.sh | bash -s -- --target ~ --no-skills --dry-run
+```
+
+- 「전역 등록 건너뜀」 (global wiring skipped): run the same command without `--dry-run`.
+- 「훅 등록 예정」 (hooks will be registered): the marker is missing. Close Claude Code, run the command without `--dry-run`, then copy the
+  backup it names (`~/.claude/settings.json.bak-<time>`) back over `~/.claude/settings.json`. This is needed only once — that install
+  leaves the marker, so later ones skip the global wiring.
+
 Files created after installation:
 
 ```
@@ -502,6 +514,17 @@ Claude Code 는 이 변수를 플러그인 스킬에서만 채우고, 프로젝�
 훅이 두 번 돌기 때문이다. 이런 PC 에서는 나중 판에서 새로 생긴 훅이 저절로 걸리지 않는다 — 훅 폴더의 `hooks.json` 에서 그 항목을 옮겨
 적되 `${CLAUDE_PLUGIN_ROOT}/hooks` 는 그 폴더의 절대경로로 바꾼다(플러그인이 아니면 그 변수는 비어 있다).
 전역 등록으로 바꾸려면 프로젝트의 등록을 먼저 지우고 `install.sh --wire-global` 을 돌린다.
+
+이런 PC 에서는 먼저 미리보기로 확인한다. `install.sh` 는 훅 폴더의 표식 파일 `.harness-owned` 로 이미 깔린 PC 인지 안다. 훅을 손으로 복사해
+둔 PC 에는 이 표식이 없어서, 첫 설치가 전역에도 등록한다.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/main/install.sh | bash -s -- --target ~ --no-skills --dry-run
+```
+
+- 「전역 등록 건너뜀」이 나오면 같은 명령을 `--dry-run` 없이 돌린다.
+- 「훅 등록 예정」이 나오면 표식이 없는 것이다. Claude Code 를 닫고 `--dry-run` 없이 돌린 뒤, 화면에 나온 백업(`~/.claude/settings.json.bak-<시각>`)을
+  `~/.claude/settings.json` 에 덮어 되돌린다. 한 번만 하면 된다 — 그 설치가 표식을 남겨 다음부터는 전역 등록을 건너뛴다.
 
 설치 후 생성되는 파일:
 
