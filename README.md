@@ -176,6 +176,10 @@ variable is empty outside a plugin). To switch to global wiring, remove the entr
 On such a PC, preview the update first. `install.sh` recognizes an existing install by the marker file `.harness-owned` in the hooks
 folder. If the hooks were copied there by hand, there is no marker, and the first install registers them globally too.
 
+`install.sh --target <project>` ends by listing the hooks that project runs twice (registered in both places in different words), the
+ones registered nowhere, and the entries whose script is missing on this PC. `/harness-update` shows the same list. Neither changes a
+settings file for it — the list says what you lose on each side you could remove.
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/main/install.sh | bash -s -- --target ~ --no-skills --dry-run
 ```
@@ -518,6 +522,10 @@ Claude Code 는 이 변수를 플러그인 스킬에서만 채우고, 프로젝�
 
 이런 PC 에서는 먼저 미리보기로 확인한다. `install.sh` 는 훅 폴더의 표식 파일 `.harness-owned` 로 이미 깔린 PC 인지 안다. 훅을 손으로 복사해
 둔 PC 에는 이 표식이 없어서, 첫 설치가 전역에도 등록한다.
+
+`install.sh --target <프로젝트>` 는 끝에서 그 프로젝트의 두 번 도는 훅(두 곳에 다른 글로 등록된 것), 어디에도 등록되지 않은 훅, 스크립트가
+이 PC 에 없는 등록을 알린다. `/harness-update` 도 같은 목록을 보인다. 이 때문에 설정을 고치지는 않는다 — 어느 쪽을 지우면 무엇이
+달라지는지만 적는다.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/main/install.sh | bash -s -- --target ~ --no-skills --dry-run

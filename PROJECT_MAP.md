@@ -87,6 +87,7 @@ patrick-work-harness/
 | `harness_report.py` · `report_metrics.py` · `report_trend.py` · `skill_usage_aggregator.py` | 사용 보고서(수동 실행) — 예측표 줄 · 주간 추이 |
 | `lane_card.py` · `session_ledger.py` · `report_facts.py` | 자율 레인 카드·세션 원장·변경 사실 |
 | `session_dashboard_parsers.py` · `session_dashboard_renderer.py` | 대시보드 파서·렌더러 |
+| `hook_wiring.py` | 겹친 훅 · 빠진 훅 · 못 도는 등록을 알린다(`install.sh` 끝과 harness-update 스킬 Step 3, 읽기만) |
 | `run_all_tests.py` | 전체 시험 실행 |
 
 ### Config

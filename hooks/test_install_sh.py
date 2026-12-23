@@ -586,6 +586,61 @@ class TestKeepsPerProjectWiring(unittest.TestCase):
         self.install(rc=1)
         self.assertEqual(self.read_bytes(), before)
 
+    # ── 설치가 끝나면 대상 프로젝트의 겹친 훅과 빠진 훅을 알린다. 설정은 고치지 않는다 (HOOK-WIRING-NOTICE-1, 2026-12-23)
+
+    HEAD = "훅 등록 점검"
+
+    def project_settings(self, cfg):
+        path = os.path.join(self.proj, ".claude", "settings.json")
+        self.write(cfg, path)
+        return path
+
+    def test_overlap_is_said_and_nothing_is_changed(self):
+        path = self.project_settings({"hooks": {"Stop": [self.entry("gate-a-sync-guard.py")]}})
+        with open(path, "rb") as f:
+            before = f.read()
+        out = self.install()
+        self.assertIn(f"{self.HEAD}: 겹침 1 · 빠짐 0 · 못 도는 등록 0", out)
+        self.assertRegex(out, r"전역 설정\(.*\) \+ 프로젝트 settings\.json\(.*\): Stop gate-a-sync-guard\.py")
+        self.assertIn("완료", out[out.index(self.HEAD):])
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), before)
+        # 전역 등록이 아직 없거나 바뀌지 않는 실행은 말하지 않는다
+        for option in ("--dry-run", "--no-hooks"):
+            self.assertNotIn(self.HEAD, self.install(option), option)
+
+    def test_quiet_when_every_hook_is_wired_once(self):
+        self.project_settings({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]}]}})
+        self.assertNotIn(self.HEAD, self.install())
+        # Claude Code 가 다른 설정 폴더를 쓰게 돼 있어도, 이 설치가 등록한 파일을 본다
+        self.assertNotIn(self.HEAD, self.install(CLAUDE_CONFIG_DIR=os.path.join(self.home, "elsewhere")))
+
+    def test_quiet_when_the_target_is_the_home_folder(self):
+        self.install()
+        self.write({"hooks": {"Stop": [self.entry("gate-a-sync-guard.py")]}}, os.path.join(self.home, ".claude", "settings.local.json"))
+        self.assertNotIn(self.HEAD, self.install(target=self.home))
+
+    def test_hooks_missing_from_a_per_project_layout_are_named(self):
+        self.per_project()
+        self.project_settings({"hooks": {"Stop": [self.entry("gate-a-sync-guard.py")]}})
+        out = self.install()
+        self.assertRegex(out, self.HEAD + r": 겹침 0 · 빠짐 \d+")
+        self.assertIn("SessionStart vault-context.py", out)
+
+    def test_a_dying_check_does_not_stop_the_install(self):
+        copy = os.path.join(self.home, "engine")
+        shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", ".claude", "*.html"))
+        script = os.path.join(copy, "hooks", "hook_wiring.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("raise SystemExit(3)\n")
+        out = self.install("--source", copy)
+        self.assertIn("훅 등록을 점검하지 못했다", out)
+        self.assertIn("완료", out)
+        os.remove(script)                                # 이 스크립트가 없던 판을 설치할 때
+        out = self.install("--source", copy)
+        self.assertNotIn("점검하지 못했다", out)
+        self.assertIn("완료", out)
+
 
 class TestUnknownSourceFails(unittest.TestCase):
 

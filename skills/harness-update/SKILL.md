@@ -105,6 +105,16 @@ Inspect the current repo state across 10 axes (A–J). Mark each ✅ (ok) or ❌
 | I | **Verify areas setting** | `harness-answers.yml` has a `verify_areas:` block | Block absent — Gate B then recognises only docs·db·deploy·native mobile folders and lists the rest as 미분류 |
 | J | **Retired skills** | Neither `.claude/skills/` nor `~/.claude/skills/` holds a harness copy of a retired skill (Axis J list) | One is there — `install.sh` never deletes a skill, so the old copy keeps loading and answers requests meant for the current ones |
 
+Then count where each harness hook is registered, from the repo root:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/hooks/hook_wiring.py"
+```
+
+No script there (a source copy) → that copy's `hooks/hook_wiring.py`, else `~/.claude/hooks/patrick-work-harness/hook_wiring.py`; in none of them → output "훅 등록은 점검하지 못했다 (hook_wiring.py 없음)" and go on.
+
+Put its lines under the table as they are — with every row ✅ and in `--check` mode too. They are a notice, not a ❌: leave them out of the Step 4 count and change nothing for them in Step 5. When a row above already marks the same entry ❌ (B: a missing Stop guard or a `${CLAUDE_PLUGIN_ROOT}` entry, H: a per-project `vault-context.py`), that row decides. If the user then says which side to remove, edit only that settings file.
+
 Output the checklist table with ✅/❌ per row, then:
 - If all ✅: "모든 항목 최신 상태 — 갱신 불필요합니다."
 - If `--check` mode: stop here (no file writes).

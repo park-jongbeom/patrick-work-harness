@@ -740,6 +740,13 @@ else:
 PYEOF
   if [[ "$MODE" == apply ]]; then write_owner_mark; fi
   clean_project_settings "$MODE"
+  # 대상 프로젝트에 겹친 훅이나 빠진 훅이 있으면 알린다 — 설정은 고치지 않는다 (HOOK-WIRING-NOTICE-1, 2026-12-23).
+  # 등록이 끝난 뒤에 두 곳을 함께 본다. 홈이 대상이면 어느 프로젝트인지 모르므로 부르지 않는다. 실패해도 설치는 끝까지 간다.
+  WIRING_CHECK="${GLOBAL_HOOKS_DIR}/hook_wiring.py"
+  if [[ "$MODE" == apply && -f "$WIRING_CHECK" && ! "$CLAUDE_DIR" -ef "${HOME}/.claude" ]]; then
+    python3 "$WIRING_CHECK" --project "$TARGET_DIR" --global "$GLOBAL_SETTINGS" --quiet | sed 's/^/      /' \
+      || echo "      훅 등록을 점검하지 못했다 — 설치에는 영향이 없다"
+  fi
 else
   echo "[5/5] 훅 설치 건너뜀"
 fi
