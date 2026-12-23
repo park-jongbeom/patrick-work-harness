@@ -687,25 +687,67 @@ _PROGRESS_GUESS = {
 }
 
 
-def _progress_bar(label, done, total):
-    """범위 점검과 같은 막대 — 완료 기준 체크 수."""
-    pct = round(100 * done / total) if total else 0
-    return (
-        '            <div class="plan-bar-row">\n'
-        f'                <div class="plan-bar-label">{_esc(label)}</div>\n'
-        '                <div class="plan-bar-track">\n'
-        f'                    <div class="plan-bar-fill" style="width:{pct}%"></div>\n'
-        '                </div>\n'
-        f'                <div class="plan-bar-num">{done} / {total} · {pct}%</div>\n'
-        '            </div>\n'
-    )
+#: Phase 제목 끝의 「언제 누가 만들었나」 괄호 — 날짜로 시작하고 만든 까닭을 적은 것만. 「(미착수)」·「(2/3 완료)」·「(… 마감)」은 남긴다
+_PHASE_ORIGIN = re.compile(r"\s*\((?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2})\s[^()]*(?:신설|추가|등록|승인|요청|선택)[^()]*\)\s*$")
+#: Phase 가 이보다 많으면 지금 Phase 말고는 목표를 접힌 안에 둔다 — 아래 이해 패널이 첫 화면 밖으로 밀리지 않게
+PROGRESS_GOALS_MAX = 6
+PROGRESS_CRITERIA_MAX = 12
+
+
+def _ratio(done, total):
+    return f"{done} / {total} · {round(100 * done / total)}%"
+
+
+def _progress_phase(phase, mark, is_current, show_goal):
+    """Phase 한 칸 — 요약 줄(제목·기준 수·세션 수·목표)과 펼치면 보이는 완료 기준·최근 세션.
+
+    `<details>` 라 스크립트를 막는 편집기 미리보기에서도 열린다. 펼칠 것이 없으면 접기 없이 한 줄로 그린다.
+    """
+    title = _PHASE_ORIGIN.sub("", phase["title"])
+    counts = []
+    if phase["criteria_total"]:
+        counts.append(f'기준 {phase["criteria_done"]}/{phase["criteria_total"]}')
+    if phase["rows_total"]:
+        done, total = phase["rows_done"], phase["rows_total"]
+        counts.append(f"세션 {total}" + (f"(끝 {done})" if done != total else ""))
+    head = f'{mark} <strong>{phase["num"]}{(" " + _esc(title)) if title else ""}</strong>'
+    if counts:
+        head += f' <span class="progress-count">{" · ".join(counts)}</span>'
+    goal = f'<span class="progress-goal">{_esc(phase["goal"])}</span>' if phase["goal"] else ""
+    if show_goal:
+        head, goal = head + goal, ""
+    body = goal
+    criteria = phase["criteria"]
+    if criteria:
+        body += '<ul class="progress-list">'
+        # 넘치면 끝난 것부터 뺀다 — 이 칸은 무엇이 남았는지 보려고 있다. 보이는 순서는 문서에 적힌 순서다
+        kept = sorted(sorted(range(len(criteria)), key=lambda i: criteria[i][0])[:PROGRESS_CRITERIA_MAX])
+        for done, label in (criteria[i] for i in kept):
+            body += f"<li>{'✅' if done else '☐'} {_esc(label)}</li>"
+        if len(criteria) > len(kept):
+            left = sum(1 for i, c in enumerate(criteria) if not c[0] and i not in kept)
+            body += f'<li>외 {len(criteria) - len(kept)}개({f"남은 것 {left}" if left else "모두 끝남"})</li>'
+        body += "</ul>"
+    if phase["recent"]:
+        body += '<div class="progress-sub">최근 세션</div><ul class="progress-list">'
+        for row in phase["recent"]:
+            body += f'<li>{" ".join(_esc(v) for v in (row["mark"], row["date"], row["title"] or row["id"]) if v)}</li>'
+        body += "</ul>"
+    tone = " now" if is_current else ""
+    if not body:
+        return f'                <div class="progress-phase{tone}">{head}</div>\n'
+    return (f'                <details class="progress-phase{tone}"{" open" if is_current else ""}>\n'
+            f"                    <summary>{head}</summary>\n"
+            f"                    {body}\n"
+            "                </details>\n")
 
 
 def render_plan_progress(progress):
-    """맨 위 「전체 계획 중 지금」 칸 — 지금 Phase 의 위치와 완료 기준 진행(`parse_plan_progress` 의 값).
+    """맨 위 「전체 계획 중 지금」 칸 — 지금 Phase 의 위치와 Phase 마다의 목표·남은 일(`parse_plan_progress` 의 값).
 
     진행률의 분모는 완료 기준 체크박스다(사용자 선택 2026-11-22) — 세션 표는 끝날 때 한 줄씩 붙어 행 비율은 늘 100% 에
-    가깝다. 세션 행 수는 칩에 참고로만 적는다. 값이 없으면(계획 문서 없음·plan_tier 2·읽기 실패) 아무것도 그리지 않는다.
+    가깝다. 숫자만으로는 전체 계획을 알 수 없다는 사용자 말(2026-12-23)로 목표·기준 글·최근 세션을 보인다.
+    값이 없으면(계획 문서 없음·plan_tier 2·읽기 실패) 아무것도 그리지 않는다.
     """
     if not progress or not progress.get("present") or not progress.get("phases"):
         return ""
@@ -714,31 +756,29 @@ def render_plan_progress(progress):
     now = phases[cur] if cur is not None and 0 <= cur < len(phases) else None
     html = '        <div class="progress-panel">\n'
     html += '            <div class="progress-label">🧭 전체 계획 중 지금</div>\n'
+    ratios = []
+    if now and now["criteria_total"]:
+        ratios.append(f'이 Phase 기준 {_ratio(now["criteria_done"], now["criteria_total"])}')
+    if progress.get("criteria_total"):
+        ratios.append(f'전체 {_ratio(progress["criteria_done"], progress["criteria_total"])}')
+    ratio = f'<span class="progress-ratio">{" · ".join(ratios)}</span>' if ratios else ""
     if now:
+        title = _PHASE_ORIGIN.sub("", now["title"])
         html += (f'            <div class="progress-head">Phase {now["num"]} / {len(phases)}'
-                 f'{(" · " + _esc(now["title"])) if now["title"] else ""}</div>\n')
+                 f'{(" · " + _esc(title)) if title else ""}{ratio}</div>\n')
         guess = _PROGRESS_GUESS.get(progress.get("current_by"))
         if guess:
             html += f'            <div class="progress-guess">추정 — {_esc(guess)}</div>\n'
-        if now["criteria_total"]:
-            html += _progress_bar("이 Phase 완료 기준", now["criteria_done"], now["criteria_total"])
-        else:
+        if not now["criteria_total"]:
             html += '            <div class="progress-note">이 Phase 는 완료 기준 체크박스(- [ ])가 없어 비율을 내지 않는다</div>\n'
     else:
-        html += f'            <div class="progress-head">Phase {len(phases)}개 — 지금 Phase 를 찾지 못함</div>\n'
-    if progress.get("criteria_total"):
-        html += _progress_bar("전체 완료 기준", progress["criteria_done"], progress["criteria_total"])
-    chips = ""
+        html += f'            <div class="progress-head">Phase {len(phases)}개 — 지금 Phase 를 찾지 못함{ratio}</div>\n'
+    html += '            <div class="progress-phases">\n'
     for i, p in enumerate(phases):
         complete = p["criteria_total"] and p["criteria_done"] == p["criteria_total"]
-        mark, tone = ("⏳", " now") if i == cur else (("✅", " done") if complete else ("☐", ""))
-        rows = ""
-        if p["rows_total"]:
-            other = p["rows_total"] - p["rows_done"]
-            rows = f' <span class="progress-rows">(✅E {p["rows_done"]}{f" · 그 밖 {other}" if other else ""})</span>'
-        chips += (f'                <span class="progress-chip{tone}">{mark} {p["num"]}'
-                  f'{(" " + _esc(p["title"])) if p["title"] else ""}{rows}</span>\n')
-    html += f'            <div class="progress-phases">\n{chips}            </div>\n'
+        mark = "⏳" if i == cur else ("✅" if complete else "☐")
+        html += _progress_phase(p, mark, i == cur, i == cur or len(phases) <= PROGRESS_GOALS_MAX)
+    html += "            </div>\n"
     chain = progress.get("chain")
     if chain:
         html += f'            <div class="progress-note">나눈 회차 {chain["index"]} / {chain["total"]}</div>\n'
@@ -757,13 +797,18 @@ def _meta_value(text):
             f'<details class="meta-more"><summary>전체 보기 ({len(text)}자)</summary>{_md_inline(text)}</details>')
 
 
-#: 다시 그린 화면은 맨 위부터 보인다(2026-11-11). 브라우저는 새로고침 뒤 이전 스크롤 위치·주소의 #앵커로 돌아가, 맨 위 배너가
-#: 화면 밖에 있었다(실제 세션 사본에서 839px 아래 머리 칸으로 복원됨).
+#: 다시 그린 화면은 맨 위부터 보인다. 두 겹이다 —
+#: ① 창이 아니라 `body` 가 스크롤된다(`dashboard.css`, DASH-TOP-1). VS Code 의 HTML Preview 는 아래 스크립트를 막고, 열 때는
+#:    첫 제목 자리(538px 아래)로, 갱신 뒤에는 이전 창 위치로 옮긴다. `body` 는 다시 그릴 때마다 새것이라 되살릴 위치가 없다.
+#: ② 브라우저는 새로고침 뒤 이전 위치·주소의 #앵커로 돌아간다(2026-11-11) — 이 스크립트가 끈다. 창이 스크롤되지 않으면
+#:    PageDown 이 바로 듣지 않아 `body` 에 포커스를 준다. 편집기 미리보기(틀 안)에서는 커서를 뺏지 않게 주지 않는다.
 _OPEN_AT_TOP = """    <script>
         if ('scrollRestoration' in history) { history.scrollRestoration = 'manual'; }
         if (location.hash) { history.replaceState(null, '', location.pathname + location.search); }
-        window.scrollTo(0, 0);
-        window.addEventListener('load', function () { window.scrollTo(0, 0); });
+        function toTop() { window.scrollTo(0, 0); document.body.scrollTop = 0; }
+        toTop();
+        window.addEventListener('load', toTop);
+        if (window.top === window) { document.body.tabIndex = -1; document.body.focus({ preventScroll: true }); }
     </script>
 """
 

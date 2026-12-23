@@ -526,6 +526,34 @@ class TestPageOpensAtTheTop(unittest.TestCase):
         self.assertIn("scrollTo(0, 0)", tail)
         self.assertLess(html.index("<script>"), html.index("</body>"))
 
+    def test_body_scrolls_instead_of_the_window_so_no_script_is_needed(self):
+        """편집기 미리보기는 페이지 안 스크립트를 막고, 첫 제목 자리와 갱신 전 창 위치로 스스로 옮긴다(DASH-TOP-1).
+
+        `html` 이 넘침을 숨기면 `body` 의 스크롤이 창으로 넘어가지 않는다 — 되살릴 창 위치가 없고, 다시 그린 `body` 는 맨 위다.
+        """
+        html = render(cs(session_id="DEMO-1"))
+        style = html[html.index("<style>"):html.index("</style>")]
+
+        def rule(selector):
+            return re.search(r"\n        " + re.escape(selector) + r" \{(.*?)\}", style, re.S).group(1)
+
+        self.assertIn("overflow: hidden", rule("html"))
+        self.assertIn("height: 100%", rule("html"))
+        self.assertRegex(rule("body"), r"(?<!-)height: 100vh")      # 높이가 묶여야 body 안에서 스크롤된다
+        self.assertRegex(rule("body"), r"height: 100vh;\s*height: 100dvh;")  # 휴대폰 주소창 뒤로 끝줄이 숨지 않게
+        self.assertIn("overflow-y: auto", rule("body"))
+        printed = re.search(r"@media print \{\s*html, body \{(.*?)\}", style, re.S).group(1)
+        self.assertIn("height: auto", printed)                      # 인쇄가 한 쪽으로 잘리지 않게
+        self.assertIn("overflow: visible", printed)
+
+    def test_script_also_resets_body_and_takes_focus_only_in_its_own_window(self):
+        html = render(cs(session_id="DEMO-1"))
+        script = html[html.index("<script>"):html.index("</script>")]
+        self.assertIn("document.body.scrollTop = 0", script)
+        # 편집기 미리보기는 틀 안이다 — 갱신될 때마다 편집 중인 커서를 뺏으면 안 된다
+        self.assertRegex(script, r"if \(window\.top === window\) \{[^}]*document\.body\.focus\(")
+        self.assertEqual(script.count(".focus("), 1)
+
 
 class TestLongHeaderValues(unittest.TestCase):
     """머리 칸의 긴 「다음 행동」·「Gate 상태」는 앞부분만 보이고 전문은 접는다 (2026-11-11).

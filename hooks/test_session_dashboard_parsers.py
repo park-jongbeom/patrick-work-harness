@@ -1013,6 +1013,86 @@ class TestParsePlanProgress(unittest.TestCase):
         for topic in ("단일 1/1", "범위 5/3", "숫자 없음", ""):
             self.assertIsNone(sdp.parse_plan_progress(_PLAN_CHECKBOX, "", topic)["chain"], topic)
 
+    def details(self, body, sid=""):
+        return sdp.parse_plan_progress(f"# 계획\n\n## Phase 1 — 가\n\n{body}\n\n## Phase 2 — 나\n", sid)["phases"][0]
+
+    def test_goal_is_the_first_sentence_of_the_paragraph_under_the_heading(self):
+        for body, want in (
+            ("게시판을 **공개**한다. 글쓰기는 `늘리지` 않는다.\n연 이유: 있음.\n\n둘째 문단.", "게시판을 공개한다."),
+            ("v2.6.0 과 index.html 을 고친다. 뒤 문장.", "v2.6.0 과 index.html 을 고친다."),
+            ("한 문장이\n두 줄에 걸친다. 다음.", "한 문장이 두 줄에 걸친다."),
+            ("마침표 없는 문단", "마침표 없는 문단"),
+            ("> 하네스 안내 문장이다. `/gate-e` 가 붙인다.\n> 둘째 줄.\n\n진짜 목표다. 뒤.", "진짜 목표다."),   # 인용은 건너뛴다
+            ("> 하네스 안내 문장이다.\n\n| 세션 | 제목 |\n|---|---|\n| A-1 | 가 |\n\n표 뒤 문단이다.", ""),   # 표가 먼저면 비운다
+            ("- 목록이 먼저\n\n문단.", ""),
+            ("1. 신청\n2. 공문", ""),
+            ("### 결정\n\n문단.", ""),
+            ("**Phase 1 완료 기준**:\n1. 신청", ""),                                                    # 목록의 이름표
+            ("```\n코드 안 문장이다.\n```\n", ""),
+            ("공개한다. 할 일은 다음과 같다:\n- 하나", "공개한다."),                                       # 이름표가 뒤에 붙은 문단
+            ("<!-- 안내\n주석이다. -->\n\n목표다. 뒤.", "목표다."),
+            ("***\n\n가로줄 뒤 문단.", ""),
+            ("", ""),
+        ):
+            self.assertEqual(self.details(body)["goal"], want, body)
+        long = self.details("가" * 200)["goal"]
+        self.assertEqual((len(long), long[-1]), (120, "…"))
+
+    def test_criteria_keep_their_text_and_state(self):
+        one = self.details("- [x] **앱** 뼈대 — `GET /healthz`\n* [ ] 색인 확인\n- [X] 대문자\n\n```\n- [ ] 코드 안\n```")
+        self.assertEqual(one["criteria"], [(True, "앱 뼈대 — GET /healthz"), (False, "색인 확인"), (True, "대문자")])
+        self.assertEqual((one["criteria_done"], one["criteria_total"]), (2, 3))
+        self.assertEqual(len(self.details("- [ ] " + "가" * 300)["criteria"][0][1]), 160)
+
+    def test_criterion_pattern_is_the_one_the_lane_card_reads(self):
+        # 레인 카드(`criteria()`)와 대시보드가 같은 기준을 다른 글로 보이면 안 된다 — 두 파일이 같은 식을 따로 갖는다
+        spec = importlib.util.spec_from_file_location("lane_card", os.path.join(os.path.dirname(__file__), "lane_card.py"))
+        lane_card = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lane_card)
+        self.assertEqual(sdp._CHECKBOX.pattern, lane_card.CRITERION.pattern)
+        self.assertEqual(sdp._CHECKBOX.flags, lane_card.CRITERION.flags)
+
+    def test_recent_sessions_are_the_three_newest_rows(self):
+        head = "| Session ID | 제목 | Gate | 산출물 |\n|---|---|---|---|\n"
+        rows = ("| A-1 | 날짜 없음 | ✅E | - |\n"
+                "| A-2 | 옛 것 | ✅E (2026-11-01) | - |\n"
+                "| A-3 | **셋째** | ✅E (2026-11-20) | 2026-11-19 |\n"
+                "| A-4 | 같은 날 앞 | ⏹ 이관 종료 (2026-11-22) | - |\n"
+                "| A-5 | 같은 날 뒤 | 예정 | 2026-11-22 |\n")
+        self.assertEqual(self.details(head + rows)["recent"], [
+            {"id": "A-5", "title": "같은 날 뒤", "mark": "", "date": "2026-11-22"},
+            {"id": "A-4", "title": "같은 날 앞", "mark": "⏹", "date": "2026-11-22"},
+            {"id": "A-3", "title": "셋째", "mark": "✅", "date": "2026-11-20"},
+        ])
+        self.assertEqual(self.details(head)["recent"], [])
+        self.assertEqual(self.details("| Session ID |\n|---|\n| A-1 |\n")["recent"],                    # 칸이 하나뿐인 행
+                         [{"id": "A-1", "title": "", "mark": "", "date": ""}])
+
+    def test_recent_mark_is_done_only_for_a_finished_row(self):
+        head = "| Session ID | 제목 | Gate |\n|---|---|---|\n"
+        one = self.details(head + "| A-1 | 가 | A ✅ · B ✅ · C ⏳ (2026-11-02) |\n| A-2 | 나 | ✅ E (2026-11-01) |\n")
+        self.assertEqual([r["mark"] for r in one["recent"]], ["⏳", "✅"])      # Gate 마다의 ✅ 는 끝난 세션이 아니다
+        self.assertEqual(one["rows_done"], 1)
+
+    def test_planned_dates_do_not_push_real_sessions_out_of_recent(self):
+        head = "| Session ID | 제목 | Gate |\n|---|---|---|\n"
+        rows = "| A-1 | 가 2026-11-30 까지 | 예정 |\n| A-2 | 나 | 예정 (2999-01-01) |\n| A-3 | 다 | ✅E (2026-11-20) |\n"
+        recent = self.details(head + rows)["recent"]
+        self.assertEqual((recent[0]["id"], recent[0]["date"]), ("A-3", "2026-11-20"))
+        self.assertEqual([r["date"] for r in recent[1:]], ["", ""])              # 제목의 기한·앞날은 기록한 날이 아니다
+
+    def test_a_failure_in_the_display_values_keeps_the_counts(self):
+        # 자율 레인의 목표 판정(`lane_card.loop_verdict`)이 같은 값을 쓴다 — 화면용 값이 죽어도 Phase 가 사라지면 안 된다
+        import unittest.mock as um
+        want = sdp.parse_plan_progress(_PLAN_CHECKBOX, "S-261122-08")
+        with um.patch.object(sdp, "_phase_goal", side_effect=RuntimeError):
+            got = sdp.parse_plan_progress(_PLAN_CHECKBOX, "S-261122-08")
+        self.assertTrue(got["present"])
+        for a, b in zip(got["phases"], want["phases"]):
+            self.assertEqual((a["goal"], a["criteria"], a["recent"]), ("", [], []))
+            for key in ("num", "title", "criteria_done", "criteria_total", "rows_done", "rows_total", "has_current"):
+                self.assertEqual(a[key], b[key], key)
+
     def test_failure_is_not_present(self):
         import unittest.mock as um
         with um.patch.object(sdp, "split_table_cells", side_effect=RuntimeError):

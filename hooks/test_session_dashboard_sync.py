@@ -371,10 +371,11 @@ class TestSyncedPageShowsPlanProgress(unittest.TestCase):
         self.assertLess(html.index('class="progress-panel"'), html.index("<header>"))
         self.assertIn("Phase 1 / 3 · 기반", body)
         self.assertIn("4 / 5 · 80%", body)
-        self.assertIn("✅E 2 · 그 밖 1", body)
+        self.assertIn("전체 4 / 5 · 80%", body)
+        self.assertIn("기준 4/5 · 세션 3(끝 2)", body)
         self.assertIn("학습 &lt;모델&gt; &amp; 확장", body)               # 계획 글은 이스케이프한다
         self.assertNotIn("추정", body)
-        self.assertRegex(body, r'progress-chip now">⏳ 1 기반')
+        self.assertRegex(body, r'<details class="progress-phase now" open>\s*<summary>⏳ <strong>1 기반')
 
     def test_guessed_phase_says_it_is_a_guess_and_why(self):
         body = self.panel(self.sync(self.TIER1, _PLAN_DOC.format(sid="S-261101-03")))
@@ -390,6 +391,81 @@ class TestSyncedPageShowsPlanProgress(unittest.TestCase):
         # 세션 행도 체크박스도 없으면 지금 Phase 를 짚지 않는다(-a 의 규칙)
         lost = self.panel(self.sync(self.TIER1, "## Phase 1 — 착수\n\n1. 신청\n\n## Phase 2 — 생산\n"))
         self.assertIn("Phase 2개 — 지금 Phase 를 찾지 못함", lost)
+
+    PHASES = ("# 계획\n\n## Phase 1 — 첫 버전\n\n외부에 공개한다. 뒤 문장.\n\n- [x] 앱 뼈대\n\n"
+              "| Session ID | 제목 | Gate |\n|---|---|---|\n| OLD-1 | 뼈대 | ✅E (2026-11-01) |\n\n"
+              "## Phase 2 — 유입 (2026-12-17 X-1 Gate A 로 신설 — 사용자 승인)\n\n사람이 들어오게 한다.\n\n"
+              "- [x] 주소 하나\n- [ ] 색인 확인\n\n"
+              "| Session ID | 제목 | Gate |\n|---|---|---|\n| HSA-FIXTURE-1 | 지금 작업 | A (2026-12-20) |\n"
+              "| NEW-1 | 검색 등록 | ✅E (2026-12-17) |\n\n## Phase 3 — 확장 (미착수)\n")
+
+    def phase(self, body, num):
+        """Phase 한 칸의 HTML — 접기(details) 또는 접을 것이 없는 한 줄(div)."""
+        found = re.findall(r'<(details|div) class="progress-phase(?: now)?"( open)?>(.*?)</\1>', body, re.S)
+        return next((tag, bool(opened), inner) for tag, opened, inner in found if f"<strong>{num} " in inner)
+
+    def test_each_phase_shows_its_goal_and_only_the_current_one_is_open(self):
+        body = self.panel(self.sync(self.TIER1, self.PHASES))
+        self.assertIn("Phase 2 / 3 · 유입<", body)                      # 언제 만들었는지 적은 괄호는 화면에서 뺀다
+        self.assertNotIn("Gate A 로 신설", body)
+        tag, opened, one = self.phase(body, 1)
+        self.assertEqual((tag, opened), ("details", False))
+        summary = one[:one.index("</summary>")]
+        self.assertIn("외부에 공개한다.", summary)                       # 접혀 있어도 목표는 보인다
+        self.assertNotIn("뒤 문장", one)
+        self.assertNotIn("앱 뼈대", summary)
+        tag, opened, two = self.phase(body, 2)
+        self.assertEqual((tag, opened), ("details", True))
+        self.assertIn("✅ 주소 하나", two)
+        self.assertIn("☐ 색인 확인", two)
+        self.assertLess(two.index("지금 작업"), two.index("검색 등록"))   # 최근 세션은 늦은 날짜부터
+        tag, _, three = self.phase(body, 3)
+        self.assertEqual(tag, "div")                                    # 펼칠 것이 없으면 접기를 만들지 않는다
+        self.assertIn("확장 (미착수)", three)
+
+    def test_more_than_six_phases_keep_other_goals_folded(self):
+        def plan(n):
+            return "# 계획\n\n" + "".join(f"## Phase {i} — 이름{i}\n\n목표{i} 문장이다.\n\n- [{'x' if i < n else ' '}] 기준{i}\n\n"
+                                          for i in range(1, n + 1))
+        def folded_goal_is_visible(n):
+            _, opened, one = self.phase(self.panel(self.sync(self.TIER1, plan(n))), 1)
+            self.assertFalse(opened)
+            self.assertIn("목표1 문장이다.", one)
+            return "목표1 문장이다." in one[:one.index("</summary>")]
+        self.assertTrue(folded_goal_is_visible(6))
+        self.assertFalse(folded_goal_is_visible(7))
+        _, opened, last = self.phase(self.panel(self.sync(self.TIER1, plan(7))), 7)
+        self.assertTrue(opened)
+        self.assertIn("목표7 문장이다.", last[:last.index("</summary>")])   # 지금 Phase 의 목표는 늘 보인다
+
+    def test_long_criteria_lists_say_how_many_are_left_out(self):
+        plan = "## Phase 1 — 가\n\n" + "".join(f"- [ ] 기준{i:02d}\n" for i in range(1, 16))
+        body = self.panel(self.sync(self.TIER1, plan))
+        self.assertIn("기준12", body)
+        self.assertNotIn("기준13", body)
+        self.assertIn("외 3개(남은 것 3)", body)
+        # 끝난 기준이 앞에 몰려 있어도 남은 것은 늘 보인다
+        plan = "## Phase 1 — 가\n\n" + "".join(f"- [{'x' if i <= 12 else ' '}] 기준{i:02d}\n" for i in range(1, 16))
+        body = self.panel(self.sync(self.TIER1, plan))
+        for i in (13, 14, 15):
+            self.assertIn(f"☐ 기준{i}", body)
+        self.assertLess(body.index("기준01"), body.index("기준13"))     # 문서에 적힌 순서 그대로
+        self.assertIn("외 3개(모두 끝남)", body)
+
+    def test_only_origin_notes_are_dropped_from_titles(self):
+        for note, kept in (("(12/3 승인)", False), ("(2026-12-04 사용자 요청)", False), ("(2026-12-10 사용자 선택, 이 Gate A 승인으로 등록)", False),
+                           ("(미착수)", True), ("(2/3)", True), ("(2/3 완료)", True), ("(2026-12-31 마감)", True)):
+            body = self.panel(self.sync(self.TIER1, f"## Phase 1 — 이름 {note}\n\n- [ ] 하나\n"))
+            self.assertEqual(note in body, kept, note)
+
+    def test_plan_text_is_escaped_everywhere_it_is_shown(self):
+        bad = "<img src=x onerror=alert(1)>"
+        plan = (f"## Phase 1 — 이름{bad}\n\n목표{bad} 문장.\n\n- [ ] 기준{bad}\n\n"
+                f"| Session ID | 제목 | Gate |\n|---|---|---|\n| HSA-FIXTURE-1 | 세션{bad} | A |\n")
+        body = self.panel(self.sync(self.TIER1, plan))
+        self.assertNotIn("<img", body)
+        for where in ("이름", "목표", "기준", "세션"):
+            self.assertIn(where + "&lt;img src=x onerror=alert(1)&gt;", body)
 
     def test_no_panel_without_a_tier1_plan(self):
         plan = _PLAN_DOC.format(sid="HSA-FIXTURE-1")

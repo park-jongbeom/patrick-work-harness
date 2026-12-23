@@ -6,6 +6,7 @@
 """
 
 import re
+from datetime import date
 
 
 def _strip_history(text):
@@ -1053,15 +1054,23 @@ def scope_gauges(checks):
 
 _PHASE_HEAD = re.compile(r"^##[ \t]+Phase[ \t]+(\d+)\b[ \t]*[—–:\-]?[ \t]*(.*)$", re.M)
 _ANY_H2 = re.compile(r"^##[ \t]+\S", re.M)
-_CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\]", re.M)
+#: 완료 기준 한 줄 — 상태와 글. 레인 카드의 `lane_card.CRITERION` 과 같은 식이다(갈라지면 시험이 실패한다)
+_CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\][ \t]*(.*?)[ \t]*$", re.M)
 _SESSION_ID_CELL = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+")
 _DONE_MARK = re.compile(r"✅\s?E")
 _CHAIN = re.compile(r"(\d+)\s*/\s*(\d+)")
 _ROW_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+#: 문단이 아닌 줄의 머리 — 하위 제목·표·목록·번호 목록·코드 블록·가로줄
+_NOT_PROSE = re.compile(r"#{1,6}[ \t]|\||[-*+][ \t]|\d+[.)][ \t]|```|~~~|(?:-{3,}|\*{3,}|_{3,})$")
+#: 문장의 끝 — 뒤에 공백이나 글의 끝이 온다. 앞이 숫자면(「1. 」) 끝이 아니다
+_SENTENCE = re.compile(r".+?(?<!\d)[.!?](?=\s|$)")
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_ROW_MARK = re.compile("[⏹⏸⏳🟡]")
+GOAL_CHARS, CRITERION_CHARS, ROW_TITLE_CHARS, RECENT_ROWS = 120, 160, 80, 3
 
 
 def parse_plan_progress(plan_text, session_id="", work_topic=""):
-    """계획 문서 글 → Phase 위치·완료 기준·세션 행 수와 나눈 회차.
+    """계획 문서 글 → Phase 위치·완료 기준·세션 행 수·목표와 최근 세션, 나눈 회차.
 
     지금 Phase 는 ① 지금 세션 ID 가 든 절 ② 없으면 세션 행의 가장 최근 날짜가 가장 늦은 Phase(같으면 뒤 자리, 날짜가
     하나도 없으면 마지막 자리 — 세션 행은 끝날 때 붙는다, 추정)
@@ -1072,6 +1081,63 @@ def parse_plan_progress(plan_text, session_id="", work_topic=""):
         return _parse_plan_progress(plan_text or "", (session_id or "").strip(), work_topic or "")
     except Exception:
         return {"present": False}
+
+
+def _clip(text, limit):
+    text = _strip_md(text)
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _phase_goal(lines):
+    """Phase 제목 바로 아래 첫 문단의 첫 문장. 표·목록이 먼저면 목표를 적지 않은 문서라 비운다.
+
+    인용(`>`) 문단과 주석은 건너뛴다 — 실제 문서에서 인용은 하네스가 적은 표 쓰는 법이었다. `:` 로 끝나면 목록의 이름표다.
+    """
+    prose = []
+    for line in (ln.strip() for ln in _COMMENT.sub("", "\n".join(lines)).split("\n")):
+        if line and not line.startswith(">"):
+            if _NOT_PROSE.match(line):
+                break
+            prose.append(line)
+        elif prose:
+            break
+    whole = _strip_md(" ".join(prose))
+    found = _SENTENCE.match(whole)
+    first = found.group(0) if found else whole
+    return "" if first.endswith((":", "：")) else _clip(first, GOAL_CHARS)
+
+
+def _recent_rows(rows):
+    """가장 늦은 날짜가 적힌 세션 행부터 — 같은 날이면 뒤에 적힌 행, 날짜 없는 행은 맨 끝.
+
+    제목 칸의 날짜와 앞날은 기한이라 읽지 않는다. ✅ 는 끝난 행(`✅E`)에만 — `A ✅ · B ✅ · C 진행` 은 아직 진행 중이다.
+    """
+    today = date.today().isoformat()
+    dated = [(max((d for d in _ROW_DATE.findall(" ".join(r[2:])) if d <= today), default=""), i, r) for i, r in enumerate(rows)]
+    out = []
+    for day, _, cells in sorted(dated, key=lambda d: d[:2], reverse=True)[:RECENT_ROWS]:
+        status = " ".join(cells[2:])
+        mark = _DONE_MARK.search(status) or _ROW_MARK.search(status)
+        out.append({
+            "id": _strip_md(cells[0]),
+            "title": _clip(cells[1], ROW_TITLE_CHARS) if len(cells) > 1 else "",
+            "mark": mark.group(0)[0] if mark else "",
+            "date": day,
+        })
+    return out
+
+
+def _phase_details(lines, boxes, rows):
+    """화면에만 쓰는 값 — 목표·기준 글·최근 세션. 여기서 난 오류는 빈 값으로 막는다: 같은 파서를 쓰는 자율 레인의
+    목표 판정(`lane_card.loop_verdict`)이 화면용 값 때문에 「Phase 없음」으로 멈추면 안 된다."""
+    try:
+        return {
+            "goal": _phase_goal(lines),
+            "criteria": [(state in "xX", _clip(label, CRITERION_CHARS)) for state, label in boxes],
+            "recent": _recent_rows(rows),
+        }
+    except Exception:
+        return {"goal": "", "criteria": [], "recent": []}
 
 
 def _parse_plan_progress(text, session_id, work_topic):
@@ -1100,12 +1166,13 @@ def _parse_plan_progress(text, session_id, work_topic):
         phases.append({
             "num": int(m.group(1)),
             "title": _strip_md(m.group(2)),
-            "criteria_done": sum(1 for c in boxes if c in "xX"),
+            "criteria_done": sum(1 for state, _ in boxes if state in "xX"),
             "criteria_total": len(boxes),
             "rows_done": sum(1 for r in rows if any(_DONE_MARK.search(c) for c in r[1:])),
             "rows_total": len(rows),
             "has_current": bool(session_id) and (session_id in ids
                                                  or re.search(rf"(?<![\w-]){re.escape(session_id)}(?![\w-])", body) is not None),
+            **_phase_details(live, boxes, rows),
         })
     current, how = None, None
     for i, p in enumerate(phases):
