@@ -521,6 +521,35 @@ class TestSplitFormat(LaneGuardCase):
         self.assertAsked(self.edit("config/app.yml"), "config/app.yml")
 
 
+class TestReasonAfterNone(LaneGuardCase):
+    """「멈춤 트리거: 없음 — 이유」 계획의 Gate E (LANE-NONE-REASON-1). 이유 글의 뜻은 읽지 않으므로 경로 검사가 마지막 막이다."""
+
+    def set_reasoned_plan(self, files, reason):
+        self.set_split_plan(files)
+        with open(os.path.join(self.repo, "CURRENT_SESSION.md"), encoding="utf-8") as f:
+            doc = f.read()
+        self.assertIn("- **멈춤 트리거**: 없음\n", doc)
+        self.write("CURRENT_SESSION.md", doc.replace("- **멈춤 트리거**: 없음\n", f"- **멈춤 트리거**: 없음 — {reason}\n"))
+
+    def test_the_plan_that_was_stopped_passes(self):
+        """2026-12-15 에 Gate E 에서 멈춘 계획의 칸 글 그대로."""
+        self.implement()
+        self.set_reasoned_plan(PLANNED, "변경 파일 2개(web/ 아래, 멈춤 범주 경로 아님 · lane-scope-guard.py:50-66 대조) · 줄 2줄")
+        rc, out = result = self.gate_e()
+        self.assertPassed(result)
+        self.assertIn("자율 레인 범위 확인 통과", out["systemMessage"])
+
+    def test_stop_paths_are_denied_whatever_the_reason_says(self):
+        self.implement()
+        stops = ["migrations/001.sql", ".env.local", ".claude/settings.json"]
+        for path in stops:
+            self.write(path, "x\n")
+        self.set_reasoned_plan(PLANNED + stops, "단, 표와 설정을 고친다")
+        result = self.gate_e()
+        for path in stops:
+            self.assertDenied(result, f"멈춤 범주 경로 변경: {path}")
+
+
 TARGET = [gate_a_call(), user("자율 레인 승인: Phase 3 까지")]
 
 

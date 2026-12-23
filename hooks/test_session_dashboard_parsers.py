@@ -881,6 +881,45 @@ class TestParseLaneDecisionSplit(unittest.TestCase):
         self.assertTrue(any("수락 명령" in r for r in d["reasons"]))
 
 
+class TestReasonAfterNone(unittest.TestCase):
+    """트리거 칸의 「없음」 뒤에 이유를 붙여도 「없음」이다 (LANE-NONE-REASON-1, 2026-12-23).
+
+    왜: 「없음 — 변경 파일 2개…」라고 적은 자율 계획이 승인·구현·검증을 마친 뒤 Gate E 에서 멈췄다.
+    """
+
+    NONE = ("없음", "없음.", "없음 — 변경 파일 2개(web/ 아래, 멈춤 범주 경로 아님) · 줄 2줄", "없음—경로 대조함",
+            "없음 – 경로 대조함", "없음 (경로 대조함)", "없음(경로 대조함)", "없음（경로 대조함）",
+            "없음. (경로 대조함)", "**없음** — 경로 대조함", "`없음` — `src/` 만", "없음\n  (경로 대조함)")
+    NOT_NONE = ("", "없다", "해당 없음", "없음이 아님", "없음으로 볼 수 없음", "없음 스키마 변경", "없음, 단 배포", "없음: 배포",
+                "없음 · 배포", "없음 - 배포", "없음\n  - 스키마 변경", "없음\n  * 스키마 변경", "수락 명령 없음 — 사람이 본다", "스키마 — migrations/002.sql", "스키마 (없음)")
+
+    @staticmethod
+    def read(label, value):
+        doc = _LANE_SPLIT_DOC if label == "멈춤 트리거" else _LANE_DOC
+        return sdp.parse_lane_decision(doc.replace(f"- **{label}**: 없음", f"- **{label}**: {value}"))
+
+    def test_reason_after_none_is_autonomous(self):
+        for label in ("멈춤 트리거", "걸린 트리거"):
+            for value in self.NONE:
+                with self.subTest(label=label, value=value):
+                    d = self.read(label, value)
+                    self.assertEqual((d["lane"], d["reasons"]), ("자율", []))
+
+    def test_anything_else_is_still_review(self):
+        for label in ("멈춤 트리거", "걸린 트리거"):
+            for value in self.NOT_NONE:
+                with self.subTest(label=label, value=value):
+                    d = self.read(label, value)
+                    self.assertEqual(d["lane"], "검토")
+                    self.assertEqual(len(d["reasons"]), 1)
+                    self.assertTrue(d["reasons"][0].startswith(f"{label}: "), d["reasons"])
+
+    def test_review_lane_stays_review(self):
+        d = sdp.parse_lane_decision(_LANE_SPLIT_DOC.replace("- **레인**: 자율", "- **레인**: 검토").replace(
+            "- **멈춤 트리거**: 없음", "- **멈춤 트리거**: 없음 — 경로 대조함"))
+        self.assertEqual(d["lane"], "검토")
+
+
 #: plan_tier 1 계획 문서 꼴 — 이 서버의 실제 문서 두 개에서 머리·표·완료 기준 모양만 옮겼다(이름은 일반 글자)
 _PLAN_CHECKBOX = """# 실행 계획
 

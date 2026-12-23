@@ -848,6 +848,9 @@ def _parse_plan_verification(content):
 #: — 엔진 린트가 그 예시를 이 함수로 읽어 확인한다. 새 형식(LANE-LOOP-1-c, 2026-11-24): 스킬은 `멈춤 트리거`·
 #: `표시 트리거` 를 가르친다. 옛 형식(`걸린 트리거`)도 `parse_lane_decision` 이 그대로 읽는다 — 옛 스킬 사본용.
 LANE_LABELS = ("레인", "멈춤 트리거", "표시 트리거", "기준 커밋", "수락 명령")
+#: 걸린·멈춤 트리거 칸의 「없음」 — 뒤에 줄표나 괄호로 이유를 붙여도 된다(LANE-NONE-REASON-1). 짧은 하이픈은 받지 않는다:
+#: `_labeled_items` 가 들여쓴 줄을 이어 붙여, 「없음」 아래의 목록 `- 스키마 변경` 이 이유로 읽힌다.
+_NONE_CELL = re.compile(r"없음\.?(?:\s*[—–(（].*)?")
 
 
 def gate_d_recorded(content):
@@ -896,7 +899,7 @@ def parse_lane_decision(content):
             "triggers": str, "base_commit": str, "acceptance": [명령…], "files": [경로…],
             "split": bool, "stop_triggers": str, "flag_triggers": str}`
 
-    새 형식(LANE-LOOP-1-a, 2026-11-23): `멈춤 트리거` 라벨이 있으면 그 칸이 「없음」이어야 자율이고,
+    새 형식(LANE-LOOP-1-a, 2026-11-23): `멈춤 트리거` 라벨이 있으면 그 칸이 「없음」(뒤의 이유는 `_NONE_CELL`)이어야 자율이고,
     `표시 트리거` 는 막지 않고 돌려주기만 한다(`split: True`). 라벨이 없으면 옛 형식 — `걸린 트리거` 가
     「없음」이어야 한다. 두 라벨이 섞이면 검토다.
 
@@ -939,9 +942,9 @@ def _parse_lane_decision(content, out):
     if out["split"]:
         if "걸린 트리거" in items:
             reasons.append("옛 라벨(걸린 트리거)과 새 라벨(멈춤 트리거)이 섞임")
-        if not re.fullmatch(r"없음\.?", out["stop_triggers"]):
+        if not _NONE_CELL.fullmatch(out["stop_triggers"]):
             reasons.append(f"멈춤 트리거: {out['stop_triggers'] or '(비어 있음)'}")
-    elif not re.fullmatch(r"없음\.?", out["triggers"]):
+    elif not _NONE_CELL.fullmatch(out["triggers"]):
         reasons.append(f"걸린 트리거: {out['triggers'] or '(비어 있음)'}")
     if re.fullmatch(r"[0-9a-f]{7,40}", base):
         out["base_commit"] = base
