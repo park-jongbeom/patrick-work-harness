@@ -16,6 +16,9 @@ Gate B 는 영역에 맞는 항목만 켠다(`skills/gate-b/CHECKLIST.md`). 영�
 마지막 줄 「보조 스킬 —」은 맞은 영역에 쓸 수 있는 설치된 외부 스킬이다(`companion_skills.py`, COMPANION-SKILL-1). 없으면 찍지 않는다.
 Gate B 가 손으로 더한 영역은 `--add` 로 넘겨야 그 영역의 스킬이 나온다 — 웹·백엔드는 선언이 없으면 경로로 고르지 못한다.
 
+모델이 그 줄을 블록에 옮기지 않으면 Gate C·D 가 스킬을 부르지 못한다. 그래서 블록을 쓴 뒤에 도는 `gate_b_trigger.py` 가
+`fill_companions` 로 빠진 줄을 문서에 넣는다(COMPANION-LINE-1). 이 스크립트를 직접 돌리면 읽기만 한다.
+
 맞춤은 fnmatch 다(`*` 가 `/` 도 넘는다). `**/` 로 시작하는 패턴은 최상위 파일에도 맞게 앞을 뗀 패턴으로 한 번 더 본다.
 한 파일이 여러 영역에 맞으면 모두 고른다. 선언이 없거나 선언에 빠진 영역은 경로만으로 뜻이 분명한 것(DEFAULT_GLOBS)만 기본
 경로로 보고 나머지는 미분류로 남긴다 — 백엔드·웹·배치·CLI·AI 는 경로로 가를 수 없다.
@@ -39,6 +42,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 #: `skills/gate-b/CHECKLIST.md` 의 영역 절 이름과 같다(엔진 린트가 대조한다).
 AREAS = ("backend", "web", "mobile", "db", "deploy", "batch", "cli", "ai", "docs")
+#: 점검표 항목 ID 의 머리글자 → 영역(엔진 린트가 대조한다). 공통 축 C 는 영역이 아니다.
+ROW_AREAS = {"B": "backend", "W": "web", "M": "mobile", "D": "db", "I": "deploy", "J": "batch", "K": "cli", "L": "ai", "DOC": "docs"}
 #: 선언이 없을 때만 쓰는, 경로만으로 뜻이 분명한 영역.
 DEFAULT_GLOBS = {
     "docs": ("*.md", "docs/**"),
@@ -105,16 +110,33 @@ def _short(files, limit=2):
     return head + (f" 외 {len(files) - limit}" if len(files) > limit else "")
 
 
+def _companions(areas, project, without=()):
+    from companion_skills import lines
+
+    own = _vault_parser()(project, "companion_skills") or {}
+    unknown = [a for a in own if a not in ("common", *AREAS)]
+    return lines(areas, project, own, without=without) + (
+        ["companion_skills 의 모르는 영역 이름 — " + ", ".join(unknown)] if unknown else [])
+
+
 def companions(areas, project):
     """맞은 영역의 보조 스킬 줄. 여기가 고장 나도 영역 줄은 그대로 나와야 해서 따로 감싼다."""
     try:
-        from companion_skills import lines
-        own = _vault_parser()(project, "companion_skills") or {}
-        unknown = [a for a in own if a not in ("common", *AREAS)]
-        return lines(areas, project, own) + (
-            ["companion_skills 의 모르는 영역 이름 — " + ", ".join(unknown)] if unknown else [])
+        return _companions(areas, project)
     except Exception as e:
         return [f"보조 스킬 확인 못 함 — {type(e).__name__}: {e}"]
+
+
+def _matched(files, project):
+    """변경 파일 → (맞은 영역 → 파일들, 미분류 파일들, 기준 이름, 기본 경로로 본 영역들, 모르는 영역 이름들)."""
+    own, unknown = declared(project)
+    if own is None:
+        areas, source, fallback_areas = DEFAULT_GLOBS, "기본 경로", set()
+    else:
+        # 선언하지 않은 영역은 기본 경로로 본다 — 웹만 선언한 프로젝트에 나중에 생긴 마이그레이션이 미분류로 빠지지 않게
+        fallback_areas = set(DEFAULT_GLOBS) - set(own)
+        areas, source = {**{a: DEFAULT_GLOBS[a] for a in fallback_areas}, **own}, "선언"
+    return (*classify(files, areas), source, fallback_areas, unknown)
 
 
 def report(content, project, added=()):
@@ -124,14 +146,7 @@ def report(content, project, added=()):
         if not has_section:
             return ["판정 불가 — 세션 문서의 Gate A 블록에 변경 파일 절이 없음(계획을 문서에 쓴 뒤 다시 돌린다)"]
         return ["판정 불가 — 변경 파일 목록을 읽지 못함"]
-    own, unknown = declared(project)
-    if own is None:
-        areas, source, fallback_areas = DEFAULT_GLOBS, "기본 경로", set()
-    else:
-        # 선언하지 않은 영역은 기본 경로로 본다 — 웹만 선언한 프로젝트에 나중에 생긴 마이그레이션이 미분류로 빠지지 않게
-        fallback_areas = set(DEFAULT_GLOBS) - set(own)
-        areas, source = {**{a: DEFAULT_GLOBS[a] for a in fallback_areas}, **own}, "선언"
-    hit, unmatched = classify(files, areas)
+    hit, unmatched, source, fallback_areas, unknown = _matched(files, project)
     lines = []
     if hit:
         fallback = [a for a in hit if a in fallback_areas]
@@ -147,6 +162,98 @@ def report(content, project, added=()):
     if unknown:
         lines.append("모르는 영역 이름 — " + ", ".join(unknown) + " (쓸 수 있는 이름: " + ", ".join(AREAS) + ")")
     return lines + companions([a for a in AREAS if a in hit or a in added], project)
+
+
+#: 블록에 이미 있는 보조 스킬 줄 — 줄 머리(목록 기호·굵게 표시 뒤)의 「보조 스킬 —」·「보조 스킬: 없음」. 옮겨 적은 오류 줄(「보조 스킬 확인 못 함」)과
+#: 표 안에서 이 낱말을 말하는 것은 세지 않는다.
+COMPANION_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?보조 스킬(?:\*\*)?[ \t]*(?:\([^)\n]*\)[ \t]*)?(?:[:：—–-]|없음)", re.MULTILINE)
+TABLE_ROW = re.compile(r"^[ \t]*\|[^\n]*", re.MULTILINE)
+AREA_SECTION = re.compile(r"^###[ \t]+검증 영역[^\n]*\n(.*?)(?=^###?[ \t]|\Z)", re.MULTILINE | re.DOTALL)
+GATE_A_HEADING = re.compile(r"^##[ \t]+Gate A", re.MULTILINE)
+CODE_FENCE = re.compile(r"^[ \t]*(?:```|~~~)", re.MULTILINE)
+NAME = r"[\w.-]+(?::[\w.-]+)*"
+
+
+def _named(prose, label):
+    """「뺀 영역: 이름 — 이유 · 이름 — 이유 / 더한 영역: …」 에서 `label` 뒤의 이름들. 문장이나 이유 글 속의 이름은 읽지 않는다 —
+    「없음. web 은 더하지 않음 — 이유」는 뺀 것이 없다는 글이다."""
+    names = []
+    for rest in re.findall(label + r"(?:\*\*)?[ \t]*[:：—–](?:\*\*)?(?=([^\n]*))", prose):
+        rest = re.split(r"(?:뺀|더한) (?:영역|보조 스킬)", rest, maxsplit=1)[0]
+        rest = re.sub(rf"`(?!{NAME}`)[^`]*`|\([^()]*\)", "", rest).replace("`", "")     # 코드 글자와 괄호 안의 쉼표에서 자르지 않게
+        reasoned = False
+        for piece in re.split(r"[·,/]", rest):
+            name, *reason = re.split(r"[—–]|[:：]\s|\s-\s", piece, maxsplit=1)
+            name = name.strip(" \t\r*")
+            if re.fullmatch(NAME, name) and (reason or not reasoned):
+                names.append(name)
+            reasoned = reasoned or bool(reason)
+    return names
+
+
+def _missing_companions(text, project):
+    """세션 문서 → (넣을 자리, 넣을 글, 넣은 줄들). 넣을 것이 없으면 None."""
+    from fresh_review import CHECKS_SECTION, checks, verify_block
+
+    block = verify_block(text)
+    ids = [p for row in checks(text) for p in re.findall(r"(?<![A-Za-z])([A-Z]+)\d", row.get("ID", ""))]
+    prose = TABLE_ROW.sub("", block)
+    if not CHECKS_SECTION.search(block) or not ids or COMPANION_LINE.search(prose):
+        return None
+    on = set(_matched(changed_files(text)[0], project)[0]) | set(_named(prose, "더한 영역"))
+    on = on - set(_named(prose, "뺀 영역")) | {ROW_AREAS.get(p) for p in ids}
+    added = _companions([a for a in AREAS if a in on], project, _named(prose, "뺀 보조 스킬"))
+    if not any(COMPANION_LINE.match(ln) for ln in added):
+        return None
+    start, eol = text.rfind(block), "\r\n" if "\r\n" in block else "\n"
+    # 변경 파일은 첫 Gate A 에서, 블록은 마지막 Gate B 에서 읽는다 — 짝이 아닐 수 있으면 엉뚱한 곳을 고치지 않는다
+    if len(GATE_A_HEADING.findall(text[:start])) > 1 or len(CODE_FENCE.findall(text[:start])) % 2:
+        raise ValueError("어느 Gate B 블록에 넣을지 정하지 못함(앞에 Gate A 가 둘 이상이거나 코드 펜스 안) — 직접 옮겨 적는다")
+    items = "".join(f"- {ln}{eol}" for ln in added)
+    section = AREA_SECTION.search(block)
+    if not section:
+        return start + re.search(r"^###[ \t]", block, re.MULTILINE).start(), f"### 검증 영역{eol}{items}{eol}", added
+    written = section.group(1).rstrip()
+    if not written:
+        return start + section.start(1), items, added
+    return start + section.start(1) + len(written), eol + items[:-len(eol)], added
+
+
+def fill_companions(path, project):
+    """Gate B 블록에서 빠진 「보조 스킬 —」 줄을 `CURRENT_SESSION.md` 에 넣는다 → 넣은 줄 목록(넣지 않았으면 빈 목록).
+
+    왜: Gate C·D 는 화면이 아니라 블록의 줄을 읽어 외부 스킬을 부른다. 모델이 옮겨 적게 했더니 한 제품 프로젝트의 41회차 중 37회차에서
+    빠졌고, 그 줄이 필요한 14회차에서 스킬을 한 번도 부르지 않았다(COMPANION-LINE-1, 2026-12-24).
+
+    영역은 경로로 맞은 것과 「더한 영역」에서 「뺀 영역」을 빼고 켜진 항목의 영역을 더한 것이다. 줄이 이미 있으면 낡았어도 손대지 않는다. 더하기만 하고, 새 파일로 바꾸지 않고 제자리에서 쓴다 —
+    이 문서 끝에 출력을 이어 붙이는 명령(`>>`·`tee -a`)이 파일을 열고 있을 수 있다. 읽은 뒤 문서가 바뀌었거나 다 쓰지 못하면 원래
+    글로 두고 오류를 올린다. 아카이브는 고치지 않는다."""
+    if os.path.basename(path) != "CURRENT_SESSION.md":
+        return []
+    with open(path, "rb") as f:
+        raw = f.read()
+    text = raw.decode("utf-8")
+    found = _missing_companions(text, project)
+    if not found:
+        return []
+    at, new, added = found
+    at = len(text[:at].encode("utf-8"))
+    tail = new.encode("utf-8") + raw[at:]
+    with open(path, "r+b", buffering=0) as f:
+        if f.read() != raw:
+            raise OSError("읽은 뒤 문서가 바뀌었다")
+        try:
+            f.seek(at)
+            if f.write(tail) != len(tail):
+                raise OSError("문서를 다 쓰지 못했다")
+        except BaseException:
+            f.seek(0)
+            left = raw
+            while left:
+                left = left[f.write(left):]
+            f.truncate(len(raw))
+            raise
+    return added
 
 
 def _args(argv):

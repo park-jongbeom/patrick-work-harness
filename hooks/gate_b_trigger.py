@@ -15,6 +15,10 @@
 gate-b Step 3 이 같은 기준을 모델이 적용하게 한다. 변경 파일 절 자체가 없으면 계획을 문서에 쓰기 전에 돌린 것이라
 다시 돌리라고 적는다(실행 353회 중 28회, 2026-12-15).
 
+쓰는 것: Gate B 블록에 「보조 스킬 —」 줄이 없으면 문서에 넣고 표준 오류로 알린다(`gate_areas.fill_companions`, COMPANION-LINE-1). 블록을
+쓴 바로 뒤에 도는 스크립트라 여기서 한다. 문서를 먼저 고치고 판정을 찍는다 — 판정을 먼저 찍으면, 출력을 같은 문서에 이어 붙이는
+명령(`tee -a`)이 붙인 판정 줄을 옛 내용으로 덮을 수 있다. 표준 출력은 판정 한 줄뿐이다.
+
 사용:
   python3 gate_b_trigger.py [CURRENT_SESSION.md 경로]
 """
@@ -25,8 +29,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 PATH_RULES = (
     ("데이터", re.compile(r"(^|/)(migrations?|alembic|flyway|prisma|db/schema|schema)(/|\.)|\.sql$", re.I)),
@@ -113,15 +118,26 @@ def verdict(content):
     return {"state": "발동" if reasons else "미발동", "reasons": reasons, "files": len(files)}
 
 
+def _fill_companions(path):
+    """블록에서 빠진 보조 스킬 줄을 넣고 표준 오류에 찍을 줄 목록을 돌려준다. 고장 나도 판정은 나와야 한다."""
+    try:
+        from gate_areas import fill_companions
+        project = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.abspath(path))
+        return [f"블록에 넣음 — {ln}" for ln in fill_companions(path, project)]
+    except Exception as e:
+        return [f"보조 스킬 줄을 넣지 못함 — {type(e).__name__}: {e}"]
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     path = (argv[0] if argv else "") or os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or ".", "CURRENT_SESSION.md")
     try:
         with open(path, encoding="utf-8") as f:
             result = verdict(f.read())
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         print(f"판정 불가 — 읽지 못함: {path}")
         return 0
+    notices = _fill_companions(path)
     if result["state"] == "발동":
         print("발동 — " + " · ".join(result["reasons"]))
     elif result["state"] == "미발동":
@@ -130,6 +146,8 @@ def main(argv=None):
         print("판정 불가 — 세션 문서의 Gate A 블록에 변경 파일 절이 없음(계획을 문서에 쓴 뒤 다시 돌린다)")
     else:
         print("판정 불가 — 변경 파일 목록을 읽지 못함")
+    for line in notices:
+        print(line, file=sys.stderr)
     return 0
 
 

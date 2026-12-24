@@ -79,7 +79,7 @@ patrick-work-harness/
 
 | File | Role |
 |------|------|
-| `gate_b_trigger.py` | 되돌리기 어려운 변경 판정(Gate B Step 3) |
+| `gate_b_trigger.py` | 되돌리기 어려운 변경 판정(Gate B Step 3). Gate B 블록에 「보조 스킬 —」 줄이 없으면 세션 문서에 넣는다 |
 | `gate_areas.py` | 계획의 변경 파일 → 검증 영역(`verify_areas` 선언·기본 경로, Gate B Step 0) |
 | `companion_skills.py` | 설치된 외부 스킬 가운데 맞은 영역의 것 → 「보조 스킬 —」 줄(`gate_areas.py` 가 찍는다) |
 | `fresh_review.py` | Gate B 새 문맥 검토 준비(되돌리기 어려움·● 항목·R) |

@@ -15,7 +15,7 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" "${CURRENT_SESSION_FILE
 - An area the script matched stays on unless you write why it does not apply.
 - Add an area the paths cannot show (a front-end file that handles auth tokens → `backend` B1) with a one-line reason, then run the script again with `--add <area>` at the end: its 「보조 스킬 —」 line covers the added area too.
 - 미분류 files get the common axes only, unless you add an area.
-- A 「보조 스킬 —」 line names installed outside skills that fit these areas, each with when to call it. Copy it into the block as printed — Gate C and Gate D read it there, not here. Take a skill out only with a reason. No line → none is installed for these areas; do not suggest one.
+- A 「보조 스킬 —」 line names installed outside skills that fit these areas, each with when to call it. Copy it into the block as printed — Gate C and Gate D read it there, not here. Take a skill out only with a reason, on its own line: `- 뺀 보조 스킬: <name> — <reason>`. No line → none is installed for these areas; do not suggest one.
 
 ## Step 1. Turn on checks
 
@@ -48,6 +48,8 @@ The 검토자 cell copies the checklist's column (●, 기계, —); a condition
 ## Step 3. Hard to undo?
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_b_trigger.py" "${CURRENT_SESSION_FILE}"` and add its line under `### 되돌리기 판정`.
+
+A block without the 「보조 스킬 —」 line gets it here: the script writes it under `### 검증 영역`, leaves out what a 「뺀 보조 스킬」·「뺀 영역」 line names, and says 「블록에 넣음 — …」 on stderr. The file has changed then — Read it again before the next edit. 「넣지 못함 — …」 → copy the line yourself.
 
 | Output | Meaning |
 |--------|---------|

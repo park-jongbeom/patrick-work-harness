@@ -4,9 +4,11 @@ import contextlib
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -210,6 +212,104 @@ class TestCommandLine(unittest.TestCase):
     def test_unreadable_list_keeps_its_own_line(self):
         doc = plan().replace("### 변경 파일\n", "### 변경 파일\n1. db/migrations/1.sql — 백틱 없음\n")
         self.assertEqual(self.run_main(self.write(doc)), (0, "판정 불가 — 변경 파일 목록을 읽지 못함"))
+
+
+class TestCompanionLine(unittest.TestCase):
+    """판정을 찍기 전에 블록에서 빠진 「보조 스킬 —」 줄을 문서에 넣는다(COMPANION-LINE-1)."""
+
+    VERDICT = "미발동 — 변경 파일 1개, 해당 없음"
+    LINE = "보조 스킬 — web-design-guidelines(Gate D W5)"
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.config = os.path.join(self.root, "설정")
+        os.makedirs(os.path.join(self.config, "skills", "web-design-guidelines"))
+        with open(os.path.join(self.config, "skills", "web-design-guidelines", "SKILL.md"), "w", encoding="utf-8") as f:
+            f.write("---\nname: web-design-guidelines\n---\n")
+        self.path = os.path.join(self.root, "CURRENT_SESSION.md")
+
+    DOC = (plan(["src/a.py"]) + "\n## Gate B — 계획 검증 (2026-12-24)\n\n### 검증 영역\n- 영역 — 없음 (기본 경로)\n\n### 검증 항목\n"
+           "| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n| W5 | 접근성 | 답 | 확인 | — |\n\n### 되돌리기 판정\n")
+    FILLED = DOC.replace("(기본 경로)\n", f"(기본 경로)\n- {LINE}\n")
+
+    def write(self, raw, path=None):
+        with open(path or self.path, "wb") as f:
+            f.write(raw if isinstance(raw, bytes) else raw.encode("utf-8"))
+
+    def read(self):
+        with open(self.path, "rb") as f:
+            return f.read().decode("utf-8")
+
+    def run_script(self, *argv, shell=None, cwd=None, **env):
+        """→ (종료 코드, 표준 출력, 표준 오류). `shell` 이면 그 글을 실제 셸로 돌린다($PY · $SCRIPT · $DOC)."""
+        env = {**{k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "PYTHONUNBUFFERED")}, "CLAUDE_CONFIG_DIR": self.config,
+               "PY": sys.executable, "SCRIPT": os.path.join(HERE, "gate_b_trigger.py"), "DOC": self.path, **env}
+        r = subprocess.run(["sh", "-c", shell] if shell else [sys.executable, env["SCRIPT"], *argv], env=env, cwd=cwd or self.root,
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
+
+    def test_stdout_stays_one_line_and_the_notice_goes_to_stderr(self):
+        self.write(self.DOC)
+        for name, env in (("기본", {}), ("cp949", {"PYTHONIOENCODING": "cp949"})):
+            with self.subTest(name):
+                self.write(self.DOC)
+                before = os.stat(self.path).st_ino
+                self.assertEqual(self.run_script(self.path, **env), (0, self.VERDICT + "\n", f"블록에 넣음 — {self.LINE}\n"))
+                self.assertEqual(self.read(), self.FILLED)
+                self.assertEqual(os.stat(self.path).st_ino, before)        # 새 파일로 바꾸지 않는다
+                self.assertEqual(self.run_script(self.path, **env), (0, self.VERDICT + "\n", ""))
+                self.assertEqual(self.read(), self.FILLED)
+
+    @unittest.skipUnless(shutil.which("sh") and shutil.which("tee"), "sh·tee 없음")
+    def test_output_appended_to_the_same_document_loses_nothing(self):
+        """실제 대화 기록의 꼴 — 출력을 같은 문서 끝에 붙이는 명령이 8번 있었다. 바꿔치기하거나 판정을 먼저 찍으면 글이 사라진다."""
+        for command in ('"$PY" "$SCRIPT" "$DOC" >> "$DOC"', '"$PY" "$SCRIPT" "$DOC" | tee -a "$DOC"'):
+            for env in ({}, {"PYTHONUNBUFFERED": "1"}):
+                with self.subTest(command, **env):
+                    self.write(self.DOC)
+                    self.assertEqual(self.run_script(shell=command, **env)[0], 0)
+                    self.assertEqual(self.read(), self.FILLED + self.VERDICT + "\n")
+
+    def test_the_document_is_fixed_before_the_verdict_is_printed(self):
+        self.write(self.DOC)
+        out, seen = io.StringIO(), []
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch("gate_areas.fill_companions", lambda *a: seen.append(out.getvalue()) or []):
+            self.assertEqual(t.main([self.path]), 0)
+        self.assertEqual(seen, [""])
+        self.assertEqual(out.getvalue(), self.VERDICT + "\n")
+
+    def test_a_failure_says_so_and_keeps_the_verdict(self):
+        self.write(self.DOC)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                mock.patch("gate_areas.fill_companions", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(t.main([self.path]), 0)
+        self.assertEqual(out.getvalue(), self.VERDICT + "\n")
+        self.assertTrue(err.getvalue().startswith("보조 스킬 줄을 넣지 못함 — PermissionError"), err.getvalue())
+
+    def test_a_document_that_is_not_utf8_cannot_be_judged(self):
+        raw = self.DOC.encode("cp949", "replace")
+        self.write(raw)
+        code, out, err = self.run_script(self.path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("판정 불가 — 읽지 못함: "), out)
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), raw)
+
+    def test_project_folder_is_the_variable_or_the_folder_of_the_document(self):
+        """다른 폴더에서 돌려도 그 프로젝트의 `companion_skills:` 를 읽는다 — `gate_areas.py` 와 같은 규칙."""
+        other = os.path.join(self.root, "다른 프로젝트")
+        for folder, name in ((self.root, "doc-side"), (other, "env-side")):
+            os.makedirs(os.path.join(folder, ".claude"), exist_ok=True)
+            with open(os.path.join(folder, ".claude", "harness-answers.yml"), "w", encoding="utf-8") as f:
+                f.write(f'companion_skills:\n  web: ["{name}"]\n')
+        for env, want in (({}, "doc-side"), ({"CLAUDE_PROJECT_DIR": other}, "env-side")):
+            with self.subTest(want):
+                self.write(self.DOC)
+                self.run_script(self.path, cwd=tempfile.gettempdir(), **env)
+                self.assertIn(f"- 보조 스킬 — {want}(Gate D web)\n", self.read())
 
 
 if __name__ == "__main__":

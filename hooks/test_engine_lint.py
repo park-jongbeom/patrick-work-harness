@@ -117,7 +117,8 @@
      영역 스크립트가 켠 영역에 점검표 절이 없으면 그 영역의 검증이 조용히 빠진다 (2026-12-18, GATE-B-VERIFY-1).
  51. 외부 스킬은 `companion_skills.py` 의 「보조 스킬 —」 줄로만 잇는다 — 아는 이름과 영역이 `COMPANIONS.md` 표와 같고, 적힌 행이 점검표의
      그 영역에 있고, gate-b·c·d 가 그 줄을 다루고, 점검표는 스킬 이름을 부르지 않는다 (2026-12-21, COMPANION-SKILL-1 — 점검표에
-     적은 「문서 검증 스킬로 돌린다」는 Gate D 가 읽지 않는 자리라, 문서 행을 켠 회차 6개에서 한 번도 불리지 않았다).
+     적은 「문서 검증 스킬로 돌린다」는 Gate D 가 읽지 않는 자리라, 문서 행을 켠 회차 6개에서 한 번도 불리지 않았다). 항목 ID 의
+     머리글자와 영역의 짝(`gate_areas.ROW_AREAS`)도 점검표와 같다 — 어긋나면 빠진 줄을 채울 때 그 영역의 스킬이 빠진다 (2026-12-24, COMPANION-LINE-1).
  52. 가드의 상태 폴더 고르기 함수 `state_dir()` 는 `STATE_DIR_HOOKS` 의 다섯 훅에 글자까지 같게 있다 — 공용 모듈 대신 각 훅에
      복사했고(사용자 선택 2026-12-22, 모듈을 못 불러오면 조용히 임시 폴더로 돌아가는 길이 하나 더 생긴다), 한 곳만 고치면 폴백이
      어긋난다 (SEC-FIX-4-b-2).
@@ -844,6 +845,8 @@ class EngineLint(unittest.TestCase):
         checklist = (gate / "gate-b" / "CHECKLIST.md").read_text(encoding="utf-8")
         rows = {area: set(re.findall(r"^\| ([A-Z]+\d+) \|", body, re.M))
                 for area, body in re.findall(r"^## ([a-z]+) —[^\n]*\n(.*?)(?=^## |\Z)", checklist, re.M | re.S)}
+        prefixes = {(re.match(r"[A-Z]+", i).group(), area) for area, ids in rows.items() if area != "common" for i in ids}
+        self.assertEqual(prefixes, set(gate_areas.ROW_AREAS.items()), "점검표의 항목 ID 머리글자와 gate_areas.ROW_AREAS 가 다르다")
         for names, area, when in companion_skills.KNOWN:
             self.assertRegex(when, r"^Gate [CD]\b", names)
             self.assertLessEqual(set(re.findall(r"\b[A-Z]+\d+\b", when)), rows[area], f"{names}: 점검표의 {area} 절에 없는 행")

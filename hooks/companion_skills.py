@@ -2,8 +2,9 @@
 """설치된 외부 스킬 가운데 계획의 영역에 맞는 것을 고른다 — `gate_areas.py` 가 「보조 스킬 —」 한 줄로 찍는다 (COMPANION-SKILL-1, 2026-12-21).
 
 왜: 점검표에 「문서 행은 문서 검증 스킬이 있으면 그걸로 돌린다」고 적어 두었지만 Gate D 는 점검표가 아니라 세션 문서를 읽어,
-문서 행을 켠 회차 6개에서 그 스킬을 한 번도 부르지 않았다. Gate B 블록에는 `gate_areas.py` 의 출력이 그대로 옮겨지므로,
-설치된 스킬을 여기서 찍으면 Gate C·D 까지 간다. 설치하지 않은 스킬은 말하지 않는다 — 권하는 줄이 매 회차 나오면 읽지 않게 된다.
+문서 행을 켠 회차 6개에서 그 스킬을 한 번도 부르지 않았다. Gate B 블록에 이 줄이 있어야 Gate C·D 가 스킬을 부른다. 모델이 옮겨 적지
+않은 줄은 `gate_b_trigger.py` 가 블록에 넣는다(COMPANION-LINE-1 — 한 제품 프로젝트의 41회차 중 37회차에서 빠졌다).
+설치하지 않은 스킬은 말하지 않는다 — 권하는 줄이 매 회차 나오면 읽지 않게 된다.
 
 `KNOWN` 의 출처·설치법·고른 이유는 `skills/gate-b/COMPANIONS.md` 에 있다(엔진 린트 규칙 51 이 둘을 맞댄다).
 프로젝트는 `.claude/harness-answers.yml` 에 영역별로 바꿔 적는다 — 적은 영역은 기본 목록 대신 그 목록을 쓰고, `[]` 면 부르지 않는다:
@@ -137,15 +138,22 @@ def _when(name, area):
     return f"Gate D {area}"
 
 
-def lines(areas, project, declared=None, config_dir=None):
-    """맞은 영역 이름들 → 출력 줄 목록(찍을 것이 없으면 빈 목록). `declared` 는 `companion_skills:` 블록."""
+def lines(areas, project, declared=None, config_dir=None, without=()):
+    """맞은 영역 이름들 → 출력 줄 목록(찍을 것이 없으면 빈 목록). `declared` 는 `companion_skills:` 블록, `without` 은 뺄 스킬 이름들
+    (플러그인의 것은 `플러그인:스킬` 과 스킬 이름 어느 쪽으로 적어도 뺀다)."""
     have, declared = installed(project, config_dir), declared or {}
+
+    def out_of(name):
+        return name in without or name.rsplit(":", 1)[-1] in without
+
     picked, missing, odd = [], [], []
     for area in ("common", *areas):
         if area in declared:
             names = declared[area] if isinstance(declared[area], list) else [declared[area]]
             for written in filter(None, names):
                 name, _, when = (part.strip() for part in written.partition("("))
+                if out_of(name) or out_of(have.get(name, name)):
+                    continue
                 when = when.removesuffix(")").strip()
                 if when and not re.match(r"Gate [CD]\b", when):
                     odd.append(written)
@@ -156,7 +164,7 @@ def lines(areas, project, declared=None, config_dir=None):
             continue
         for names, home, when in KNOWN:
             call = next((have[n] for n in names if n in have), None)
-            if home == area and call:
+            if home == area and call and not out_of(call):
                 picked.append(f"{call}({when})")
     out = ["보조 스킬 — " + ", ".join(dict.fromkeys(picked))] if picked else []
     if missing:
