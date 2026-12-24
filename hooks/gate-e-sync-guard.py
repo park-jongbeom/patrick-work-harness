@@ -187,6 +187,11 @@ def clear_counter(path):
         pass
 
 
+def bare_name(session_id):
+    """날짜로 시작하는 세션 ID(`2026-12-24_TURN-2`)에서 날짜를 뗀 이름 — 아카이브 파일 이름에는 날짜가 한 번만 든다."""
+    return re.sub(r"^\d{4}-\d{2}-\d{2}_(?=.)", "", session_id or "")
+
+
 def archive_recorded(session_id):
     """그 세션의 아카이브(`<archive_path>/ARCHIVE_YYYY-MM-DD_{세션ID}.md`)에 Gate D 표지가 둘 다 있는가 (GATE-E-ARCHIVE-D-1, 2026-12-22).
 
@@ -194,6 +199,8 @@ def archive_recorded(session_id):
     `archive_path` 는 `.claude/harness-answers.yml` 에서 `lane_card.ledger_path` 와 같은 규칙으로 푼다. 그 모듈을 부르지
     않는 것은 그 파일이 없는 사본에서 import 가 실패하면 바깥 `try` 가 Gate D 검사 전체를 통과시키기 때문이다.
     파일마다 따로 읽어 못 읽는 파일 하나가 다른 아카이브를 가리지 않는다. 키·폴더·파일이 없거나 예외면 False(지금처럼 막는다).
+    날짜로 시작하는 세션 ID 는 날짜를 뗀 이름으로도 찾는다(SESSION-ID-DATE-1). 그 이름은 다른 날의 회차와 겹칠 수 있어, 아카이브에
+    적힌 세션 ID 가 같을 때만 기록으로 본다.
     """
     try:
         if not session_id:
@@ -208,10 +215,11 @@ def archive_recorded(session_id):
         from session_dashboard_parsers import gate_d_recorded
         # 날짜 자리를 `*` 로 두면 밑줄이 든 다른 세션 ID(`A_SESS-1`)의 아카이브도 `SESS-1` 로 집힌다 — gate-e 가 짓는 이름 꼴로 좁힌다
         day = "[0-9]" * 4 + "-" + "[0-9]" * 2 + "-" + "[0-9]" * 2
-        for path in glob.glob(os.path.join(glob.escape(folder), f"ARCHIVE_{day}_{glob.escape(session_id)}.md")):
-            body = read_text(path)
-            if body and gate_d_recorded(body):
-                return True
+        for name in dict.fromkeys((session_id, bare_name(session_id))):
+            for path in glob.glob(os.path.join(glob.escape(folder), f"ARCHIVE_{day}_{glob.escape(name)}.md")):
+                body = read_text(path)
+                if body and gate_d_recorded(body) and (name == session_id or current_session_state(body)[0] == session_id):
+                    return True
     except Exception:
         pass
     return False
@@ -255,7 +263,7 @@ def check_gate_d(payload, cur_text, cur_id):
         return
     block(
         f"[GATE-E-SYNC] Gate D 기록 없이 ✅E ({attempts}/{MAX_BLOCKS}) — 세션 '{cur_id or '?'}'\n"
-        f"  CURRENT_SESSION.md 의 `## Gate D` 블록에도, 그 세션의 아카이브(`ARCHIVE_날짜_{cur_id or '?'}.md`)에도\n"
+        f"  CURRENT_SESSION.md 의 `## Gate D` 블록에도, 그 세션의 아카이브(`ARCHIVE_날짜_{bare_name(cur_id) or '?'}.md`)에도\n"
         f"  `self-debug N회`·`FIX-B N건` 표지가 없다.\n"
         f"  Gate D 는 생략하지 않는다(「C~E 일괄」도 같다 — gate-c §Batch runs).\n"
         f"  조치: /gate-d 로 시험·검토를 마치고 Gate D 블록을 기록한 뒤 Gate E 를 끝내라."

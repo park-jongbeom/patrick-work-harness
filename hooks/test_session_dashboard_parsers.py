@@ -59,6 +59,16 @@ class TestParseCurrentSession(unittest.TestCase):
         d = sdp.parse_current_session("> **세션 ID**: ABC-123\n")
         self.assertEqual(d["session_id"], "ABC-123")
 
+    def test_session_id_starting_with_a_date_is_read_whole(self):
+        """밑줄에서 끊어 읽어 원장 43줄에 날짜만 남았다 — 어느 회차인지 알 수 없었다 (SESSION-ID-DATE-1)."""
+        for raw, sid, topic in (
+                ("2026-12-24_TURN-2 (둘째 회차 — 화면)", "2026-12-24_TURN-2", "둘째 회차 — 화면"),
+                ("2026-07-08_PHASE-7-a-SPIKE", "2026-07-08_PHASE-7-a-SPIKE", ""),
+                ("FEAT_LOGIN-1 (로그인)", "FEAT_LOGIN-1", "로그인"),
+                ("2026-12-24_로그인-1 (화면)", "2026-12-24_로그인-1", "화면")):      # 한글도 이름이다 — 가드와 같은 이름을 읽는다
+            d = sdp.parse_current_session(f"> **세션 ID**: {raw}\n> **현재 상태**: C\n")
+            self.assertEqual((d["session_id"], d["work_topic"]), (sid, topic))
+
     def test_dashboard_table_fields(self):
         content = (
             "| Gate 진행 | A-OK to B-OK |\n"
@@ -1166,6 +1176,30 @@ class TestParsePlanProgress(unittest.TestCase):
         p = sdp.parse_plan_progress(_PLAN_CHECKBOX, "S-261123-01")
         self.assertEqual((p["current"], p["current_by"]), (0, "latest_row"))
         self.assertFalse(any(x["has_current"] for x in p["phases"]))
+
+    #: 세션 이름을 날짜로 시작하는 계획 문서 — 같은 날의 회차가 두 Phase 에 나뉘어 적혀 있다
+    PLAN_DATE_FIRST = (
+        "## Phase 1 — 가\n\n| Session ID | 제목 | Gate |\n|---|---|---|\n"
+        "| 2026-12-23_SETUP-1 | 준비 | ✅E (2026-12-23) |\n| **2026-12-24_TURN-1** | 첫째 | ✅E (2026-12-24) |\n\n"
+        "## Phase 2 — 나\n\n| Session ID | 제목 | Gate |\n|---|---|---|\n"
+        "| 2026-12-24_TURN-2 | 둘째 | ✅E (2026-12-24) |\n| 2026-12-24_TURN-20 | 셋째 | C (구현 중) |\n\n"
+        "## Phase 3 — 다\n\n2026-12-24 에 시작한다.\n")
+
+    def test_date_first_session_ids_count_as_rows_and_find_their_phase(self):
+        """날짜만 읽으면 그 날짜가 적힌 첫 Phase 를 「지금」으로 짚고, 표의 회차는 하나도 세지 않았다 (SESSION-ID-DATE-1)."""
+        for sid, phase in (("2026-12-24_TURN-1", 0), ("2026-12-24_TURN-2", 1), ("2026-12-24_TURN-20", 1)):
+            read = sdp.parse_current_session(f"> **세션 ID**: {sid} (회차)\n")["session_id"]
+            p = sdp.parse_plan_progress(self.PLAN_DATE_FIRST, read)
+            self.assertEqual((p["current"], p["current_by"]), (phase, "session"), sid)
+            self.assertEqual([x["has_current"] for x in p["phases"]], [i == phase for i in range(3)], sid)
+        self.assertEqual([(x["rows_done"], x["rows_total"]) for x in p["phases"]], [(2, 2), (1, 2), (0, 0)])
+        self.assertEqual(p["phases"][0]["recent"][0]["id"], "2026-12-24_TURN-1")
+
+    def test_a_date_alone_is_not_a_session_row(self):
+        """첫 칸이 날짜인 표(일정 · 기록)를 회차로 세지 않는다."""
+        rows = "".join(f"| {c} | 글 | ✅E |\n" for c in ("2026-12-24", "2026-12-24_", "2026-12-24_합계", "2026-12-24 TURN-1", "합계", "TURN"))
+        p = sdp.parse_plan_progress(f"## Phase 1 — 가\n\n| 날짜 | 제목 | Gate |\n|---|---|---|\n{rows}")
+        self.assertEqual(p["phases"][0]["rows_total"], 0)
 
     def test_newest_row_rules_dates_ties_and_undated_tables(self):
         def plan(rows1, rows2):

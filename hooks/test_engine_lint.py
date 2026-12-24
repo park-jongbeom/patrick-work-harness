@@ -133,6 +133,10 @@
      프로젝트 두 곳에 은퇴한 스킬 사본 넷이 여섯 달 남아 있었고, README 는 축이 9개인데 8개라고 적었다).
  56. 검증은 Gate D 다 — 스킬이 검증 점검표·DEP 재검증·FIX-B/DEP 의 출처를 Gate C 라고 부르지 않는다 (2026-12-22, RETIRED-SKILL-1 —
      C 가 검증이던 옛 순서의 말이 네 스킬에 남아 있었다).
+ 57. 배포 파이썬이 세션 문서의 `**세션 ID**` 머리 줄을 읽는 식은 `SESSION_ID_CHARS` 한 가지다 — 다섯 파일이 세 가지 글자 집합으로 따로
+     읽어, 날짜로 시작하는 이름(`2026-12-24_TURN-2`)이 원장과 대시보드에 날짜만 남았다 (2026-12-24, SESSION-ID-DATE-1). 예외는
+     `SESSION_ID_READ_EXCEPTIONS` 에 이유와 함께 두고, 필요 없어지면 지운다. 계획 표의 칸과 인덱스 문서의 `status:` 를 읽는 식은 이름이
+     아닌 글(「합계」 · `✅E`)을 걸러야 해서 일부러 좁다 — 보지 않는다.
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -231,6 +235,14 @@ TEMP_DIR_EXCEPTIONS = {
     # 「검사 위치 모름」 알림 표시 — 이름이 작업 세션 ID 라 홈에 두면 영원히 남아 같은 ID 를 다시 쓰는 세션에서 알림이
     # 사라진다(SEC-FIX-4-b-1). 막기·통과에는 닿지 않는다. 새로 만들 때만 쓰고 링크를 따라가지 않는다(SEC-FIX-4-b-3).
     ("hooks/error-topics-guard.py", "main"),
+}
+# 세션 문서 머리 줄의 이름 — 영문자나 숫자로 시작하고 밑줄 · 하이픈을 끝까지 읽는다. `\w` 라서 한글도 이름이다: 영문자로 좁히면
+# `2026-12-24_로그인-1` 이 다시 날짜에서 끊긴다. 머리 줄은 `이름 (주제)` 꼴이라 이름에 조사를 붙여 쓴 줄은 실제 문서 823개에 0이었다.
+SESSION_ID_CHARS = r"([A-Za-z0-9][\w\-]*)"
+SESSION_ID_READ_EXCEPTIONS = {
+    # 숫자로 시작하는 이름을 못 읽고 검사 없이 통과한다. 끝까지 읽게 하면 그런 프로젝트에서 교훈 검사가 새로 켜져 정당한 완료를
+    # 막는다 — 재생한 43회차 중 24회차가 막는 조건에 걸렸고 「기록할 교훈 없음」으로 지나갈 길이 없다(사용자 선택 2026-12-24).
+    "hooks/error-topics-guard.py": r"([A-Za-z][A-Za-z0-9\-]*)",
 }
 
 
@@ -906,6 +918,21 @@ class EngineLint(unittest.TestCase):
                     found.append(f"{rel}:{getattr(node, 'lineno', '?')} {name}() 에서 {what}")
         self.assertEqual(found, [], "공유 임시 폴더를 state_dir() 밖에서 쓴다 — 상태 파일은 state_dir() 로, 꼭 필요하면 "
                          "TEMP_DIR_EXCEPTIONS 에 이유와 함께:\n" + "\n".join(found))
+
+    def test_session_id_header_is_read_one_way(self):
+        head = r"\*\*세션 ID\*\*:\s*"
+        reads = {}
+        for path in (p for p in shipped_files() if p.suffix == ".py"):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and head + "(" in node.value:
+                    group = node.value.split(head, 1)[1]
+                    reads.setdefault(path.relative_to(ROOT).as_posix(), []).append(group[:group.index(")") + 1])
+        self.assertGreaterEqual(len(reads), 5, f"머리 줄을 읽는 식을 찾지 못했다 — 이 검사가 헛돈다: {reads}")
+        wrong = {f: g for f, g in reads.items() if f not in SESSION_ID_READ_EXCEPTIONS and set(g) != {SESSION_ID_CHARS}}
+        self.assertEqual(wrong, {}, f"세션 ID 를 다른 글자 집합으로 읽는다 — {SESSION_ID_CHARS} 로 맞춘다")
+        for name, chars in SESSION_ID_READ_EXCEPTIONS.items():
+            self.assertEqual(reads.get(name), [chars], f"{name}: 예외의 식이 달라졌다 — 이제 같으면 SESSION_ID_READ_EXCEPTIONS 에서 지운다")
+
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

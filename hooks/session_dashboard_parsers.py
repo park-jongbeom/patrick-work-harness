@@ -90,8 +90,9 @@ def parse_current_session(content):
         "model_rec": "",
     }
 
-    # 세션 ID + 괄호 안 작업 주제 (예: "PLAN-SYNC-18 (audit 10회차 산출물 흡수 — ...)")
-    match = re.search(r"\*\*세션 ID\*\*:\s*([A-Za-z0-9\-]+)(?:\s*\(([^)]+)\))?", content)
+    # 세션 ID + 괄호 안 작업 주제 (예: "PLAN-SYNC-18 (audit 10회차 산출물 흡수 — ...)"). 밑줄도 이름이다 — 빼면 날짜로 시작하는
+    # `2026-12-24_TURN-2` 에서 날짜만 남는다(SESSION-ID-DATE-1). 가드들과 같은 식이다(엔진 린트 57)
+    match = re.search(r"\*\*세션 ID\*\*:\s*([A-Za-z0-9][\w\-]*)(?:\s*\(([^)]+)\))?", content)
     if match:
         data["session_id"] = match.group(1)
         if match.group(2):
@@ -1169,7 +1170,8 @@ _PHASE_HEAD = re.compile(r"^##[ \t]+Phase[ \t]+(\d+)\b[ \t]*[—–:\-]?[ \t]*(.
 _ANY_H2 = re.compile(r"^##[ \t]+\S", re.M)
 #: 완료 기준 한 줄 — 상태와 글. 레인 카드의 `lane_card.CRITERION` 과 같은 식이다(갈라지면 시험이 실패한다)
 _CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\][ \t]*(.*?)[ \t]*$", re.M)
-_SESSION_ID_CELL = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+")
+#: 표의 첫 칸이 세션 이름인가 — 앞에 날짜가 붙은 이름(`2026-12-24_TURN-2`)도 받는다. 날짜만 있는 칸·「합계」는 세지 않는다
+_SESSION_ID_CELL = re.compile(r"(?:\d{4}-\d{2}-\d{2}_)?[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+")
 _DONE_MARK = re.compile(r"✅\s?E")
 _CHAIN = re.compile(r"(\d+)\s*/\s*(\d+)")
 _ROW_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")

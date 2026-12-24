@@ -165,6 +165,33 @@ class TestAppend(LedgerCase):
         self.run_cli("--base", self.base)
         self.assertEqual(self.ledger()[0]["lane_card"], {"card_id": "T-LEDGER-1@x", "verdict": "경미"})
 
+    DATE_FIRST = DOC.replace("T-LEDGER-1", "2026-12-24_TURN-2 (둘째 회차)")
+
+    def test_date_first_session_id_is_kept_whole(self):
+        """원장 43줄에 날짜만 남아 어느 회차인지 알 수 없었다 (SESSION-ID-DATE-1)."""
+        self.write("CURRENT_SESSION.md", self.DATE_FIRST)
+        rc, out = self.run_cli("--base", self.base)
+        self.assertEqual((rc, self.ledger()[0]["session_id"]), (0, "2026-12-24_TURN-2"), out)
+        self.assertIn("세션 원장 기록: 2026-12-24_TURN-2 · 레인", out)
+
+    def test_output_line_stays_readable_for_the_report(self):
+        """사용 보고서는 출력 줄에서 지적 수와 크기를 읽는다 — 이름이 길어져도 같다."""
+        import harness_report as hr
+        for doc in (DOC, self.DATE_FIRST):
+            self.write("CURRENT_SESSION.md", doc)
+            _, out = self.run_cli("--base", self.base, "--finding", "하나")
+            self.assertEqual(hr.LEDGER_OUT.search(out).group(1), "1", out)
+            self.assertEqual(hr.LEDGER_CYCLE.search(out).groups(), ("검토", "2", "5", "1"), out)
+
+    def test_same_day_sessions_do_not_share_a_lane_card(self):
+        """날짜만 읽으면 같은 날의 회차가 한 이름이 되어 카드를 못 찾거나 남의 카드를 잇는다."""
+        self.write("CURRENT_SESSION.md", self.DATE_FIRST)
+        rows = [{"kind": "card", "card_id": f"{sid}@x", "session_id": sid} for sid in ("2026-12-24_TURN-2", "2026-12-24_TURN-3", "2026-12-24")]
+        rows.append({"kind": "verdict", "card_id": "2026-12-24_TURN-2@x", "session_id": "2026-12-24_TURN-2", "verdict": "경미"})
+        self.write("docs/archive/lane-ledger.jsonl", "".join(json.dumps(r) + "\n" for r in rows))
+        self.run_cli("--base", self.base)
+        self.assertEqual(self.ledger()[0]["lane_card"], {"card_id": "2026-12-24_TURN-2@x", "verdict": "경미"})
+
 
 class TestEngineVersion(unittest.TestCase):
 

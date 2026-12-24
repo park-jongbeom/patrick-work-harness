@@ -428,10 +428,10 @@ ARCHIVE_DIR = "state/archive"
 GATE_D_KO = "## Gate D — 검증 (2026-12-22)\n\n- 2-B 루프: self-debug 1회 — 한글 본문\n- 실패 0건 — **FIX-B 0건 · DEP 0건**\n"
 
 
-def _archive_run(sid, files, transcript=None, **kw):
-    """세션 문서에는 Gate D 블록이 없고 이 대화가 ✅E 만 쓴 상태(실제 오탐의 모양)로 실행."""
+def _archive_run(sid, files, transcript=None, name="SESS-1", **kw):
+    """세션 문서에는 Gate D 블록이 없고 이 대화가 ✅E 만 쓴 상태(실제 오탐의 모양)로 실행. name: 세션 문서의 세션 ID."""
     clear_counter(sid)
-    code, err = run_hook(index_yaml("SESS-1", "✅E"), current_md("SESS-1", "✅E 완료", "✅E 완료"),
+    code, err = run_hook(index_yaml(name, "✅E"), current_md(name, "✅E 완료", "✅E 완료"),
                          session_id=sid, transcript=[wrote_e()] if transcript is None else transcript,
                          extra_files=files, **kw)
     clear_counter(sid)
@@ -492,6 +492,68 @@ def test_only_unreadable_archive_blocks():
                                                f"{ARCHIVE_DIR}/ARCHIVE_2026-12-22_SESS-1.md": None})
     assert code == 2 and "Traceback" not in err, f"expected 2, got {code}: {err}"
     print("  PASS: 못 읽는 아카이브만 → 차단")
+
+
+# --- 날짜로 시작하는 세션 ID 의 아카이브 (SESSION-ID-DATE-1, 2026-12-24) ---
+# 이름에 날짜가 이미 있으면 아카이브 파일 이름에는 날짜가 한 번만 든다 — 두 번 든 이름을 찾아 있는 기록을 못 찾았다.
+
+DATE_SID = "2026-12-24_TURN-2"
+
+
+def _dated_archive(sid=DATE_SID, body=GATE_D_KO):
+    return f"# 아카이브\n\n> **세션 ID**: {sid} (둘째 회차)\n\n{body}"
+
+
+def _dated_run(sid, archives):
+    files = {f"{ARCHIVE_DIR}/{name}": body for name, body in archives.items()}
+    return _archive_run(sid, {ANSWERS: ARCHIVE_YML, **files}, name=DATE_SID)
+
+
+def test_date_first_session_finds_its_archive():
+    """날짜가 한 번 든 파일 · 끝낸 날이 달라 파일의 날짜만 다른 파일(실제로 1개 있다) · 날짜가 두 번 든 파일."""
+    for i, name in enumerate(("ARCHIVE_2026-12-24_TURN-2.md", "ARCHIVE_2026-12-25_TURN-2.md",
+                              "ARCHIVE_2026-12-24_2026-12-24_TURN-2.md")):
+        code, err = _dated_run(f"t-dated-ok{i}", {name: _dated_archive()})
+        assert code == 0, f"{name}: expected 0, got {code}: {err}"
+    print("  PASS: 날짜로 시작하는 세션의 아카이브 → 허용")
+
+
+def test_same_name_of_another_day_blocks():
+    """이름은 같고 날짜만 다른 회차의 기록을 이 회차의 것으로 인정하지 않는다 — 안에 적힌 이름으로 가른다."""
+    code, err = _dated_run("t-dated-other", {
+        "ARCHIVE_2026-12-23_TURN-2.md": _dated_archive("2026-12-23_TURN-2"),
+        "ARCHIVE_2026-12-24_TURN-2.md": _dated_archive("TURN-2"),
+        "ARCHIVE_2026-12-24_TURN-20.md": _dated_archive("2026-12-24_TURN-20"),
+        "ARCHIVE_2026-12-24_A_TURN-2.md": _dated_archive()})
+    assert code == 2 and "Gate D" in err, f"expected 2, got {code}: {err}"
+    print("  PASS: 이름이 같은 다른 날 회차의 아카이브 → 차단")
+
+
+def test_date_first_archive_without_a_name_inside_blocks():
+    code, err = _dated_run("t-dated-noname", {"ARCHIVE_2026-12-24_TURN-2.md": "# 아카이브\n\n" + GATE_D_KO})
+    assert code == 2 and "Traceback" not in err, f"expected 2, got {code}: {err}"
+    print("  PASS: 본문에 세션 이름이 없는 아카이브 → 차단")
+
+
+def test_date_first_archive_with_one_marker_blocks():
+    code, err = _dated_run("t-dated-half", {"ARCHIVE_2026-12-24_TURN-2.md": _dated_archive(body="## Gate D\n\n- self-debug 0회\n")})
+    assert code == 2, f"expected 2, got {code}: {err}"
+    print("  PASS: 날짜로 시작하는 세션 · 표지 하나뿐 → 차단")
+
+
+def test_unreadable_dated_archive_does_not_hide_good_one():
+    code, err = _dated_run("t-dated-mixed", {"ARCHIVE_2026-12-01_TURN-2.md": None, "ARCHIVE_2026-12-24_TURN-2.md": _dated_archive()})
+    assert code == 0, f"expected 0, got {code}: {err}"
+    print("  PASS: 날짜로 시작하는 세션 · 못 읽는 아카이브 + 정상 아카이브 → 허용")
+
+
+def test_block_message_names_the_archive_with_one_date():
+    """막는 글이 알려 주는 파일 이름은 실제로 짓는 이름과 같다. 보통 이름은 그대로다."""
+    code, err = _dated_run("t-dated-msg", {})
+    assert code == 2 and "`ARCHIVE_날짜_TURN-2.md`" in err and f"세션 '{DATE_SID}'" in err, f"got {code}: {err}"
+    code, err = _archive_run("t-plain-msg", {ANSWERS: ARCHIVE_YML})
+    assert code == 2 and "`ARCHIVE_날짜_SESS-1.md`" in err, f"got {code}: {err}"
+    print("  PASS: 막는 글의 아카이브 이름에 날짜 한 번")
 
 
 def test_archive_is_read_only_when_about_to_block():
@@ -669,6 +731,13 @@ if __name__ == "__main__":
         test_unreadable_archive_does_not_hide_good_one,
         test_only_unreadable_archive_blocks,
         test_archive_is_read_only_when_about_to_block,
+        # 날짜로 시작하는 세션 ID 의 아카이브 (SESSION-ID-DATE-1)
+        test_date_first_session_finds_its_archive,
+        test_same_name_of_another_day_blocks,
+        test_date_first_archive_without_a_name_inside_blocks,
+        test_date_first_archive_with_one_marker_blocks,
+        test_unreadable_dated_archive_does_not_hide_good_one,
+        test_block_message_names_the_archive_with_one_date,
         # 횟수 파일 자리 (SEC-FIX-4-a)
         test_counter_lives_in_state_dir,
         test_gate_d_counter_lives_in_state_dir,
