@@ -631,6 +631,11 @@ NEW_HOOKS = {
             "matcher": ".*",
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/harness-feedback-sync.py"}]
         },
+        # 셸 명령으로 고친 세션 문서는 위 PostToolUse 를 거치지 않는다 — 응답이 끝날 때 화면을 맞춘다 (2026-12-24)
+        {
+            "matcher": ".*",
+            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/session-dashboard-sync.py"}]
+        },
     ],
 }
 

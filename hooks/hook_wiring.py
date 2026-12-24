@@ -29,7 +29,7 @@ GLOBAL, SHARED, LOCAL, PLUGGED = "전역 설정", "프로젝트 settings.json", 
 NAME = re.compile(r"(?<![\w.-])[\w-]+\.py(?![\w.-])")
 EXACT = re.compile(r"[\w\s,|-]*")                      # 이 글자로만 된 matcher 는 이름 목록, 그 밖은 정규식이다(공식 hooks 문서)
 NO_MATCHER = {"Stop", "UserPromptSubmit"}              # matcher 를 아예 보지 않는 이벤트
-ANY_EVENT = {"session-dashboard-sync.py"}              # 어느 이벤트에 걸려도 할 일을 한다 — 원본 사본은 Stop 에 건다
+ENOUGH_ON = {"session-dashboard-sync.py": "Stop"}      # 이 이벤트에 걸려 있으면 나머지 자리는 없어도 된다 — 원본 사본은 Stop 에만 건다
 
 
 def load(path):
@@ -176,11 +176,11 @@ def missing(regs, wanted):
     """→ [(이벤트, 스크립트, 빠진 도구들)] — 도구가 비었으면 통째로 빠졌다."""
     out = []
     for (event, script), matchers in wanted.items():
-        mine = [r for r in regs if r["script"] == script and (r["event"] == event or script in ANY_EVENT)]
+        mine = [r for r in regs if r["script"] == script and r["event"] in (event, ENOUGH_ON.get(script))]
         tools = sorted(set().union(*map(names_in, matchers)))
         if not mine:
             out.append((event, script, []))
-        elif tools and script not in ANY_EVENT:
+        elif tools and script not in ENOUGH_ON:
             left = [t for t in tools if not any(covers(r["matcher"], t) for r in mine)]
             if left:
                 out.append((event, script, left))

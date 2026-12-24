@@ -462,6 +462,37 @@ class TestKeepsPerProjectWiring(unittest.TestCase):
         self.install()
         self.assertEqual(self.read_bytes(), first)
 
+    DASHBOARD = "session-dashboard-sync.py"
+
+    def dashboard(self):
+        return sorted((ev, m) for ev, m, name in self.wired() if name == self.DASHBOARD)
+
+    def test_the_dashboard_hook_is_wired_as_in_hooks_json(self):
+        """플러그인과 설치가 같은 두 자리에 건다 — 편집 직후와 응답 끝 (DASH-STOP-SYNC-1, 2026-12-24)."""
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            listed = sorted((ev, e.get("matcher")) for ev, entries in json.load(f)["hooks"].items()
+                            for e in entries for h in e["hooks"] if self.DASHBOARD in h["command"])
+        self.assertEqual(listed, [("PostToolUse", "Edit|Write"), ("Stop", ".*")])
+        self.install()
+        self.assertEqual(self.dashboard(), listed)
+
+    def test_an_older_global_wiring_gains_only_the_end_of_response(self):
+        self.install()
+        cfg = json.loads(self.read_bytes())
+        cfg["Stop"] = "사용자 값"
+        cfg["hooks"]["Stop"] = [e for e in cfg["hooks"]["Stop"] if self.DASHBOARD not in e["hooks"][0]["command"]]
+        cfg["hooks"]["Stop"].insert(0, {"hooks": [{"type": "command", "command": "python3 /w/mine.py"}]})
+        self.write(cfg)
+        before = self.wired()
+        self.install()
+        self.assertEqual(self.dashboard(), [("PostToolUse", "Edit|Write"), ("Stop", ".*")])
+        self.assertEqual(sorted(self.wired(), key=str), sorted(before + [("Stop", ".*", self.DASHBOARD)], key=str))
+        after = json.loads(self.read_bytes())
+        self.assertEqual((after["Stop"], after["hooks"]["Stop"][0]), (cfg["Stop"], cfg["hooks"]["Stop"][0]))
+        first = self.read_bytes()
+        self.install()
+        self.assertEqual(self.read_bytes(), first, "다시 깔 때마다 등록이 는다")
+
     def test_an_unfinished_first_registration_is_retried(self):
         self.write("{ // 깨진 설정")
         self.install(rc=1)

@@ -570,5 +570,123 @@ class TestSyncedPageShowsPlanProgress(unittest.TestCase):
             self.assertNotIn("progress-panel", html.split("</style>", 1)[1], answers)
 
 
+class TestSamePageIsLeftAlone(unittest.TestCase):
+    """응답이 끝날 때마다 돌므로, 내용이 같으면 화면 파일을 건드리지 않는다 (DASH-STOP-SYNC-1, 2026-12-24).
+
+    시각만 바꿔 다시 쓰면 화면을 git 에 올리는 프로젝트에서 응답마다 바뀐 파일이 남는다. 반대로 새 내용을 같은 것으로 보면 옛 화면이 남는다.
+    """
+
+    OLD = "2026-01-01 00:00"
+    STAMP = re.compile(r"(마지막 업데이트: )\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.page = self.base / "session-dashboard.html"
+        self.put("CURRENT_SESSION.md", FIXTURE_CURRENT_SESSION_MD)
+        self.put("SESSION_INDEX.md", FIXTURE_SESSION_INDEX_MD)
+
+    def put(self, name, text):
+        (self.base / name).write_text(text, encoding="utf-8")
+
+    def run_sync(self, **env_more):
+        env = dict(os.environ, DASHBOARD_SYNC_BASE=str(self.base), **env_more)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        p = subprocess.run([sys.executable, str(HOOKS_DIR / "session-dashboard-sync.py")], env=env,
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p.stdout.decode("utf-8"), p.stderr.decode("utf-8")
+
+    def drawn_long_ago(self):
+        """한 번 그린 뒤 그린 시각을 옛날로 돌려놓는다 → 그 화면의 바이트"""
+        self.run_sync()
+        text, n = self.STAMP.subn(r"\g<1>" + self.OLD, self.page.read_text(encoding="utf-8"), count=1)
+        self.assertEqual(n, 1)
+        self.page.write_text(text, encoding="utf-8")
+        os.utime(self.page, (1_000_000_000, 1_000_000_000))
+        return self.page.read_bytes()
+
+    def left_alone(self, before, **env_more):
+        out, _ = self.run_sync(**env_more)
+        self.assertEqual(self.page.read_bytes(), before)
+        self.assertEqual(self.page.stat().st_mtime, 1_000_000_000)
+        self.assertTrue(out.startswith("✅ session-dashboard.html 동기화 완료"), out)
+        self.assertIn("바뀐 것 없음", out)
+
+    def redrawn(self, *texts):
+        out, _ = self.run_sync()
+        page = self.page.read_text(encoding="utf-8")
+        self.assertNotIn(self.OLD, self.STAMP.search(page).group(0))
+        self.assertNotIn("바뀐 것 없음", out)
+        for text in texts:
+            self.assertIn(text, page)
+
+    def test_same_documents_change_neither_the_text_nor_the_time(self):
+        self.left_alone(self.drawn_long_ago())
+
+    def test_a_page_written_with_windows_line_ends_is_the_same_page(self):
+        self.drawn_long_ago()
+        self.page.write_bytes(self.page.read_bytes().replace(b"\n", b"\r\n"))
+        os.utime(self.page, (1_000_000_000, 1_000_000_000))
+        self.left_alone(self.page.read_bytes())
+
+    def test_same_page_under_a_cp949_console(self):
+        self.left_alone(self.drawn_long_ago(), PYTHONIOENCODING="cp949", PYTHONUTF8="0")
+
+    def test_the_first_page_does_not_say_nothing_changed(self):
+        self.redrawn("고정 입력 배너 제목 회귀 가드")
+
+    def test_either_session_document_is_drawn_when_it_changes(self):
+        self.drawn_long_ago()
+        self.put("CURRENT_SESSION.md", FIXTURE_CURRENT_SESSION_MD.replace("고정 입력 배너 제목 회귀 가드", "새로 쓴 주제"))
+        self.redrawn("새로 쓴 주제")
+        self.drawn_long_ago()
+        self.put("SESSION_INDEX.md", FIXTURE_SESSION_INDEX_MD.replace("Gate A 승인 후 /gate-c 시작.", "새로 쓴 다음 행동"))
+        self.redrawn("새로 쓴 다음 행동")
+
+    def test_a_plan_document_alone_is_drawn_when_it_changes(self):
+        (self.base / ".claude").mkdir()
+        self.put(".claude/harness-answers.yml", TestSyncedPageShowsPlanProgress.TIER1)
+        plan = "## Phase 1 — 첫 단계\n\n- [ ] 하나\n"
+        self.put("WORK_PLAN.md", plan)
+        self.drawn_long_ago()
+        self.put("WORK_PLAN.md", plan.replace("첫 단계", "이름을 바꾼 단계"))
+        self.redrawn("이름을 바꾼 단계")
+
+    def test_a_date_written_in_a_document_is_content(self):
+        """빼고 견주는 것은 맨 윗줄의 시각뿐이다 — 문서가 같은 글자를 담고 있어도 그 변경은 그린다."""
+        line = '<div class="last-updated"> 📅 마지막 업데이트: %s KST'
+        doc = FIXTURE_CURRENT_SESSION_MD.replace("고정 입력 배너 제목 회귀 가드", line % "2026-03-03 03:03")
+        self.put("CURRENT_SESSION.md", doc)
+        self.drawn_long_ago()
+        self.put("CURRENT_SESSION.md", doc.replace("2026-03-03 03:03", "2026-04-04 04:04"))
+        self.redrawn("2026-04-04 04:04")
+
+    def test_a_page_drawn_by_another_version_is_redrawn(self):
+        self.drawn_long_ago()
+        text, n = re.subn(r"하네스 v[\d.]+", "하네스 v0.0.1", self.page.read_text(encoding="utf-8"))
+        self.assertGreater(n, 0)
+        self.page.write_text(text, encoding="utf-8")
+        self.redrawn()
+        self.assertNotIn("하네스 v0.0.1", self.page.read_text(encoding="utf-8"))
+
+    def test_a_broken_page_is_replaced(self):
+        whole = self.drawn_long_ago()
+        for broken in (b"", whole[:len(whole) // 2], whole + b"</div></html>", b"\xff\xfe" + whole):
+            self.page.write_bytes(broken)
+            self.redrawn("고정 입력 배너 제목 회귀 가드")
+
+    def test_no_page_without_session_documents(self):
+        (self.base / "SESSION_INDEX.md").unlink()
+        self.run_sync()
+        self.assertFalse(self.page.exists())
+
+    def test_what_plan_verification_lacks_is_said_even_when_nothing_changed(self):
+        self.put("CURRENT_SESSION.md", _GATE_B_DOC.format(stage="C", verdict=""))
+        first = self.run_sync()[1]
+        self.assertIn("덜 됐다 — 되돌리기 판정 없음", first)
+        self.assertEqual(self.run_sync()[1], first)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

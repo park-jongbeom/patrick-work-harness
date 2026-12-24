@@ -57,6 +57,12 @@ class Case(unittest.TestCase):
         """hooks.json 의 모든 등록을 설정 파일의 꼴로."""
         return merge(*(one(event, name, matcher, **{"folder": self.shared, **how}) for event, matcher, name in WIRED))
 
+    def without(self, event, name):
+        """hooks.json 의 모든 등록에서 하나를 뺀 설정."""
+        cfg = self.full()
+        cfg[event] = [e for e in cfg[event] if name not in e["hooks"][0]["command"]]
+        return cfg
+
     def stop(self, command):
         return {"Stop": [{"hooks": [{"type": "command", "command": command}]}]}
 
@@ -115,10 +121,11 @@ class TestTwice(Case):
         self.says(1)
 
     def test_the_dashboard_hook_on_two_events_is_not_twice(self):
-        self.put("global", self.full())
+        cfg = self.without("Stop", "session-dashboard-sync.py")
+        self.put("global", cfg)
         self.put("project", one("Stop", "session-dashboard-sync.py", folder=self.own))
         self.says(0, 0)
-        self.put("global", merge(self.full(), one("Stop", "session-dashboard-sync.py", folder=self.shared)))
+        self.put("global", merge(cfg, one("Stop", "session-dashboard-sync.py", folder=self.shared)))
         self.assertIn("Stop session-dashboard-sync.py", self.says(1))
 
     def test_the_two_project_files_and_two_forms_in_one_file(self):
@@ -244,10 +251,24 @@ class TestMissing(Case):
         self.assertIn("빠짐: Stop gate-a-sync-guard.py\n", self.says(0, 1))
 
     def test_the_dashboard_hook_counts_on_any_event(self):
-        cfg = self.full()
+        cfg = self.without("Stop", "session-dashboard-sync.py")
         cfg.pop("PostToolUse")
         self.put("project", merge(cfg, one("Stop", "session-dashboard-sync.py", folder=self.own)))
         self.says(0, 0)
+
+    def test_the_dashboard_hook_only_after_edits_misses_the_end_of_the_response(self):
+        """셸 명령으로 고친 세션 문서는 응답 끝에서만 그려진다 (DASH-STOP-SYNC-1)."""
+        cfg = self.without("Stop", "session-dashboard-sync.py")
+        self.put("global", cfg)
+        self.assertIn("빠짐: Stop session-dashboard-sync.py\n", self.says(0, 1))
+        self.assertIn("빠짐: Stop session-dashboard-sync.py\n", self.run_it("--quiet"))
+        # 다른 이벤트의 등록은 어느 쪽도 채우지 못한다 — 아무 데도 없는 것과 같다
+        cfg.pop("PostToolUse")
+        for more in ({}, one("SessionStart", "session-dashboard-sync.py", folder=self.shared)):
+            self.put("global", merge(cfg, more))
+            out = self.says(0, 2)
+            self.assertIn("PostToolUse session-dashboard-sync.py", out)
+            self.assertIn("Stop session-dashboard-sync.py", out)
 
     def test_nothing_wired_is_one_line(self):
         self.put("global", self.stop("python3 /w/mine.py"))

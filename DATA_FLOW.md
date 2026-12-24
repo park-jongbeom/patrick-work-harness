@@ -4,7 +4,7 @@
 
 ```
 CURRENT_SESSION.md / SESSION_INDEX.md   (target repo)
-  → session-dashboard-sync.py           (PostToolUse Edit|Write — 플러그인·install.sh, 소스 사본은 Stop)
+  → session-dashboard-sync.py           (PostToolUse Edit|Write · Stop — 플러그인·install.sh, 소스 사본은 Stop. 내용이 같으면 쓰지 않는다)
       → session_dashboard_parsers.py    (parse_current_session, parse_session_index)
       → session_dashboard_renderer.py   (generate_html)
   → session-dashboard.html              (target repo root)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 세션 대시보드 HTML 자동 동기화 스크립트
-Gate A~E 스킬 종료 시 CURRENT_SESSION.md/SESSION_INDEX.md를 읽어
-session-dashboard.html을 자동 갱신한다.
+CURRENT_SESSION.md/SESSION_INDEX.md를 읽어 session-dashboard.html을 맞춘다.
+편집 도구를 쓴 직후(PostToolUse)와 응답이 끝날 때(Stop) 돈다 — 셸 명령으로
+고친 세션 문서는 응답 끝에서만 그려진다(DASH-STOP-SYNC-1, 2026-12-24).
 
 HSA-2(2026-05-28): 819줄 → 진입점(read_markdown·main)만 보존하는
 얇은 진입점으로 슬림화. 파싱·렌더링은 동일 디렉토리의
@@ -11,6 +12,7 @@ HSA-2(2026-05-28): 819줄 → 진입점(read_markdown·main)만 보존하는
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -47,6 +49,8 @@ PROJECT_ROOT = Path(
 CURRENT_SESSION_FILE = PROJECT_ROOT / "CURRENT_SESSION.md"
 SESSION_INDEX_FILE = PROJECT_ROOT / "SESSION_INDEX.md"
 OUTPUT_HTML = PROJECT_ROOT / "session-dashboard.html"
+# 화면에서 그릴 때마다 달라지는 글은 맨 윗줄의 이 시각뿐이다. 문서에서 온 글은 `<` 가 바뀌어 들어가 여기에 맞지 않는다.
+DRAWN_AT = re.compile(r'(<div class="last-updated">\s*📅 마지막 업데이트: )\d{4}-\d{2}-\d{2} \d{2}:\d{2}')
 
 
 def read_markdown(file_path):
@@ -97,6 +101,20 @@ def read_plan_progress(current_session):
         )
     except Exception:
         return None
+
+
+def already_drawn(html_content):
+    """화면 파일이 그린 시각만 빼고 이 내용 그대로인가. 읽지 못하면 아니라고 본다 — 새로 쓴다.
+
+    응답이 끝날 때마다 도는데 시각만 바꿔 다시 쓰면, 화면을 git 에 올리는 프로젝트에 늘 바뀐 파일이 남는다.
+    파일의 고친 시각으로 견주지 않는다 — 편집이 겹치면 옛 문서로 그린 화면이 새 문서보다 늦게 적힐 수 있다.
+    """
+    try:
+        with open(OUTPUT_HTML, "r", encoding="utf-8") as f:
+            drawn = f.read()
+    except (OSError, ValueError):
+        return False
+    return DRAWN_AT.sub(r"\1", drawn, count=1) == DRAWN_AT.sub(r"\1", html_content, count=1)
 
 
 def main():
@@ -155,10 +173,12 @@ def main():
         )
 
         # 파일 저장
-        with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
-            f.write(html_content)
+        same = already_drawn(html_content)
+        if not same:
+            with open(OUTPUT_HTML, "w", encoding="utf-8") as f:
+                f.write(html_content)
 
-        print(f"✅ session-dashboard.html 동기화 완료 ({OUTPUT_HTML})")
+        print(f"✅ session-dashboard.html 동기화 완료{' — 바뀐 것 없음' if same else ''} ({OUTPUT_HTML})")
 
         # 계획 단계(A·B)에서는 말하지 않는다 — 정상 절차도 블록을 먼저 쓰고 판정기를 돌려, 그 사이는 늘 빈칸이다.
         # 표준 오류로 찍는다 — 이 스크립트를 부르며 `>/dev/null` 로 출력을 버려도 남는다.
