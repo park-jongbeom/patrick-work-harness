@@ -134,8 +134,8 @@
  56. 검증은 Gate D 다 — 스킬이 검증 점검표·DEP 재검증·FIX-B/DEP 의 출처를 Gate C 라고 부르지 않는다 (2026-12-22, RETIRED-SKILL-1 —
      C 가 검증이던 옛 순서의 말이 네 스킬에 남아 있었다).
  57. 배포 파이썬이 세션 문서의 `**세션 ID**` 머리 줄을 읽는 식은 `SESSION_ID_CHARS` 한 가지다 — 다섯 파일이 세 가지 글자 집합으로 따로
-     읽어, 날짜로 시작하는 이름(`2026-12-24_TURN-2`)이 원장과 대시보드에 날짜만 남았다 (2026-12-24, SESSION-ID-DATE-1). 예외는
-     `SESSION_ID_READ_EXCEPTIONS` 에 이유와 함께 두고, 필요 없어지면 지운다. 계획 표의 칸과 인덱스 문서의 `status:` 를 읽는 식은 이름이
+     읽어, 날짜로 시작하는 이름(`2026-12-24_TURN-2`)이 원장과 대시보드에 날짜만 남고 교훈 가드는 검사하지 않았다
+     (2026-12-24, SESSION-ID-DATE-1 · LESSON-GUARD-NONE-1). 계획 표의 칸과 인덱스 문서의 `status:` 를 읽는 식은 이름이
      아닌 글(「합계」 · `✅E`)을 걸러야 해서 일부러 좁다 — 보지 않는다.
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
@@ -239,11 +239,6 @@ TEMP_DIR_EXCEPTIONS = {
 # 세션 문서 머리 줄의 이름 — 영문자나 숫자로 시작하고 밑줄 · 하이픈을 끝까지 읽는다. `\w` 라서 한글도 이름이다: 영문자로 좁히면
 # `2026-12-24_로그인-1` 이 다시 날짜에서 끊긴다. 머리 줄은 `이름 (주제)` 꼴이라 이름에 조사를 붙여 쓴 줄은 실제 문서 823개에 0이었다.
 SESSION_ID_CHARS = r"([A-Za-z0-9][\w\-]*)"
-SESSION_ID_READ_EXCEPTIONS = {
-    # 숫자로 시작하는 이름을 못 읽고 검사 없이 통과한다. 끝까지 읽게 하면 그런 프로젝트에서 교훈 검사가 새로 켜져 정당한 완료를
-    # 막는다 — 재생한 43회차 중 24회차가 막는 조건에 걸렸고 「기록할 교훈 없음」으로 지나갈 길이 없다(사용자 선택 2026-12-24).
-    "hooks/error-topics-guard.py": r"([A-Za-z][A-Za-z0-9\-]*)",
-}
 
 
 def tracked_files():
@@ -928,10 +923,8 @@ class EngineLint(unittest.TestCase):
                     group = node.value.split(head, 1)[1]
                     reads.setdefault(path.relative_to(ROOT).as_posix(), []).append(group[:group.index(")") + 1])
         self.assertGreaterEqual(len(reads), 5, f"머리 줄을 읽는 식을 찾지 못했다 — 이 검사가 헛돈다: {reads}")
-        wrong = {f: g for f, g in reads.items() if f not in SESSION_ID_READ_EXCEPTIONS and set(g) != {SESSION_ID_CHARS}}
+        wrong = {f: g for f, g in reads.items() if set(g) != {SESSION_ID_CHARS}}
         self.assertEqual(wrong, {}, f"세션 ID 를 다른 글자 집합으로 읽는다 — {SESSION_ID_CHARS} 로 맞춘다")
-        for name, chars in SESSION_ID_READ_EXCEPTIONS.items():
-            self.assertEqual(reads.get(name), [chars], f"{name}: 예외의 식이 달라졌다 — 이제 같으면 SESSION_ID_READ_EXCEPTIONS 에서 지운다")
 
 
 if __name__ == "__main__":

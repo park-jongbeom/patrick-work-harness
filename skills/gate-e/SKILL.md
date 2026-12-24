@@ -96,7 +96,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    The Gate A lesson lookup (`gate-a/lessons_lookup.py`) matches the next task against **적용 조건** and shows **재발 방지 규칙**, so write both for the next reader, not as a diary.
 
    **Recording rules** (from recursive harness-improvement research — a lesson without execution evidence pollutes every later lookup):
-   - **No entry is a valid answer.** One-off typos and cases with no reusable cause stay 「오류 기록 대상 없음 — 생략」.
+   - **No entry is a valid answer.** One-off typos and cases with no reusable cause stay 「오류 기록 대상 없음 — 생략」. When the session has an error trace, the guard or the ledger script (Step 4-b) then asks you to look once more: record the cause if it can come back, else answer with the line its message shows.
    - **One cause, one entry.** If the same cause already has an entry, append a dated `- **재발**: [YYYY-MM-DD] 세션ID — 무엇이 달랐나` line to it instead of a new entry. Two or more 재발 lines on one entry → propose a hook or test in the next Gate A (a rule that keeps recurring as prose belongs in a device).
    - **Do not credit a lesson for a session that went well.** A success is not evidence that a lesson worked; only a run where the lesson changed what happened is.
    - **Append only.** Never rewrite or "tidy" a topic file as a whole — edit only the 상태 line of an older entry.

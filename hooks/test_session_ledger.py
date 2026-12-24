@@ -193,6 +193,103 @@ class TestAppend(LedgerCase):
         self.assertEqual(self.ledger()[0]["lane_card"], {"card_id": "2026-12-24_TURN-2@x", "verdict": "경미"})
 
 
+class TestLessonQuestion(LedgerCase):
+    """회차를 닫을 때 교훈이 빠졌으면 묻는다 — 한 응답에서 회차를 이으면 응답 끝의 가드가 돌지 않는다 (LESSON-GUARD-NONE-1)."""
+
+    ENTRY = ("## [2026-12-24] {0} — 한 줄\n- **적용 조건**: 시험을 고칠 때\n- **근거**: {0} · 출력\n")
+
+    def answers(self, extra):
+        self.write(".claude/harness-answers.yml", 'archive_path: "docs/archive"\n' + extra)
+
+    def close(self, env=None, script=SCRIPT):
+        """(종료 코드, 표준 출력, 표준 오류, 새 원장 줄)"""
+        child = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "ERROR_TOPICS_PATH", "ERROR_TOPICS_CODE_REPOS",
+                                                                  "ERROR_TOPICS_GUARD_BASE", "ERROR_TOPICS_GUARD_REPO_ROOT")}
+        proc = subprocess.run([sys.executable, script, "append", "--repo", self.repo, "--base", self.base], capture_output=True,
+                              text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env={**child, "PYTHONIOENCODING": "utf-8", **(env or {})})
+        return proc.returncode, proc.stdout, proc.stderr, self.ledger()[-1]
+
+    def sibling(self):
+        """옆 저장소를 교훈 자리로 쓰는 프로젝트(`code_repos`)."""
+        path = self.repo + "-api"
+        os.makedirs(os.path.join(path, "docs", "rules", "error_topics"))
+        self.addCleanup(shutil.rmtree, path, True)
+        name = os.path.basename(path)
+        self.answers(f"code_repos:\n  - {name}\n")
+        self.write("CURRENT_SESSION.md", DOC.replace("| 현재 Gate | E |", f"| 현재 Gate | E |\n| 저장소 | {name} |"))
+        return os.path.join(path, "docs", "rules", "error_topics", "testing.md")
+
+    def assert_asked(self, result, sid):
+        rc, out, err, row = result
+        self.assertEqual((rc, len(out.splitlines()), row["flags"]), (0, 1, ["교훈 되물음"]), out + err)
+        self.assertIn(f"- 오류 기록: 다시 봐도 없음({sid}) — <이유>", err)
+        self.assertNotIn("다시 봐도 없음", out)
+
+    def test_missing_lesson_is_asked_when_the_cycle_closes(self):
+        self.answers('error_topics_path: "docs/lessons"\n')
+        for doc, sid in ((DOC, "T-LEDGER-1"), (TestAppend.DATE_FIRST, "2026-12-24_TURN-2")):
+            self.write("CURRENT_SESSION.md", doc)
+            self.assert_asked(self.close(), sid)
+
+    def test_entry_with_empty_fields_is_asked_to_be_filled(self):
+        """항목이 있으니 「다시 봐도 없음」은 답이 아니다 — 빈 칸을 채우라고만 묻는다."""
+        self.answers('error_topics_path: "docs/lessons"\n')
+        self.write("docs/lessons/testing.md", "## [2026-12-24] T-LEDGER-1 — 한 줄\n- **증상**: 실패\n")
+        rc, out, err, row = self.close()
+        self.assertEqual((rc, len(out.splitlines()), row["flags"]), (0, 1, ["교훈 되물음"]), out + err)
+        self.assertRegex(err, r"'T-LEDGER-1' 항목.*적용 조건.*근거")
+        self.assertNotIn("다시 봐도 없음", err)
+
+    def test_question_fits_the_closing_script(self):
+        """가드의 횟수와 「자동 해제」는 여기 맞지 않는다. 답한 뒤 원장을 다시 돌리면 줄이 하나 더 생긴다."""
+        self.answers('error_topics_path: "docs/lessons"\n')
+        err = self.close()[2]
+        self.assertNotRegex(err, r"\d/3|자동 해제")
+        self.assertIn("다시 돌리지 않는다", err)
+        self.assertIn(os.path.join(self.repo, "docs/lessons"), err)
+
+    def test_sibling_repository_without_a_lesson_is_asked(self):
+        self.sibling()
+        self.assert_asked(self.close(), "T-LEDGER-1")
+
+    def test_sibling_repository_is_found_from_the_repo_argument(self):
+        """셸에는 `CLAUDE_PROJECT_DIR` 이 없거나 다른 곳을 가리킬 수 있다 — 교훈이 있는데 묻지 않는다."""
+        with open(self.sibling(), "w", encoding="utf-8") as f:
+            f.write(self.ENTRY.format("T-LEDGER-1"))
+        for env in ({}, {"CLAUDE_PROJECT_DIR": "/nowhere/else"}):
+            rc, out, err, row = self.close(env)
+            self.assertEqual((rc, row["flags"], err), (0, [], ""), out + err)
+
+    def test_recorded_answered_or_unconfigured_is_quiet(self):
+        self.answers('error_topics_path: "docs/lessons"\n')
+        self.write("docs/lessons/testing.md", self.ENTRY.format("T-LEDGER-1"))
+        self.assertEqual(self.close()[2:3] + (self.ledger()[-1]["flags"],), ("", []))
+        self.write("docs/lessons/testing.md", "# 비었다\n")
+        self.write("CURRENT_SESSION.md", DOC + "- 오류 기록: 다시 봐도 없음(T-LEDGER-1) — 시험 입력의 오타\n")
+        self.assertEqual(self.close()[2:3] + (self.ledger()[-1]["flags"],), ("", []))
+        self.answers("")            # 교훈 자리를 정하지 않은 프로젝트
+        self.write("CURRENT_SESSION.md", DOC)
+        self.assertEqual(self.close()[2:3] + (self.ledger()[-1]["flags"],), ("", []))
+
+    def test_broken_check_is_flagged_and_the_line_is_kept(self):
+        """확인하지 못한 것이 「빠진 것 없음」으로 보이지 않고, 원장 줄도 사라지지 않는다."""
+        hooks = os.path.join(self.repo + "-hooks", "hooks")
+        shutil.copytree(HERE, hooks, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        self.addCleanup(shutil.rmtree, os.path.dirname(hooks), True)
+        self.answers('error_topics_path: "docs/lessons"\n')
+        guard = os.path.join(hooks, "error-topics-guard.py")
+        for breakage in ("raise ValueError('고장')\n", None):
+            if breakage is None:
+                os.remove(guard)
+            else:
+                with open(guard, "w", encoding="utf-8") as f:
+                    f.write(breakage)
+            rc, out, err, row = self.close(script=os.path.join(hooks, "session_ledger.py"))
+            self.assertEqual((rc, row["session_id"], len(row["flags"])), (0, "T-LEDGER-1", 1), out + err)
+            self.assertIn("교훈 기록을 확인하지 못함", row["flags"][0])
+        self.assertEqual(len(self.ledger()), 2)
+
+
 class TestEngineVersion(unittest.TestCase):
 
     def test_falls_back_to_the_answers_file_when_no_manifest_is_shipped(self):

@@ -9,6 +9,7 @@
 스크립트가 읽는 값: 세션 ID, 레인 판정, Gate 진행, R/V/D, 일괄 실행, Gate D 표지(self-debug·FIX-B·DEP),
 변경 파일·줄 수(기준 커밋이 주어질 때, 세션 문서·하네스 문서 경로 제외), 엔진 버전, 자율 레인 카드 판정.
 모델이 넘기는 값(「모델 기록」으로 표시): 모델 ID, 이번 세션에서 사람이 지적하거나 바로잡은 것.
+회차를 닫는 자리라 빠진 것도 여기서 말한다(표준 오류, 멈추지 않는다): 계획 검증의 빈칸, 오류 흔적이 있는데 없는 교훈.
 
 사용:
   python3 session_ledger.py append [--repo .] [--base <Gate D 의 기준 커밋>] [--model <모델 ID>] [--finding "내용"]...
@@ -16,6 +17,7 @@
 
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import re
@@ -114,6 +116,27 @@ def build_record(repo, base, model, findings):
     }
 
 
+def lesson_question(repo, content):
+    """교훈이 빠졌으면 (깃발, 물음), 아니면 ("", "") — 판정과 글은 `error-topics-guard.py` 의 것이다 (LESSON-GUARD-NONE-1).
+
+    한 응답에서 여러 회차를 이으면 응답 끝에 도는 그 가드가 앞 회차들을 보지 못한다. 가드는 폴더를 환경 변수로 찾는데 이 스크립트를
+    부르는 셸에는 그 변수가 없을 수 있어 `--repo` 로 맞춘다. 판정이 죽으면 깃발로 남긴다 — 조용하면 빠진 것이 없다고 읽힌다."""
+    from lane_card import read
+
+    try:
+        spec = importlib.util.spec_from_file_location("error_topics_guard", os.path.join(HERE, "error-topics-guard.py"))
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        guard.BASE_DIR, guard.REPO_ROOT = repo, os.path.dirname(repo)
+        status, sid, dirs, missing = guard.lesson_gap(content, read(os.path.join(repo, "SESSION_INDEX.md")))
+        if status not in ("absent", "incomplete"):
+            return "", ""
+        return "교훈 되물음", ("⚠️  이 회차에 교훈 기록이 빠졌다 — 회차를 닫기 전에 답한다\n" + guard.ask_text(status, sid, dirs, missing)
+                          + "\n  원장은 다시 돌리지 않는다 — 깃발 「교훈 되물음」은 닫을 때 물었다는 기록이다.")
+    except Exception as e:
+        return f"교훈 기록을 확인하지 못함({type(e).__name__})", ""
+
+
 def cmd_append(args):
     from lane_card import append, ledger_path, read
     from session_dashboard_parsers import gate_b_gap_notice, gate_b_gaps
@@ -125,9 +148,13 @@ def cmd_append(args):
         return 1
     record = build_record(args.repo, args.base, args.model, args.finding)
     record["lane_card"] = lane_card_link(ledger_path(args.repo), record["session_id"])
-    gaps = gate_b_gaps(read(os.path.join(args.repo, "CURRENT_SESSION.md")))
+    content = read(os.path.join(args.repo, "CURRENT_SESSION.md"))
+    gaps = gate_b_gaps(content)
     if gaps:
         record["flags"].append("계획 검증 빠짐 — " + " · ".join(gaps))
+    lesson_flag, question = lesson_question(args.repo, content)
+    if lesson_flag:
+        record["flags"].append(lesson_flag)
     append(path, record)
     changed = record["changed"]
     print(f"세션 원장 기록: {record['session_id']} · 레인 {record['lane']} · "
@@ -136,6 +163,8 @@ def cmd_append(args):
           + (f" · 깃발: {' / '.join(record['flags'])}" if record["flags"] else ""))
     if gaps:            # 이 회차는 이미 구현됐다 — 다음 회차가 같은 자리를 또 비우지 않게 한다
         print(gate_b_gap_notice(gaps, closing=True), file=sys.stderr)
+    if question:
+        print(question, file=sys.stderr)
     return 0
 
 

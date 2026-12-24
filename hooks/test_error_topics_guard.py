@@ -551,6 +551,202 @@ def test_non_mapping_answers_yml_fails_open():
 # 공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
 # 막는 상황은 test_unlogged_fixb_prefix_blocks 와 같다 — 오류 흔적 있음 · 적재 없음.
 
+def _codes(sid, bodies, **kw):
+    """교훈 파일 본문마다 새 대화로 한 번씩 돌린 종료 코드."""
+    out = []
+    for body in bodies:
+        clear_counter("t-names")
+        out.append(run_hook(current_md(sid), session_id="t-names", topics={"my-api": {"testing.md": body}}, **kw)[0])
+    clear_counter("t-names")
+    return out
+
+
+def _answer_line(err):
+    """막는 글이 보여 준 「없음」 줄 — 글에서 그대로 뽑는다."""
+    m = re.search(r"^\s*(- 오류 기록: 다시 봐도 없음.*)$", err, re.M)
+    assert m, err
+    return m.group(1)
+
+
+def test_date_first_id_without_entry_blocks():
+    """날짜로 시작하는 이름을 못 읽어 검사 없이 통과했다 — 이름 전체로 막는다 (LESSON-GUARD-NONE-1)."""
+    clear_counter("t-datefirst")
+    code, err = run_hook(current_md("2026-12-24_ROLE-1"), session_id="t-datefirst",
+                         topics={"my-api": {"testing.md": "무관\n"}})
+    assert code == 2, f"expected 2, got {code}"
+    assert "세션 '2026-12-24_ROLE-1' 는" in err, err
+    clear_counter("t-datefirst")
+    print("  PASS: 날짜로 시작하는 이름 + 미적재 → 차단(exit 2)")
+
+
+def test_date_first_fixb_name_blocks():
+    """「FIX-B 로 시작하는 이름」은 날짜를 떼고 본다."""
+    clear_counter("t-datefixb")
+    code, _ = run_hook(current_md("2026-12-24_FIX-B-ROLE-1", trace="self-debug 0회"), session_id="t-datefixb",
+                       topics={"my-api": {"testing.md": "무관\n"}})
+    assert code == 2, f"expected 2, got {code}"
+    clear_counter("t-datefixb")
+    print("  PASS: 날짜 뒤가 FIX-B 인 이름 → 차단(exit 2)")
+
+
+def test_date_first_entry_allows():
+    """이름 전체로 적었든 날짜를 떼고 적었든(같은 날·뒷날), 재발 줄이든 이 회차의 기록이다."""
+    day = "## [2026-12-24]"
+    bodies = [full_entry("2026-12-24_ROLE-1"),
+              full_entry("ROLE-1").replace("## [2026-05-22]", day),
+              full_entry("ROLE-1").replace("## [2026-05-22]", "## [2026-12-25]"),
+              full_entry("OLD-1") + "- **재발**: [2026-12-24] ROLE-1 — 같은 원인\n"]
+    codes = _codes("2026-12-24_ROLE-1", bodies)
+    assert codes == [0] * 4, codes
+    print("  PASS: 날짜로 시작하는 이름의 항목 → 허용")
+
+
+def test_plain_id_with_dated_heading_allows():
+    """보통 이름의 항목 제목에 날짜가 앞에 붙어 있어도 이 회차의 기록이다 — 실제 기록에 있다."""
+    codes = _codes("ROLE-1", [full_entry("ROLE-1"), full_entry("2026-05-21_ROLE-1")])
+    assert codes == [0, 0], codes
+    print("  PASS: 제목에 날짜가 붙은 보통 이름 → 허용")
+
+
+def test_similar_names_are_not_this_sessions_entry():
+    """이름 앞뒤에 글자가 붙으면 다른 회차다 — 부분 문자열로 찾으면 그 교훈을 이 회차의 것으로 친다."""
+    others = ["STAFF-ROLE-1", "ROLE-10", "ROLE-1-b", "ROLE-1_2"]
+    plain = _codes("ROLE-1", [full_entry(o) for o in others])
+    dated = _codes("2026-12-24_ROLE-1", [full_entry(o).replace("[2026-05-22]", "[2026-12-24]") for o in others]
+                   + [full_entry("2026-12-24_ROLE-10")])
+    assert (plain, dated) == ([2] * 4, [2] * 5), (plain, dated)
+    print("  PASS: 비슷한 이름의 항목 → 이 회차의 기록이 아니다(exit 2)")
+
+
+def test_korean_names_keep_their_edges():
+    """한글로 된 이름도 앞뒤에 글자가 붙으면 다른 회차다. 영문 이름 뒤의 조사는 이름이 아니다."""
+    others = ["로그인화면", "사용자로그인", "로그인-2"]
+    codes = _codes("2026-12-24_로그인", [full_entry("2026-12-24_" + o).replace("[2026-05-22]", "[2026-12-24]") for o in others]
+                   + [full_entry("로그인").replace("[2026-05-22]", "[2026-12-24]")])
+    assert codes == [2, 2, 2, 0], codes
+    codes = _codes("ROLE-1", [full_entry("ROLE-1의 뒤처리"), full_entry("가ROLE-1")])
+    assert codes == [0, 2], codes
+    print("  PASS: 한글 이름의 앞뒤 → 비슷한 이름은 이 회차의 기록이 아니다")
+
+
+def test_bare_date_is_not_a_name():
+    """머리 줄에 날짜뿐이면 이름을 못 읽은 것이다 — 그날의 아무 항목이나 이 회차의 것으로 치거나 그 칸을 채우라고 막지 않는다."""
+    codes = _codes("2026-12-24 (회원 화면)", ["무관\n", "## [2026-12-24] OTHER-1 — 제목만\n"])
+    assert codes == [0, 0], codes
+    print("  PASS: 날짜뿐인 머리 줄 → 검사하지 않는다")
+
+
+def test_same_name_on_an_earlier_day_is_not_this_sessions_entry():
+    """날짜를 떼면 같은 이름의 앞선 회차와 겹친다 — 그 줄의 날짜가 회차보다 앞이거나 없으면 받지 않는다."""
+    codes = _codes("2026-12-24_ROLE-1", [
+        full_entry("ROLE-1").replace("[2026-05-22]", "[2026-12-20]"),
+        full_entry("2026-12-20_ROLE-1").replace("[2026-05-22]", "[2026-12-24]"),
+        full_entry("ROLE-1").replace("[2026-05-22] ", ""),
+        full_entry("OLD-1") + "- **재발**: [2026-12-20] ROLE-1 — 앞선 회차\n"])
+    assert codes == [2] * 4, codes
+    print("  PASS: 앞선 날의 같은 이름 → 이 회차의 기록이 아니다(exit 2)")
+
+
+def test_next_step_text_is_not_a_trace():
+    """앞으로 할 일에 적힌 「FIX-B N건」은 이번 회차의 오류가 아니다 — 앞 회차가 남긴 할 일 때문에 두 회차가 세 번씩 막혔다."""
+    clear_counter("t-next")
+    doc = current_md("ROLE-2", trace="self-debug 0회") + "| 다음 행동 | 회원 화면 · FIX-B 1건(내보내기 시험) |\n"
+    index = 'next_action: "회원 화면(ROLE-2 뒤). FIX-B 1건: (ROLE-0) 내보내기 시험을 고친다"\n'
+    code, err = run_hook(doc, session_id="t-next", index_content=index, topics={"my-api": {"testing.md": "무관\n"}})
+    assert code == 0, (code, err)
+    code, _ = run_hook(doc + "- FIX-B 1건 · DEP 0건\n", session_id="t-next", index_content=index,
+                       topics={"my-api": {"testing.md": "무관\n"}})
+    assert code == 2, "이번 회차의 표지까지 지웠다"
+    clear_counter("t-next")
+    print("  PASS: 다음 할 일의 FIX-B → 오류 흔적이 아니다")
+
+
+def test_answer_line_from_the_message_passes():
+    """막는 글이 보여 준 줄에 이유를 채워 넣으면 그 뒤의 응답도, 새 대화도 다시 막지 않는다."""
+    for sid in ("ROLE-1", "2026-12-24_ROLE-1"):
+        clear_counter("t-answer")
+        topics = {"my-api": {"testing.md": "무관\n"}}
+        code, err = run_hook(current_md(sid), session_id="t-answer", topics=topics)
+        assert code == 2, f"{sid}: expected 2, got {code}"
+        line = _answer_line(err)
+        assert f"({sid})" in line and "<이유>" in line, line
+        doc = current_md(sid) + "\n## Gate E\n" + line.replace("<이유>", "시험 입력의 오타였다") + "\n"
+        for conversation in ("t-answer", "t-answer-new"):
+            code, err = run_hook(doc, session_id=conversation, topics=topics)
+            assert code == 0, (sid, conversation, code, err)
+        assert _read(counter_file("t-answer")) is None, "통과했는데 횟수가 남았다"
+    print("  PASS: 막는 글의 줄에 이유를 채움 → 허용")
+
+
+def test_answer_line_shapes_pass():
+    """굵은 글씨·날짜를 뗀 이름·다른 줄표로 적어도 읽는다."""
+    for line in ("- **오류 기록**: 다시 봐도 없음(2026-12-24_ROLE-1) — 오타",
+                 "- **오류 기록:** 다시 봐도 없음(`2026-12-24_ROLE-1`) – 오타",
+                 "오류 기록: **다시 봐도 없음**(ROLE-1) - 오타",
+                 "- 오류 기록: 다시 봐도 없음(2026-12-24_ROLE-1) — <시험 입력의 오타>"):
+        clear_counter("t-shape")
+        code, err = run_hook(current_md("2026-12-24_ROLE-1") + line + "\n", session_id="t-shape",
+                             topics={"my-api": {"testing.md": "무관\n"}})
+        assert code == 0, (line, code, err)
+        clear_counter("t-shape")
+        code, err = run_hook(current_md("ROLE-1") + line.replace("2026-12-24_", "") + "\n", session_id="t-shape",
+                             topics={"my-api": {"testing.md": "무관\n"}})
+        assert code == 0, (line, code, err)
+    clear_counter("t-shape")
+    print("  PASS: 「없음」 줄의 여러 꼴 → 허용")
+
+
+def test_answer_line_without_reason_or_name_blocks():
+    """이유가 없거나, 안내 글 그대로거나, 다른 회차의 줄이거나, 되묻기 전에 적는 「대상 없음」이면 받지 않는다."""
+    for sid in ("ROLE-1", "FEAT-LOGIN-2"):
+        for line in (f"- 오류 기록: 다시 봐도 없음({sid})", f"- 오류 기록: 다시 봐도 없음({sid}) — ",
+                     f"- 오류 기록: 다시 봐도 없음({sid}) — <이유>", f"- 오류 기록: 다시 봐도 없음({sid}) — **<이유>**",
+                     f"- 오류 기록: 다시 봐도 없음({sid}) —\n- 다음 줄의 글", "- 오류 기록: 다시 봐도 없음(OTHER-1) — 오타",
+                     f"- 오류 기록: 다시 봐도 없음({sid}0) — 오타", "- 오류 기록: 다시 봐도 없음 — 오타",
+                     "- 오류 기록 대상 없음 — 생략(오타)", "- 오류 기록: 대상 없음 — 오타"):
+            clear_counter("t-noreason")
+            code, _ = run_hook(current_md(sid) + line + "\n", session_id="t-noreason",
+                               topics={"my-api": {"testing.md": "무관\n"}})
+            assert code == 2, (line, code)
+    clear_counter("t-noreason")
+    print("  PASS: 이유·이름이 맞지 않는 「없음」 줄 → 차단(exit 2)")
+
+
+def test_answer_line_does_not_cover_an_empty_entry():
+    """항목을 적어 놓고 필수 칸을 비웠으면 「없음」이 아니다 — 칸을 채우라고 막는다."""
+    clear_counter("t-empty")
+    code, err = run_hook(current_md("ROLE-1") + "- 오류 기록: 다시 봐도 없음(ROLE-1) — 오타\n", session_id="t-empty",
+                         topics={"my-api": {"testing.md": "## [2026-05-22] ROLE-1 — 제목만\n"}})
+    assert code == 2 and "필수 칸" in err, (code, err)
+    clear_counter("t-empty")
+    print("  PASS: 칸이 빈 항목 + 「없음」 줄 → 필수 칸 차단(exit 2)")
+
+
+def test_next_response_asks_again_until_answered():
+    """막힌 뒤 이어진 응답은 지나가고, 적지 않으면 다음 응답에서 다시 묻는다(2/3)."""
+    clear_counter("t-again")
+    topics = {"my-api": {"testing.md": "무관\n"}}
+    doc = current_md("ROLE-1")
+    first = run_hook(doc, session_id="t-again", topics=topics)
+    held = run_hook(doc, session_id="t-again", topics=topics, stop_hook_active=True)
+    again = run_hook(doc, session_id="t-again", topics=topics)
+    assert (first[0], held[0], again[0]) == (2, 0, 2), (first[0], held[0], again[0])
+    assert "(1/3)" in first[1] and "(2/3)" in again[1], again[1]
+    clear_counter("t-again")
+    print("  PASS: 적지 않으면 다음 응답에서 다시 묻는다")
+
+
+def test_message_asks_to_look_again_first():
+    """막는 글은 다시 보게 하고, 없을 때 적을 파일을 말한다. 「적재 후에도 무관」은 아무거나 적게 한다."""
+    clear_counter("t-msg")
+    _, err = run_hook(current_md("ROLE-1"), session_id="t-msg", topics={"my-api": {"testing.md": "무관\n"}})
+    assert "무관" not in err, err
+    assert "한 번 더 본다" in err and "CURRENT_SESSION.md 의 Gate E" in err, err
+    assert err.index("**재발**") < err.index("다시 봐도 없음"), "교훈보다 「없음」이 먼저 보인다"
+    clear_counter("t-msg")
+    print("  PASS: 막는 글 — 다시 보기 → 교훈 → 없음 순서")
+
+
 def _block(sid, **kw):
     return run_hook(current_md("FIX-B-SPOTLESS-3"), session_id=sid,
                     topics={"my-api": {"testing.md": "## [2026-05-21] LSE-CLEANUP-1-d — 무관 항목\n"}}, **kw)
@@ -736,6 +932,22 @@ if __name__ == "__main__":
         test_custom_path_logged_allows,
         test_unchecked_notice_once,
         test_non_mapping_answers_yml_fails_open,
+        # 날짜로 시작하는 이름 · 「다시 봐도 없음」 (LESSON-GUARD-NONE-1)
+        test_date_first_id_without_entry_blocks,
+        test_date_first_fixb_name_blocks,
+        test_date_first_entry_allows,
+        test_plain_id_with_dated_heading_allows,
+        test_similar_names_are_not_this_sessions_entry,
+        test_korean_names_keep_their_edges,
+        test_bare_date_is_not_a_name,
+        test_same_name_on_an_earlier_day_is_not_this_sessions_entry,
+        test_next_step_text_is_not_a_trace,
+        test_answer_line_from_the_message_passes,
+        test_answer_line_shapes_pass,
+        test_answer_line_without_reason_or_name_blocks,
+        test_answer_line_does_not_cover_an_empty_entry,
+        test_next_response_asks_again_until_answered,
+        test_message_asks_to_look_again_first,
         # 횟수 파일 자리 (SEC-FIX-4-b-1)
         test_counter_lives_in_state_dir,
         test_planted_counter_in_shared_temp_is_ignored,
