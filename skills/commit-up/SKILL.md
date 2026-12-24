@@ -55,6 +55,8 @@ One request closes the work: documents → audit check → commits → report.
 
 End the response with this block — one 「커밋」 line per commit.
 
+**Continuous run** — this conversation was handed over until a set time and got the `[연속]` rules: print the block without its 「다음 작업」 line, do not end the response there, and go on by those rules (the next work, or the closing report).
+
 ```
 ── 마무리 ──────────────────────────────────
   문서 정리 : CURRENT_SESSION N → M줄 / 건너뜀 — 임계값 이하

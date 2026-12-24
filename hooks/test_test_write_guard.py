@@ -1,7 +1,9 @@
 """test-write-guard.py 시험 — Gate D 중 시험 파일 쓰기는 ask, 그 밖은 통과."""
 
+import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,12 +43,17 @@ def slash(name):
             f"<command-message>{name}</command-message>\n<command-name>/{name}</command-name>"}}
 
 
-def run_hook(tool, path, status=None, raw=None, transcript=None):
-    """transcript: 대화 기록 줄(dict 또는 그대로 쓸 문자열) 목록. "missing" 이면 없는 경로를 준다."""
+def run_hook(tool, path, status=None, raw=None, transcript=None, until=None, script=SCRIPT):
+    """transcript: 대화 기록 줄(dict 또는 그대로 쓸 문자열) 목록. "missing" 이면 없는 경로를 준다.
+    until: 문서 머리의 「연속 실행」 끝 시각(지금부터 몇 시간 뒤)."""
     with tempfile.TemporaryDirectory() as base:
         if status is not None:
+            text = session(status)
+            if until is not None:
+                end = datetime.datetime.now() + datetime.timedelta(hours=until)
+                text = text.replace("> **현재 상태**", f"> **연속 실행**: {end:%Y-%m-%d %H:%M} 까지 — 맡긴 말: 「…」\n> **현재 상태**", 1)
             with open(os.path.join(base, "CURRENT_SESSION.md"), "w", encoding="utf-8") as f:
-                f.write(session(status))
+                f.write(text)
         payload = {"hook_event_name": "PreToolUse", "tool_name": tool,
                    "tool_input": {"file_path": os.path.join(base, path) if path else ""}}
         if transcript == "missing":
@@ -58,7 +65,7 @@ def run_hook(tool, path, status=None, raw=None, transcript=None):
                     f.write((line if isinstance(line, str) else json.dumps(line, ensure_ascii=False)) + "\n")
             payload["transcript_path"] = tpath
         proc = subprocess.run(
-            [sys.executable, SCRIPT], input=raw if raw is not None else json.dumps(payload),
+            [sys.executable, script], input=raw if raw is not None else json.dumps(payload),
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             env={**os.environ, "TEST_WRITE_GUARD_BASE": base, "PYTHONIOENCODING": "utf-8"},
         )
@@ -84,6 +91,50 @@ class TestTestWriteGuard(unittest.TestCase):
     def test_emphasized_other_gate_still_passes(self):
         for status in ("**C (확인 대기)**", "**✅E 완료**"):
             self.assertEqual(run_hook("Edit", "tests/test_x.py", status), (0, None), status)
+
+    HANDED = {"type": "user", "message": {"role": "user", "content": "내일 오전 10시까지 계속 진행해라"}}
+
+    def decision(self, **kw):
+        rc, out = run_hook("Edit", "tests/test_x.py", "D (진행 중)", **kw)
+        self.assertEqual(rc, 0)
+        return out["hookSpecificOutput"]["permissionDecision"], out["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_during_a_continuous_run_it_refuses_instead_of_asking(self):
+        """맡긴 연속 작업 중에는 답할 사람이 없다 — 창 대신 거부하고 다음에 할 일을 모델에게 말한다 (CONTINUOUS-RUN-1)."""
+        verdict, reason = self.decision(transcript=[self.HANDED], until=1)
+        self.assertEqual(verdict, "deny")
+        for part in ("tests/test_x.py", "명세·시험 충돌", "남긴 일"):
+            self.assertIn(part, reason)
+
+    def test_after_an_unclosed_gate_d_the_refusal_says_how_to_go_on(self):
+        """보류하고 새 회차로 넘어가면 마지막 Gate 호출이 앞 회차의 gate-d 로 남는다 — 새 회차의 시험을 쓸 길을 말해 준다."""
+        way = "`/gate-c` 를 Skill 도구로"
+        rc, out = run_hook("Edit", "tests/test_x.py", "C (구현 중)", transcript=[self.HANDED, skill_call("gate-d")], until=1)
+        self.assertEqual((rc, out["hookSpecificOutput"]["permissionDecision"]), (0, "deny"))
+        self.assertIn(way, out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.assertNotIn(way, self.decision(transcript=[self.HANDED, skill_call("gate-d")], until=1)[1])
+        self.assertEqual(run_hook("Edit", "tests/test_x.py", "C (구현 중)", until=1,
+                                  transcript=[self.HANDED, skill_call("gate-d"), skill_call("gate-c")]), (0, None))
+
+    def test_outside_a_continuous_run_it_still_asks(self):
+        for kw in ({"transcript": [self.HANDED], "until": -3}, {"transcript": [self.HANDED]},
+                   {"transcript": [], "until": 1}, {"until": 1}):
+            self.assertEqual(self.decision(**kw)[0], "ask", kw)
+
+    def test_other_gates_and_files_still_pass_during_a_continuous_run(self):
+        self.assertEqual(run_hook("Edit", "tests/test_x.py", "C (구현 중)", transcript=[self.HANDED], until=1), (0, None))
+        self.assertEqual(run_hook("Edit", "src/x.py", "D (진행 중)", transcript=[self.HANDED], until=1), (0, None))
+
+    def test_broken_run_check_still_asks(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("test-write-guard.py", "gate_transcript.py", "session_dashboard_parsers.py", "report_facts.py"):
+                shutil.copy(os.path.join(os.path.dirname(SCRIPT), name), d)
+            for broken in (None, "raise RuntimeError('깨짐')\n"):
+                if broken:
+                    with open(os.path.join(d, "continuous_run.py"), "w", encoding="utf-8") as f:
+                        f.write(broken)
+                self.assertEqual(self.decision(transcript=[self.HANDED], until=1,
+                                               script=os.path.join(d, "test-write-guard.py"))[0], "ask")
 
     def test_write_and_multiedit_also_covered(self):
         for tool in ("Write", "MultiEdit"):

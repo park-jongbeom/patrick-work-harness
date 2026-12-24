@@ -4,6 +4,7 @@
 `<archive_path>/session-ledger.jsonl` 에 덧붙인다. 임시 git 저장소로 실제 실행한다.
 """
 
+import datetime
 import json
 import os
 import shutil
@@ -173,6 +174,18 @@ class TestAppend(LedgerCase):
         rc, out = self.run_cli("--base", self.base)
         self.assertEqual((rc, self.ledger()[0]["session_id"]), (0, "2026-12-24_TURN-2"), out)
         self.assertIn("세션 원장 기록: 2026-12-24_TURN-2 · 레인", out)
+
+    def test_cycle_closed_in_a_continuous_run_is_not_called_reviewed(self):
+        """사람이 계획을 승인하지 않은 회차다. 보고서도 그 이름 그대로 읽는다 (CONTINUOUS-RUN-1)."""
+        import harness_report as hr
+        now = datetime.datetime.now()
+        for hours, lane in ((1, "연속"), (-1, "연속"), (-3, "검토")):
+            end = now + datetime.timedelta(hours=hours)
+            self.write("CURRENT_SESSION.md", DOC.replace(
+                "> **현재 상태**", f"> **연속 실행**: {end:%Y-%m-%d %H:%M} 까지 — 맡긴 말: 「…」\n> **현재 상태**", 1))
+            rc, out = self.run_cli("--base", self.base)
+            self.assertEqual((rc, self.ledger()[-1]["lane"]), (0, lane), out)
+            self.assertEqual(hr.LEDGER_CYCLE.search(out).group(1), lane)
 
     def test_output_line_stays_readable_for_the_report(self):
         """사용 보고서는 출력 줄에서 지적 수와 크기를 읽는다 — 이름이 길어져도 같다."""

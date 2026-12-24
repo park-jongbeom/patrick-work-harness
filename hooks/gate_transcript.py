@@ -20,12 +20,18 @@
 반복 목표는 LANE-LOOP-1-a). 스킬 본문(`isMeta`)과 대화 압축 요약(`isCompactSummary`)도 user 줄로 기록되므로 뺀다
 — gate-a 본문에 이 문구가 있다.
 
+`continuous_request`·`handed_over` 는 사용자가 「내일 오전 10시까지 계속 진행해라」처럼 시각을 정해 연속 작업을 맡겼는지 본다
+(CONTINUOUS-RUN-1, 2026-12-24). 글자 맞추기뿐이라 이 파일에 둔다 — 다른 모듈에서 가져오면 그 모듈이 깨졌을 때 `lane_approval` 의
+예외 처리가 진짜 레인 승인까지 「승인 아님」으로 돌려 범위 가드가 조용히 꺼진다.
+
 `wrote_to` 는 본 대화의 쓰기 도구(Edit·Write·MultiEdit)와 Bash 명령이 어떤 파일에 어떤 글자를 써 넣었는지 본다(2026-10-28).
 
 쓰는 곳: test-write-guard.py(S1), lane-scope-guard.py(S7), gate-e-sync-guard.py(Gate D 기록),
-harness_report.py(사용 보고서의 Gate 순서), fresh-cycle-notice.py(앞 회차 여부·`context_tokens` 로 문맥 크기).
+harness_report.py(사용 보고서의 Gate 순서), fresh-cycle-notice.py(앞 회차 여부·`context_tokens` 로 문맥 크기·맡긴 말),
+continuous_run.py(맡긴 대화인가).
 """
 
+import bisect
 import json
 import re
 
@@ -34,8 +40,48 @@ GATE_COMMAND = re.compile(r"<command-name>/(?:[\w-]+:)?gate-([a-e])</command-nam
 #: 띄어쓰기를 뺀 「자율레인 승인」도 같은 승인이다 — 사용자가 친 36회 중 2회가 그 꼴이었고 가드가 켜지지 않았다(LANE-PHRASE-SPACE-1,
 #: 2026-12-14). JSON 그대로의 줄에도 대 보므로 빈칸만 허용한다(`\s` 로 넓히면 줄과 푼 글의 답이 갈린다).
 AUTONOMOUS_APPROVAL = re.compile(r"자율 *레인 *승인")
-_TAGGED = re.compile(r"<([\w-]+)[^>]*>.*?</\1>", re.S)
+
+
+class _Tagged:
+    """여는 태그부터 그 짝까지를 지운다 — 쓰는 쪽은 정규식처럼 `_TAGGED.sub("", 글)` 로 부른다.
+
+    붙여 넣은 글은 닫는 태그에도 여는 태그와 같은 id 가 붙는다(`</pasted_content id="7d6e">`). 그 짝을 먼저 찾는다 — 속성 없는 꼴만
+    보던 식은 실제 붙여넣기 62건을 하나도 지우지 못했고, 남의 글에 든 승인 문구가 승인으로 읽힐 수 있었다(2026-12-24).
+    정규식 하나(`<…>.*?</…>`)로 쓰지 않는다: 짝 없는 태그마다 글 끝까지 훑어 SVG 90KB 를 붙여 넣은 입력에서 10초가 걸렸다.
+    """
+
+    _OPEN = re.compile(r"<([\w-]+)([^<>]*)>")
+    _CLOSE = re.compile(r"</([\w-]+[^<>]*)>")
+
+    def sub(self, repl, text):
+        closing = {}                                    # 닫는 태그의 글 → (시작, 끝) 목록
+        for m in self._CLOSE.finditer(text):
+            closing.setdefault(m.group(1), []).append(m.span())
+        out, pos = [], 0
+        for m in self._OPEN.finditer(text) if closing else ():
+            if m.start() < pos:                         # 이미 지운 태그 안
+                continue
+            for key in (m.group(1) + m.group(2), m.group(1)):
+                spans = closing.get(key, ())
+                i = bisect.bisect_left(spans, (m.end(),))
+                if i < len(spans):
+                    out += [text[pos:m.start()], repl]
+                    pos = spans[i][1]
+                    break
+        return "".join(out) + text[pos:]
+
+
+_TAGGED = _Tagged()
 _PHASE_TARGET = re.compile(r"phase\s*(\d+)", re.I)
+#: 시각을 정해 맡긴 말의 두 조각 — 「…시까지」와 「계속」·「멈추지 말」. 이 서버의 사용자 입력 전체에서 맡긴 말 4개만 걸린다(2026-12-24)
+_CLOCK_END = re.compile(r"(?:\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?|\b\d{1,2}:\d{2}|정오|자정|오전|오후|아침|점심|저녁|새벽|밤)"
+                        r"\s*(?:(?:이?전|쯤|정도)\s*)?까지")
+_KEEP_GOING = re.compile(r"계속|(?:멈추|쉬)지\s*(?:말|않|마)")
+#: 「계속」 뒤에 지난 일을 말하는 글자가 없는 것 — 「어제 저녁까지 계속 실패하던 것」은 맡긴 말이 아니고 「하던 작업 계속 진행해라」는 맡긴 말이다
+_KEEP_GOING_NOW = re.compile(rf"(?:{_KEEP_GOING.pattern})(?!.*[던했었았됐])")
+_COMMAND_ARGS = re.compile(r"\s*<command-(?:name|message)>.*<command-args>(.*?)</command-args>", re.S)
+#: 맡긴 일을 거두는 짧은 말 — 「멈춰」 「이제 그만」 「여기서 중단해라」. 긴 글은 모델이 읽고 규칙 8 로 줄을 지운다
+_STOP = re.compile(r"(?!.*(?:왜|안)\s)(?:\S+\s+){0,2}(?:멈춰|그만|중단)(?:해|하|둬|두)?\s*(?:라|자|줘|주세요|세요|요)?[\s.!~]*")
 
 
 def _awaited(line, pending):
@@ -140,10 +186,58 @@ def _queued_human_texts(event):
     return [b.get("text", "") for b in prompt or [] if isinstance(b, dict) and b.get("type") == "text"]
 
 
+def continuous_request(text):
+    """시각을 정해 연속 작업을 맡긴 말인가. 태그 안의 글(붙여 넣은 글·작업 알림·하위 에이전트 보고)은 보지 않고, 직접 친 슬래시
+    명령의 인자(`/gate-a 내일 10시까지 계속 …`)는 본다.
+
+    「자율 레인 승인」이 함께 있으면 좁게 본다 — 여기서 참이면 레인 범위 가드가 꺼진다. `Phase N` 이 있으면 레인 반복의 말이고,
+    없으면 시각과 「계속」이 지난 일이 아닌 한 문장에 있어야 맡긴 말이다. 규칙을 건네는 쪽은 넓어도 된다(규칙 첫 줄이 가려 준다).
+    """
+    text = text or ""
+    if not (_CLOCK_END.search(text) and _KEEP_GOING.search(text)):
+        return False
+    args = _COMMAND_ARGS.match(text)
+    visible = _TAGGED.sub("", args.group(1) if args else text)
+    if AUTONOMOUS_APPROVAL.search(visible):
+        return not _PHASE_TARGET.search(visible) and any(
+            _CLOCK_END.search(s) and _KEEP_GOING_NOW.search(s) for s in re.split(r"[.!?\n]", visible))
+    return bool(_CLOCK_END.search(visible) and _KEEP_GOING.search(visible))
+
+
+def handed_over(transcript_path):
+    """이 대화가 시각을 정해 맡은 연속 작업 안인가 — 맡긴 뒤 「멈춰」로 거두면 아니다. 못 읽거나 없으면 False."""
+    if not transcript_path:
+        return False
+    handed = False
+    try:
+        with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if not ("까지" in line or (handed and ("멈춰" in line or "그만" in line or "중단" in line))) \
+                        or '"tool_use_id"' in line or not ('"user"' in line or '"queued_command"' in line):
+                    continue
+                try:
+                    event = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(event, dict) or any(event.get(k) for k in ("isSidechain", "isMeta", "isCompactSummary")):
+                    continue
+                texts = _user_texts(event) if event.get("type") == "user" else _queued_human_texts(event)
+                text = " ".join(t or "" for t in texts or [])
+                if continuous_request(text):
+                    handed = True
+                elif handed and _STOP.fullmatch(_TAGGED.sub("", text).strip()):
+                    handed = False
+    except Exception:
+        return False
+    return handed
+
+
 def lane_approval(transcript_path):
     """자율 레인 승인 상태 → `{"approved": bool, "target_phase": int | None}` (LANE-LOOP-1-a, 2026-11-23).
 
     - 켜짐: 사용자 입력의 보이는 글에 「자율 레인 승인」(띄어쓰기 무관)이 있을 때. 같은 글의 `Phase N` 이 반복 목표다.
+      시각을 정해 맡긴 말(`continuous_request`)에 든 문구는 레인 승인이 아니다 — 계획에 「자율」 판정이 없으면 범위 가드가 Gate E 에서
+      대화를 멈추는데, 사용자는 멈추지 말라고 한 것이다.
     - 꺼짐: 그 뒤 문구 없는 사용자 입력(사용자가 넘겨받음) · 직접 친 `/gate-a` · 목표 없는 승인에서 모델이 부른 gate-a.
       목표가 있으면 모델이 다음 사이클로 부른 gate-a 로는 꺼지지 않는다 — 꺼지면 둘째 사이클부터 범위 가드가 빠진다.
     스킬 본문(`isMeta`)·압축 요약(`isCompactSummary`)·하위 에이전트 줄·도구 결과는 사용자 입력이 아니다.
@@ -181,7 +275,7 @@ def lane_approval(transcript_path):
                         approved, target = False, None
                     elif not (event.get("isMeta") or event.get("isCompactSummary")) and _is_user_prompt(texts):
                         visible = " ".join(_TAGGED.sub("", t or "") for t in texts)
-                        if AUTONOMOUS_APPROVAL.search(visible):
+                        if AUTONOMOUS_APPROVAL.search(visible) and not continuous_request(visible):
                             m = _PHASE_TARGET.search(visible)
                             approved, target = True, (int(m.group(1)) if m else None)
                         else:

@@ -555,6 +555,19 @@ NEW_HOOKS = {
         {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/vault-context.py", "timeout": 10}]
         },
+        # 시각을 정해 맡은 대화가 압축되면 연속 작업 규칙을 다시 건넨다 (2026-12-24)
+        {
+            "matcher": "compact",
+            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
+        },
+    ],
+    # 「내일 오전 10시까지 계속 진행해라」가 들어온 순간 연속 작업 규칙을 건넨다 (2026-12-24)
+    # 🔴 이 이벤트에는 옛 판에도 있는 훅만 건다. 등록된 파일이 없으면 python 이 2 로 끝나고, 여기서 2 는 모든 입력을 막는다.
+    #    옛 판을 다시 깔면 새 파일은 지워지고 등록은 남는다.
+    "UserPromptSubmit": [
+        {
+            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
+        },
     ],
     # claude-gate-guard 는 2026-09-23 에 기본 구성에서 뺐다(HARNESS-CROSSCHECK-FIX-1-a-4).
     # 자기 자신(.claude/·모든 .md)을 면제하고 PowerShell 호출을 판정 없이 통과시켜

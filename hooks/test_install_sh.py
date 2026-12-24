@@ -476,6 +476,23 @@ class TestKeepsPerProjectWiring(unittest.TestCase):
         self.install()
         self.assertEqual(self.dashboard(), listed)
 
+    def test_the_continuous_run_rules_are_wired_as_in_hooks_json(self):
+        """플러그인과 설치가 같은 네 자리에 건다 (CONTINUOUS-RUN-1, 2026-12-24)."""
+        name = "fresh-cycle-notice.py"
+        with open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8") as f:
+            listed = sorted(((ev, e.get("matcher")) for ev, entries in json.load(f)["hooks"].items()
+                             for e in entries for h in e["hooks"] if name in h["command"]), key=str)
+        self.assertEqual(listed, sorted([("PreToolUse", "Skill"), ("UserPromptExpansion", None), ("UserPromptSubmit", None),
+                                         ("SessionStart", "compact")], key=str))
+        self.install()
+        self.assertEqual(sorted(((ev, m) for ev, m, script in self.wired() if script == name), key=str), listed)
+
+    def test_nothing_new_is_wired_where_a_missing_file_blocks_every_prompt(self):
+        """`UserPromptSubmit` 에서 종료 코드 2 는 차단이고, 없는 파일을 부른 python 은 2 로 끝난다. 옛 판을 다시 깔면 새 파일은 지워지고
+        등록은 남는다 — 이 이벤트에는 v1.31.0 부터 있던 파일만 건다."""
+        self.install()
+        self.assertEqual([script for ev, _, script in self.wired() if ev == "UserPromptSubmit"], ["fresh-cycle-notice.py"])
+
     def test_an_older_global_wiring_gains_only_the_end_of_response(self):
         self.install()
         cfg = json.loads(self.read_bytes())

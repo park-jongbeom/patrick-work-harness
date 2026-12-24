@@ -235,8 +235,7 @@ class TestMissing(Case):
         self.assertEqual(self.run_it("--quiet"), "")
 
     def test_missing_hooks_and_missing_tools(self):
-        cfg = self.full()
-        cfg.pop("SessionStart")
+        cfg = self.without("SessionStart", "vault-context.py")
         cfg["PreToolUse"] = [e for e in cfg["PreToolUse"] if "commit-msg" not in e["hooks"][0]["command"]]
         self.put("project", merge(cfg, one("PreToolUse", "commit-msg-guard.py", "Bash", self.shared)))
         out = self.run_it("--quiet")

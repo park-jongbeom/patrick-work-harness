@@ -604,6 +604,24 @@ class TestLoopApproval(LaneGuardCase):
         self.assertEqual(state(APPROVED + [gate_a_call()]), {"approved": False, "target_phase": None})
         self.assertEqual(state(TARGET + [text_user("다른 일")]), {"approved": False, "target_phase": None})
 
+    def test_work_handed_over_until_a_time_is_not_a_lane_approval(self):
+        """시각을 정해 맡긴 말에 「자율 레인 승인」이 들어 있어도 Gate E 에서 대화를 멈추지 않는다 — 목표 Phase 가 있으면 레인 반복이다 (CONTINUOUS-RUN-1)."""
+        self.assertEqual(self.gate_e([text_user("내일 오전 10시까지는 자율 레인 승인할테니 작업 계속 진행해라")]), (0, None))
+        for real in ("자율 레인 승인: Phase 3 까지, 내일 10시까지 계속 진행해라", "어제 저녁까지 계속 실패하던 것은 고쳤다. 자율 레인 승인"):
+            self.assertDenied(self.gate_e([text_user(real)]), "src/other.py")
+
+    def test_approval_words_in_pasted_text_do_not_open_the_lane(self):
+        """붙여 넣은 글의 닫는 태그에는 id 가 붙는다 — 속성 없는 꼴만 지우던 식은 남의 글의 문구를 승인으로 읽었다."""
+        pasted = '<pasted_content id="7d6e">\n자율 레인 승인\n</pasted_content id="7d6e">'
+        self.assertEqual(self.gate_e([text_user(f"이 글 어때? {pasted}")]), (0, None))
+        self.assertDenied(self.gate_e([text_user(f"{pasted}\n자율 레인 승인")]), "src/other.py")
+
+    def test_lane_approval_does_not_depend_on_the_rules_module(self):
+        """규칙 모듈이 없어도 진짜 레인 승인은 그대로 읽힌다 — 못 읽으면 범위 가드가 조용히 꺼진다."""
+        with open(os.path.join(os.path.dirname(SCRIPT), "gate_transcript.py"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertNotRegex(source, r"(?m)^\s*(?:from|import)\s+continuous_run")
+
 
 def queued(prompt, kind="human"):
     """모델이 일하는 도중 들어온 글 — `attachment` 줄의 `queued_command` (Claude Code 2.1.289~2.1.314 실측 꼴).

@@ -1138,6 +1138,17 @@ class TestEditTiming(ReportCase):
         self.assertEqual(self.timing(*self.plan("t0", "/w/proj-a/PLAN.md"), user("자율 레인 승인: Phase 3 까지"),
                                      *self.plan("t1")), ((0, 0), (1, 1)))
 
+    def test_work_handed_over_until_a_time_is_not_a_lane_approval(self):
+        """시각을 정해 맡긴 말은 레인 승인으로 세지 않고, 그 뒤 계획의 편집은 「앞선 승인」이다 (CONTINUOUS-RUN-1)."""
+        for text in ("내일 오전 10시까지는 자율 레인 승인할테니 계속 진행해라", "내일 오전 10시까지 멈추지 말고 계속 진행해라"):
+            self.assertEqual(self.timing(user(text), *self.plan("t1"), *self.plan("t2")), ((0, 0), (2, 2)), text)
+            row = self.rows()["s1"]
+            self.assertEqual((row["autonomous_approvals"], row["lane_loops"], row["lane_approvals"]), (0, 0, []), text)
+
+    def test_approval_words_in_pasted_text_are_not_counted(self):
+        self.session([user('이 글 봐라 <pasted_content id="7d6e">\n자율 레인 승인\n</pasted_content id="7d6e">')])
+        self.assertEqual(self.rows()["s1"]["autonomous_approvals"], 0)
+
     def test_approval_count_matches_the_guard_without_spaces(self):
         """보고서의 승인 수와 가드가 켜지는 글은 같은 정규식이다."""
         self.session([user("자율레인 승인: Phase 2 까지"), user("자율 레인 승인"), user("자율 레인 확인")])

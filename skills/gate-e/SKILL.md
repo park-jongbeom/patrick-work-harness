@@ -193,7 +193,7 @@ When recommending:
 
 If not applicable, omit this block.
 
-**④ Session completion guidance**:
+**④ Session completion guidance** — in a continuous run (this conversation was handed over until a set time and got the `[연속]` rules) skip it: call `/commit-up`, then go on.
 
 ```
 ---

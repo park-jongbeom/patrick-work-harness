@@ -499,7 +499,7 @@ class _LedgerTally:
 def read_session(path):
     """대화 기록 한 개 → 세션 행. 반환: (행, 해석하지 못한 줄 수)."""
     from gate_transcript import (AUTONOMOUS_APPROVAL, GATE_SKILL, SHELL_WRITE, WRITE_TOOLS, _PHASE_TARGET, _TAGGED,
-                                 _queued_human_texts, _written_texts, gate_sequence)
+                                 _queued_human_texts, _written_texts, continuous_request, gate_sequence)
 
     row = {"session": os.path.splitext(os.path.basename(path))[0], "project": "", "first": "", "last": "",
            "models": collections.Counter(), "user_prompts": 0, "cross_check_requests": 0,
@@ -557,7 +557,10 @@ def read_session(path):
         visible = _TAGGED.sub("", text)
         if "gate-a" in COMMAND_NAME.findall(text):
             prior_lane.append((seq, False))         # 직접 친 /gate-a 는 사람이 계획을 보겠다는 것이다(`lane_approval` 과 같다)
-        if AUTONOMOUS_APPROVAL.search(visible):     # 일괄 승인은 눈앞의 계획 하나에 주는 것이라 다음 계획으로 넘기지 않는다
+        clock = continuous_request(text)            # 시각을 정해 맡긴 말 — 레인 승인으로 세지 않지만 그 뒤 계획까지 미리 승인한 것이다
+        if clock:
+            prior_lane.append((seq, True))
+        elif AUTONOMOUS_APPROVAL.search(visible):   # 일괄 승인은 눈앞의 계획 하나에 주는 것이라 다음 계획으로 넘기지 않는다
             # 기다리는 계획이나 하던 구현에 준 승인은 그 계획 하나의 것이다 — 계획이 없을 때 쳤거나 목표 Phase 가 붙어야 다음 계획까지 간다
             if lesson_gate in "-e" or _PHASE_TARGET.search(visible):
                 prior_lane.append((seq, True))
@@ -569,7 +572,7 @@ def read_session(path):
         row["cross_check_requests"] += "대조 검증" in text
         tally.prompt(text)
         row["batch_requests"] += ("C~E 일괄" in text) or ("D~E 일괄" in text)
-        if AUTONOMOUS_APPROVAL.search(visible):
+        if AUTONOMOUS_APPROVAL.search(visible) and not clock:
             row["autonomous_approvals"] += 1
             row["lane_loops"] += bool(_PHASE_TARGET.search(visible))    # 목표 Phase 가 붙은 승인 = 반복
             lane_approvals.append({"prompts_after": 0, "verdict": False, "phase": bool(_PHASE_TARGET.search(visible))})

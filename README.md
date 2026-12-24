@@ -96,9 +96,9 @@ Hooks run automatically at session start and around each Claude Code response an
 | `session-dashboard-sync.py` | PostToolUse · Stop | Redraws `session-dashboard.html` after each Edit/Write and when a response ends — session documents edited with shell commands are picked up there. The file is written only when its content changes, so 「마지막 업데이트」 is the last time the content changed |
 | `docker-command-guard.py` | PreToolUse | Blocks invalid Docker commands (`-it`, wrong container names, etc.) |
 | `commit-msg-guard.py` | PreToolUse | Validates `git commit -m` messages against Korean Conventional Commits format |
-| `test-write-guard.py` | PreToolUse | During Gate D, asks before any edit to a test file — no passing by weakening tests |
+| `test-write-guard.py` | PreToolUse | During Gate D, asks before any edit to a test file — no passing by weakening tests. In a continuous run it refuses instead: nobody is there to answer |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | Autonomous-lane sessions only: asks before writing a 멈춤 path (`.claude/`, git hooks, schema, `.env*`, configured `protected_paths`); at Gate E compares the real diff with the plan, stops the session on a 멈춤 path or a file outside the plan and flags the rest, including unplanned edits to the root Layer 2 docs the Gates fill (fail-closed) |
-| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | When `/gate-a` starts in a conversation that already finished a cycle (Gate E) and carries 100K+ tokens of context, stops once before starting: a confirmation prompt when the model starts Gate A (allow = continue here, deny = `/clear` first), a block when you typed `/gate-a` (continue with `/gate-a 이어서`); silent while an autonomous-lane approval is active |
+| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion · UserPromptSubmit · SessionStart | When `/gate-a` starts in a conversation that already finished a cycle (Gate E) and carries 100K+ tokens of context, stops once before starting: a confirmation prompt when the model starts Gate A (allow = continue here, deny = `/clear` first), a block when you typed `/gate-a` (continue with `/gate-a 이어서`); silent while an autonomous-lane approval is active. When you hand work over until a set time (「내일 오전 10시까지 계속 진행해라」), it gives Claude the continuous-run rules instead, and again after a compaction |
 
 > **Design note — the harness does not block edits before Gate A approval (2026-09-23).**
 > A `claude-gate-guard.py` used to sit on PreToolUse and refuse edits while a session
@@ -282,6 +282,21 @@ installed, nothing printed. The Gate's own rules win over the skill's. The list,
 out (with reasons) are in [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md). To use your own skill for an area, add
 `companion_skills:` to `.claude/harness-answers.yml`.
 
+#### Continuous run — hand work over until a set time
+
+Say it in one sentence with a clock time and 「계속」 or 「멈추지 말고」: 「내일 오전 10시까지 멈추지 말고 계속 진행해라」. Claude writes the end time at
+the top of `CURRENT_SESSION.md` and repeats plan → verification → local commit for the next piece of work until then, without approval stops or
+questions. It ends early when everything left waits for a person, and closes with one report. No setting is needed.
+
+- **What 「모두 승인」 covers**: plans, choices, local commits, and pushing or deploying to a place this project has already pushed or deployed to.
+- **What it does not cover** — name it in the sentence, or it is skipped and listed under 「남긴 일」: deleting or converting production data, anything
+  that costs money, messages to people, secrets · accounts · permissions, a first push, deployment or publication to a new place.
+- These are instructions to the model, not a block. Code that fails verification is set aside in a named `git stash`, never committed. A file that
+  holds a secret is not committed or pushed under any approval.
+- 「멈춰」 ends it. Permission prompts from your own settings (for example `ask` on `git push`) still wait for you. Cycles are recorded as 「연속」 in the
+  session ledger. A dropped connection still stops the conversation.
+- To keep the scope guard and review cards, use 「자율 레인 승인: Phase N 까지」 below instead.
+
 #### Autonomous lane (opt-in)
 
 1. Set `enabled: true` under `autonomous_lane:` in `.claude/harness-answers.yml` and **commit** it — the lane reads the setting
@@ -446,9 +461,9 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `session-dashboard-sync.py` | PostToolUse · Stop | Edit·Write 뒤와 응답이 끝날 때 `session-dashboard.html` 을 다시 그림 — 셸 명령으로 고친 세션 문서는 응답 끝에 반영된다. 내용이 바뀌었을 때만 파일을 쓰므로 「마지막 업데이트」는 내용이 마지막으로 바뀐 때다 |
 | `docker-command-guard.py` | PreToolUse | 잘못된 Docker 명령 실행 차단 (`-it`, 잘못된 컨테이너명 등) |
 | `commit-msg-guard.py` | PreToolUse | `git commit -m` 메시지의 한국어 Conventional Commits 형식 검증 |
-| `test-write-guard.py` | PreToolUse | Gate D 중 시험 파일 편집 전에 확인 — 시험을 약하게 고쳐 통과시키지 못하게 |
+| `test-write-guard.py` | PreToolUse | Gate D 중 시험 파일 편집 전에 확인 — 시험을 약하게 고쳐 통과시키지 못하게. 연속 작업 중에는 답할 사람이 없어 묻지 않고 거부한다 |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | 자율 레인 세션에서만: 멈춤 경로(`.claude/`·git 훅·스키마·`.env*`·설정의 `protected_paths`) 쓰기 전 확인, Gate E 진입 때 실제 diff 를 계획과 대조해 멈춤 경로나 계획 밖 파일이면 세션을 멈추고 나머지는 표시 — Gate 가 채우는 맨 위 Layer 2 문서를 계획 없이 고친 것도 표시만 한다(확인할 수 없으면 막음) |
-| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion | 앞 회차(Gate E)를 마치고 문맥이 100K 토큰 넘는 대화에서 `/gate-a` 를 부르면 시작하기 전에 한 번 멈춘다 — 모델이 시작할 때는 확인 창(허용 = 이 대화에서 계속, 거부 = `/clear` 뒤 시작), 직접 친 `/gate-a` 는 막기(`/gate-a 이어서` 로 계속). 자율 레인 승인 중에는 멈추지 않는다 |
+| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion · UserPromptSubmit · SessionStart | 앞 회차(Gate E)를 마치고 문맥이 100K 토큰 넘는 대화에서 `/gate-a` 를 부르면 시작하기 전에 한 번 멈춘다 — 모델이 시작할 때는 확인 창(허용 = 이 대화에서 계속, 거부 = `/clear` 뒤 시작), 직접 친 `/gate-a` 는 막기(`/gate-a 이어서` 로 계속). 자율 레인 승인 중에는 멈추지 않는다. 시각을 정해 작업을 맡기면(「내일 오전 10시까지 계속 진행해라」) 멈추는 대신 연속 작업 규칙을 건네고, 대화가 압축된 뒤에도 다시 건넨다 |
 
 > **설계 원칙 — 이 하네스는 Gate A 승인 전 편집을 기계로 막지 않는다 (2026-09-23).**
 > 예전에는 `claude-gate-guard.py` 가 PreToolUse 에서 Gate A 진행 중의 코드 편집을
@@ -626,6 +641,21 @@ Anthropic·Vercel·Supabase·Sentry 등이 공개한 스킬을 Gate 안에서 �
 설치한 것이 없으면 아무것도 나오지 않습니다. 스킬의 지시가 Gate 규칙과 다르면 Gate 규칙을 따릅니다. 목록·출처·설치 명령과,
 인기 있지만 잇지 않은 스킬의 이유는 [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md) 에 있습니다. 자기 스킬을
 쓰려면 `.claude/harness-answers.yml` 에 `companion_skills:` 를 적습니다.
+
+#### 연속 작업 — 시각을 정해 맡기기
+
+시각과 「계속」 또는 「멈추지 말고」를 한 문장에 씁니다: 「내일 오전 10시까지 멈추지 말고 계속 진행해라」. Claude 가 `CURRENT_SESSION.md` 머리에 끝
+시각을 적고, 그때까지 다음 작업의 계획 → 검증 → 로컬 커밋을 되풀이합니다. 승인을 기다리거나 묻지 않습니다. 남은 일이 모두 사람을 기다리면 먼저
+끝내고, 끝에 한 번 보고합니다. 따로 켤 설정은 없습니다.
+
+- **「모두 승인」에 드는 것**: 계획, 방향 고르기, 로컬 커밋, 이 프로젝트가 전에 push 하거나 배포한 적 있는 같은 곳으로의 push 와 배포.
+- **들지 않는 것** — 문장에 콕 집어 적지 않으면 하지 않고 「남긴 일」에 적습니다: 운영 데이터의 삭제와 변환, 돈이 드는 일, 사람에게 가는 메시지,
+  비밀값 · 계정 · 권한, 처음 가는 곳으로의 push · 배포 · 공개.
+- 모델에게 주는 규칙이지 막는 장치가 아닙니다. 검증을 통과하지 못한 코드는 커밋하지 않고 이름을 붙인 `git stash` 로 치워 둡니다. 비밀값이 든
+  파일은 어떤 승인이 있어도 커밋하거나 push 하지 않습니다.
+- 「멈춰」라고 하면 끝납니다. 내 설정이 띄우는 권한 확인 창(예: `git push` 의 `ask`)은 그대로 기다립니다. 세션 원장에는 「연속」으로 남습니다. 접속이
+  끊긴 대화는 그대로 멈춥니다.
+- 범위 가드와 검토 카드를 지키고 싶으면 아래 「자율 레인 승인: Phase N 까지」를 씁니다.
 
 #### 자율 레인 (선택)
 

@@ -6,7 +6,7 @@
 이 스크립트는 세션 문서와 git 에서 결과를 읽어 `<archive_path>/session-ledger.jsonl` 에 한 줄을 덧붙인다
 (자율 레인 원장과 같은 폴더, 덧붙이기만 한다). 레인과 상관없이 모든 세션에 쓴다.
 
-스크립트가 읽는 값: 세션 ID, 레인 판정, Gate 진행, R/V/D, 일괄 실행, Gate D 표지(self-debug·FIX-B·DEP),
+스크립트가 읽는 값: 세션 ID, 레인 판정(세션 문서 머리의 「연속 실행」 줄이 살아 있으면 「연속」 — 사람이 계획을 승인하지 않은 회차다), Gate 진행, R/V/D, 일괄 실행, Gate D 표지(self-debug·FIX-B·DEP),
 변경 파일·줄 수(기준 커밋이 주어질 때, 세션 문서·하네스 문서 경로 제외), 엔진 버전, 자율 레인 카드 판정.
 모델이 넘기는 값(「모델 기록」으로 표시): 모델 ID, 이번 세션에서 사람이 지적하거나 바로잡은 것.
 회차를 닫는 자리라 빠진 것도 여기서 말한다(표준 오류, 멈추지 않는다): 계획 검증의 빈칸, 오류 흔적이 있는데 없는 교훈.
@@ -74,6 +74,7 @@ def lane_card_link(path, session_id):
 
 
 def build_record(repo, base, model, findings):
+    from continuous_run import LANE as CONTINUOUS, active
     from lane_card import load_guard, markers, read
     from report_facts import category, changed_files, changed_lines
     from session_dashboard_parsers import parse_current_session, parse_lane_decision
@@ -104,7 +105,7 @@ def build_record(repo, base, model, findings):
     session_id = parse_current_session(content).get("session_id") or "(세션 ID 없음)"
     return {
         "kind": "session", "ts": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "session_id": session_id, "lane": parse_lane_decision(content)["lane"],
+        "session_id": session_id, "lane": CONTINUOUS if active(content) else parse_lane_decision(content)["lane"],
         "gate_progress": cell(content, "Gate 진행"), "rvd": cell(content, "R/V/D 분해"),
         "batch": batch.group(1) if batch else None,
         "self_debug": mk["self_debug"], "fix_b": mk["fix_b"], "dep": mk["dep"],
