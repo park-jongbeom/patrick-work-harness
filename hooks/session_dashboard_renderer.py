@@ -267,15 +267,30 @@ _PROCESS_SECTIONS = ("권장 모델", "범위 점검", "점검 결과", "대조 
 def _render_plan_verification(v):
     """맨 위 「계획 검증」 상자 — 새 Gate B 표와 Gate D 결과(DASH-GATEB-VERIFY-1).
 
-    사용자는 맨 위만 보고 승인한다. 그래서 사람이 확인할 것(Gate D 의 검증 못 함)이
-    가장 먼저, 그다음 검증이 계획을 바꿨는지다. 「계획 변경」 줄이 없으면 빈칸이 아니라
+    사용자는 맨 위만 보고 승인한다. 그래서 검증에서 빠진 것(`gate_b_gaps`)과 사람이 확인할 것
+    (Gate D 의 검증 못 함)이 가장 먼저, 그다음 검증이 계획을 바꿨는지다. 「계획 변경」 줄이 없으면 빈칸이 아니라
     「기록 없음」이라고 말한다. 값은 모두 `_esc`/`_md_inline` 을 한 번만 거친다(SEC-FIX-3).
     """
-    lines = [
+    lines = [f'<span class="comp-missing">⚠️ 계획 검증에서 빠진 것 — {_esc(gap)}</span>' for gap in v.get("gaps") or []]
+    known = "ids" in v      # 표를 읽지 못한 문서는 빠졌다는 말뿐이다 — 나머지를 「없음」「Gate D 전」으로 채우면 거짓이다
+    lines += [
         f'<span class="comp-missing">⚠️ 검증 못 함 — <strong>{_esc(vid)}</strong>'
         f'{": " + _md_inline(text) if text else ""}</span>'
         for vid, text in v.get("unverified") or []
     ]
+    if known:
+        lines += _plan_verification_values(v)
+    return (
+        '            <div class="comp-item" id="plan-verify" style="margin-bottom: 18px;">\n'
+        '                <div class="comp-item-label">🔎 계획 검증 (Gate B)</div>\n'
+        f'                <div class="comp-item-body">{"<br>".join(lines)}</div>\n'
+        '            </div>\n'
+    )
+
+
+def _plan_verification_values(v):
+    """「계획 검증」 상자의 값 줄 — 바꾼 것 · 항목 · 되돌리기 · Gate D."""
+    lines = []
     changed = v.get("changed")
     if changed is None:
         changed_html = "기록 없음"
@@ -299,12 +314,7 @@ def _render_plan_verification(v):
     else:
         d_html = "Gate D 전"
     lines.append(f"<strong>Gate D</strong>: {d_html}")
-    return (
-        '            <div class="comp-item" id="plan-verify" style="margin-bottom: 18px;">\n'
-        '                <div class="comp-item-label">🔎 계획 검증 (Gate B)</div>\n'
-        f'                <div class="comp-item-body">{"<br>".join(lines)}</div>\n'
-        '            </div>\n'
-    )
+    return lines
 
 
 def render_comprehension(comp, plan_present=False):

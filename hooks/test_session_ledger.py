@@ -115,6 +115,36 @@ class TestAppend(LedgerCase):
         self.assertIsNone(r["self_debug"])
         self.assertIn("Gate D 표지 없음", " ".join(r["flags"]))
 
+    GATE_B = ("## Gate B — 계획 검증\n\n### 검증 항목\n| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n"
+              + "".join(f"| {i} | a | b | c | — |\n" for i in ("C1", "C2", "C3", "C4", "C8")) + "\n### 되돌리기 판정\n")
+
+    def test_unfinished_plan_verification_is_flagged(self):
+        """판정 자리를 비운 채 닫은 회차가 원장에 남고, 다음 회차에 할 일을 말한다 (GATE-B-GAP-NOTICE-1)."""
+        self.write("CURRENT_SESSION.md", DOC.replace("## Gate C 구현", self.GATE_B + "\n## Gate C 구현"))
+        rc, out = self.run_cli("--base", self.base, "--finding", "하나")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.ledger()[0]["flags"], ["계획 검증 빠짐 — 되돌리기 판정 없음"])
+        self.assertIn("다음 회차는 구현하기 전에", out)
+        import harness_report as hr      # 사용 보고서가 이 출력 줄에서 지적 수와 크기를 읽는다
+        self.assertEqual(hr.LEDGER_OUT.search(out).group(1), "1")
+        self.assertEqual(hr.LEDGER_CYCLE.search(out).groups(), ("검토", "2", "5", "1"))
+
+    def test_notice_does_not_mix_into_the_output_line(self):
+        """표준 출력은 회차 문서에 붙이는 한 줄이다 — 알림이 섞이면 문서와 사용 보고서로 들어간다."""
+        self.write("CURRENT_SESSION.md", DOC.replace("## Gate C 구현", self.GATE_B + "\n## Gate C 구현"))
+        proc = subprocess.run([sys.executable, SCRIPT, "append", "--repo", self.repo, "--base", self.base], capture_output=True,
+                              text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual((proc.returncode, len(proc.stdout.splitlines())), (0, 1), proc.stdout)
+        self.assertNotIn("다음 회차는", proc.stdout)
+        self.assertIn("다음 회차는 구현하기 전에", proc.stderr)
+
+    def test_finished_plan_verification_is_not_flagged(self):
+        block = self.GATE_B + "- 미발동 — 변경 파일 2개, 해당 없음\n"
+        self.write("CURRENT_SESSION.md", DOC.replace("## Gate C 구현", block + "\n## Gate C 구현"))
+        rc, out = self.run_cli("--base", self.base)
+        self.assertEqual((rc, self.ledger()[0]["flags"]), (0, []))
+        self.assertEqual(len(out.splitlines()), 1, out)
+
     def test_append_only(self):
         self.run_cli("--base", self.base)
         self.run_cli("--base", self.base)

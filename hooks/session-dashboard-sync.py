@@ -20,11 +20,15 @@ from pathlib import Path
 # HTML 은 정상 생성됐는데 실패로 오보하는 구조.
 # HARNESS-SYNC-RECONCILE-2-b (2026-08-07)
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 # 동일 디렉토리 모듈 import 보장 (Stop hook 실행 시 cwd가 hook 디렉토리가 아닐 수 있음)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from session_dashboard_parsers import (  # noqa: E402
+    gate_b_gap_notice,
+    gate_b_gaps,
+    gate_stage,
     parse_current_session,
     parse_gate_a_plan,
     parse_comprehension,
@@ -118,6 +122,9 @@ def main():
         gate_docs = parse_gate_documents(current_content)
         # 이해 브리핑 4항목·Gate B 질문 → 화면 맨 위 이해 패널.
         comprehension = parse_comprehension(current_content)
+        gaps = gate_b_gaps(current_content)
+        if gaps:
+            comprehension["verify"] = dict(comprehension.get("verify") or {}, gaps=gaps)
         (
             sessions,
             last_updated,
@@ -152,6 +159,12 @@ def main():
             f.write(html_content)
 
         print(f"✅ session-dashboard.html 동기화 완료 ({OUTPUT_HTML})")
+
+        # 계획 단계(A·B)에서는 말하지 않는다 — 정상 절차도 블록을 먼저 쓰고 판정기를 돌려, 그 사이는 늘 빈칸이다.
+        # 표준 오류로 찍는다 — 이 스크립트를 부르며 `>/dev/null` 로 출력을 버려도 남는다.
+        stage = gate_stage(current_content)
+        if gaps and stage in ("C", "D", "E"):
+            print(gate_b_gap_notice(gaps, closing=stage == "E"), file=sys.stderr)
 
     except Exception as e:
         print(

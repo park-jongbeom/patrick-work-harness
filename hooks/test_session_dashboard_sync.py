@@ -309,6 +309,99 @@ class TestSyncedPageNamesTheEngineVersion(unittest.TestCase):
         self.assertIn("고정 입력 배너 제목 회귀 가드", html)
 
 
+_GATE_B_DOC = """# 현재 세션 상태
+
+> **세션 ID**: T-GAP-1
+> **현재 상태**: 진행 중
+
+| 항목 | 값 |
+|------|-----|
+| 현재 Gate | {stage} |
+
+## Gate A — 계획
+
+### 이해 브리핑
+- **되돌리는 법**: 커밋을 되돌린다.
+
+### 변경 파일 (1개)
+1. `src/a.py` (수정)
+
+## Gate B — 계획 검증
+
+### 검증 항목
+| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |
+|---|---|---|---|---|
+| C1 | 사실 | a | b | — |
+| C2 | 완료 | a | b | — |
+| C3 | 실패 | a | b | — |
+| C4 | 되돌리기 | a | b | — |
+| C8 | 비밀값 | a | b | 기계 |
+
+### 되돌리기 판정
+{verdict}
+"""
+
+
+class TestSyncSaysWhatPlanVerificationLacks(unittest.TestCase):
+    """구현 단계인데 계획 검증이 비어 있으면 화면을 그리는 자리에서 바로 말한다 (GATE-B-GAP-NOTICE-1, 2026-12-24)."""
+
+    def sync(self, stage, verdict="", hooks_dir=HOOKS_DIR, **env_more):
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, True)
+        (Path(base) / "CURRENT_SESSION.md").write_text(_GATE_B_DOC.format(stage=stage, verdict=verdict), encoding="utf-8")
+        (Path(base) / "SESSION_INDEX.md").write_text(FIXTURE_SESSION_INDEX_MD, encoding="utf-8")
+        env = dict(os.environ, DASHBOARD_SYNC_BASE=base, **env_more)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        p = subprocess.run([sys.executable, str(Path(hooks_dir) / "session-dashboard-sync.py")], env=env,
+                           capture_output=True, stdin=subprocess.DEVNULL)
+        out, err = p.stdout.decode("utf-8"), p.stderr.decode("utf-8")      # 깨진 글자는 여기서 오류가 난다
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        self.assertTrue(out.startswith("✅ session-dashboard.html 동기화 완료"), out)
+        return err, (Path(base) / "session-dashboard.html").read_text(encoding="utf-8")
+
+    WARNING = "계획 검증에서 빠진 것 — 되돌리기 판정 없음"
+
+    def test_implementation_stage_says_it(self):
+        for stage in ("C (구현 중)", "D (진행 중)"):
+            with self.subTest(stage=stage):
+                err, html = self.sync(stage)
+                self.assertIn("덜 됐다 — 되돌리기 판정 없음", err)
+                self.assertIn("다음 단계로 가기 전에", err)
+                self.assertIn(self.WARNING, html)
+
+    def test_finished_stage_points_at_the_next_cycle(self):
+        err, _ = self.sync("✅E 완료")
+        self.assertIn("다음 회차는 구현하기 전에", err)
+
+    def test_planning_stage_shows_it_on_the_page_only(self):
+        """정상 절차도 블록을 먼저 쓰고 판정기를 돌린다 — 그 사이에 모델을 재촉하지 않는다."""
+        for stage in ("A (승인 대기)", "B", "—"):
+            with self.subTest(stage=stage):
+                err, html = self.sync(stage)
+                self.assertEqual(err, "")
+                self.assertIn(self.WARNING, html)
+
+    def test_filled_block_is_silent(self):
+        err, html = self.sync("C (구현 중)", "- 미발동 — 변경 파일 1개, 해당 없음")
+        self.assertEqual(err, "")
+        self.assertNotIn("빠진 것 —", html)
+
+    def test_notice_is_utf8_on_a_cp949_console(self):
+        self.assertIn("덜 됐다", self.sync("C", PYTHONIOENCODING="cp949")[0])
+
+    def test_missing_rule_module_is_said_and_the_page_is_drawn(self):
+        """일부 파일만 복사한 설치 — 검토 규칙 파일이 없으면 화면은 그리고, 확인하지 못했다고 말한다."""
+        partial = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, partial, True)
+        for name in ("session-dashboard-sync.py", "session_dashboard_parsers.py", "session_dashboard_renderer.py",
+                     "dashboard.css"):
+            shutil.copy(HOOKS_DIR / name, partial)
+        err, html = self.sync("C", hooks_dir=partial)
+        for text in (err, html):
+            self.assertIn("계획 검증을 확인하지 못함(ModuleNotFoundError)", text)
+
+
 #: plan_tier 1 계획 문서 꼴(이 서버의 실제 문서 모양만 — 이름은 일반 글자)
 _PLAN_DOC = """# 실행 계획
 

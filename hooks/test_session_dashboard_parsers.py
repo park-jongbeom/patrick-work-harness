@@ -703,6 +703,164 @@ class TestParsePlanVerification(unittest.TestCase):
         self.assertEqual(dict(c["briefing"])["되돌리는 법"], "커밋을 되돌린다.")
 
 
+#: 빠진 것이 없는 문서 — 늘 켜는 항목이 다 있고 판정과 검토 기록이 있다
+_FULL_DOC = _VERIFY_DOC.replace("| C4 |", "| C2 | 완료 증명 | 시험 | 시험 | — |\n| C3 | 실패 | 없음 | 오류 주입 | — |\n| C4 |").replace(
+    "| C5 |", "| C8 | 비밀값 | 없음 | grep | 기계 |\n| C5 |")
+_UNDO_LINE = "- 미발동 — 변경 파일 6개, 해당 없음\n"
+_REVIEW_LINE = "- **새 문맥 검토**: 지적 1 · 고침 1(내용 0) · 올림 0 · 반박 0 · 방향 0(고침 0 · 올림 0)\n"
+_CHANGE_LINE = "- **계획 변경**: 없음\n"
+
+
+class TestGateBGaps(unittest.TestCase):
+    """계획 검증에서 빠진 것 — 판정 자리를 제목만 찍은 18회차가 조용히 끝났다 (GATE-B-GAP-NOTICE-1)."""
+
+    def gaps(self, doc):
+        return sdp.gate_b_gaps(doc)
+
+    def test_complete_block_has_no_gaps(self):
+        self.assertEqual(self.gaps(_FULL_DOC), [])
+        self.assertEqual(self.gaps(_FULL_DOC.replace(_UNDO_LINE, _UNDO_LINE[2:])), [], "글머리 없이 적은 판정")
+
+    def test_heading_only_verdict(self):
+        """실제로 빠진 꼴 — 생성 스크립트가 `### 되돌리기 판정` 제목만 찍었다."""
+        doc = _FULL_DOC.replace(_UNDO_LINE + _REVIEW_LINE + _CHANGE_LINE, "")
+        self.assertEqual(self.gaps(doc), ["되돌리기 판정 없음", "새 문맥 검토 기록 없음(● 항목(C5))"])
+        self.assertEqual(self.gaps(doc.replace("### 되돌리기 판정\n", "")), self.gaps(doc), "절 제목까지 없는 꼴")
+
+    def test_review_reason_without_the_verdict_is_still_a_gap(self):
+        """검토를 하지 않은 이유만 적고 판정기 결과를 적지 않은 회차가 있었다."""
+        doc = _FULL_DOC.replace(_UNDO_LINE, "").replace(_REVIEW_LINE, "- **새 문맥 검토**: 하지 않음 — 한 줄 변경\n")
+        self.assertEqual(self.gaps(doc), ["되돌리기 판정 없음"])
+
+    def test_review_recorded_anywhere_counts(self):
+        """이미 한 검토를 다시 시키지 않는다 — Gate D 에 적은 회차가 있었다."""
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "")
+        self.assertEqual(self.gaps(doc), ["새 문맥 검토 기록 없음(● 항목(C5))"])
+        for line in ("- **새 문맥 검토**: 지적 14건", "- **계획의 새 문맥 검토**: 12건", "- **새 문맥 검토**: 실패 — 준비하지 못함"):
+            with self.subTest(line=line):
+                self.assertEqual(self.gaps(doc + "\n## Gate D — 검증\n\n" + line + "\n"), [])
+        self.assertNotEqual(self.gaps(doc + "\n## Gate D — 검증\n\n새 문맥 검토를 할지 정한다\n"), [], "말하기만 한 글은 기록이 아니다")
+
+    def test_bold_mention_inside_a_sentence_is_not_a_record(self):
+        """기록은 줄 머리의 목록 항목이다 — 글 중간에 굵게 적은 이름은 검토를 했다는 뜻이 아니다."""
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "")
+        for line in ("- 다음 단계에서 **새 문맥 검토**: 부를지 정한다", "구현 전에 **새 문맥 검토** 를 부른다"):
+            with self.subTest(line=line):
+                self.assertEqual(self.gaps(doc + "\n## Gate C — 구현\n\n" + line + "\n"), ["새 문맥 검토 기록 없음(● 항목(C5))"])
+
+    def test_label_without_a_value_is_not_a_record(self):
+        """제목만 찍는 스크립트는 라벨도 값 없이 찍는다."""
+        for line in ("- **새 문맥 검토**: \n", "- **새 문맥 검토**\n", "- **새 문맥 검토**:\n- **계획 변경**: 없음\n"):
+            with self.subTest(line=line):
+                self.assertEqual(self.gaps(_FULL_DOC.replace(_REVIEW_LINE, line)), ["새 문맥 검토 기록 없음(● 항목(C5))"])
+
+    def test_record_of_an_earlier_cycle_does_not_count(self):
+        old = "## Gate B — 이해도 게이트\n\n" + _REVIEW_LINE + "\n## Gate B — 계획 검증"
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "").replace("## Gate B — 계획 검증", old)
+        self.assertEqual(self.gaps(doc), ["새 문맥 검토 기록 없음(● 항목(C5))"])
+
+    def test_other_lines_are_not_read_as_the_verdict(self):
+        for line in ("- **계획의 새 문맥 검토**: 12건\n", _REVIEW_LINE + "  - 상세: 고침\n"):
+            with self.subTest(line=line):
+                self.assertEqual(self.gaps(_FULL_DOC.replace(_UNDO_LINE + _REVIEW_LINE, line)), ["되돌리기 판정 없음"])
+        for line in ("- 판정 불가 — 변경 파일 목록을 읽지 못함\n", "- **미발동** — 해당 없음\n", "- 발동 — 운영: Dockerfile\n"):
+            with self.subTest(line=line):
+                self.assertEqual(self.gaps(_FULL_DOC.replace(_UNDO_LINE, line)), [])
+
+    def test_verdict_written_as_fired_needs_a_review(self):
+        """판정기가 못 보는 위험은 모델이 발동으로 적는다(gate-b Step 3). 그때도 검토가 켜져야 한다."""
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "").replace("시험 | ● |", "시험 | — |").replace(
+            _UNDO_LINE, "- 발동 — 고객 메일은 되돌릴 수 없다\n")
+        (gap,) = self.gaps(doc)
+        self.assertTrue(gap.startswith("새 문맥 검토 기록 없음(판정을 발동으로 적음"), gap)
+
+    def test_review_not_due_needs_no_record(self):
+        self.assertEqual(self.gaps(_FULL_DOC.replace(_REVIEW_LINE, "").replace("시험 | ● |", "시험 | — |")), [])
+
+    def test_undecided_reviewer_cell(self):
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "").replace("시험 | ● |", "시험 | 막는 가드면 ● |")
+        self.assertEqual(self.gaps(doc), ["새 문맥 검토를 켤지 정하지 않음(C5)"])
+
+    def test_always_on_rows(self):
+        self.assertEqual(self.gaps(_VERIFY_DOC), ["늘 켜는 항목 빠짐(C2 · C3 · C8)"])
+        for files, want in (("1. `docs/a.md` (수정)", "C3 · C8"), ("1. `docs/a.md` (수정)\n2. `src/a.py` (수정)", "C2 · C3 · C8"),
+                            ("", "C2 · C3 · C8")):
+            with self.subTest(files=files):
+                doc = _VERIFY_DOC.replace("| C5 |", "| DOC3 | 숫자 | a | b | — |\n| C5 |").replace(
+                    "## Gate B", "### 변경 파일\n" + files + "\n\n## Gate B")
+                self.assertEqual(self.gaps(doc), [f"늘 켜는 항목 빠짐({want})"], "C2 는 문서만 고칠 때 DOC 행이 대신한다")
+        self.assertEqual(self.gaps(_FULL_DOC.replace("| C3 | 실패", "| **C3** 실패하면 | 실패")), [], "ID 칸에 이름까지 적은 꼴")
+
+    def test_documents_without_a_gate_b_table_are_silent(self):
+        elsewhere = "## Gate B — 이해도 게이트\n\n### 질문 1\n\n왜?\n\n## Gate C — 검증\n\n### 검증 항목\n- 빌드 통과\n"
+        for doc in ("", None, _DOC, _BRIEF_DOC, elsewhere):
+            self.assertEqual(self.gaps(doc), [])
+
+    def test_empty_table_is_not_silent(self):
+        head = "| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n"
+        i, j = _FULL_DOC.index(head) + len(head), _FULL_DOC.index("### 되돌리기 판정")
+        doc = _FULL_DOC[:i] + "\n" + _FULL_DOC[j:]
+        self.assertEqual(self.gaps(doc), ["검증 항목 표를 읽지 못함(비었거나 꼴이 다름)"])
+        self.assertEqual(self.gaps(doc.replace(_UNDO_LINE, "")),
+                         ["되돌리기 판정 없음", "검증 항목 표를 읽지 못함(비었거나 꼴이 다름)"], "표가 비어도 판정은 따로 본다")
+
+    def test_failure_is_said_not_swallowed(self):
+        import unittest.mock as um
+        import fresh_review
+        doc = _FULL_DOC.replace(_UNDO_LINE + _REVIEW_LINE, "")
+        with um.patch.object(fresh_review, "decide", side_effect=ValueError):
+            self.assertEqual(self.gaps(doc), ["되돌리기 판정 없음", "계획 검증을 확인하지 못함(ValueError)"])
+
+    def test_review_rule_is_asked_once(self):
+        """`decide` 는 되돌리기 판정기를 거쳐 `parse_comprehension` 을 다시 부른다 — 그 안에서 부르면 문서 하나에 199번 돌았다."""
+        import unittest.mock as um
+        import fresh_review
+        doc = _FULL_DOC.replace(_REVIEW_LINE, "")
+        with um.patch.object(fresh_review, "decide", wraps=fresh_review.decide) as decide, \
+                um.patch.object(sdp, "_parse_plan_verification", wraps=sdp._parse_plan_verification) as parse:
+            sdp.parse_comprehension(doc)
+            self.assertEqual(decide.call_count, 0)
+            self.assertTrue(self.gaps(doc))
+        self.assertEqual(decide.call_count, 1)
+        self.assertLessEqual(parse.call_count, 3)
+
+    def test_gate_stage(self):
+        """이 서버 기록에서 실제로 쓰인 「현재 Gate」 칸의 꼴."""
+        for cell, want in (("A (승인 대기)", "A"), ("⏸ A 승인 대기 (B 계획 검증 포함)", "A"), ("A·B 완료 — 승인 대기", "A"),
+                           ("B 통과 → C 대기", "B"), ("C 구현", "C"), ("**C (구현 중)**", "C"), ("Gate C", "C"),
+                           ("D 완료 → E 진행(자율 레인)", "D"), ("**✅E 완료**", "E"), ("✅ 완료", ""), ("—", "")):
+            with self.subTest(cell=cell):
+                self.assertEqual(sdp.gate_stage(f"| 항목 | 값 |\n|---|---|\n| 현재 Gate | {cell} |\n| Gate 진행 | A✅ |\n"), want)
+        self.assertEqual((sdp.gate_stage(""), sdp.gate_stage(None)), ("", ""))
+
+    def test_notice_names_only_what_is_needed(self):
+        import re
+        self.assertEqual(sdp.gate_b_gap_notice([]), "")
+        verdict = sdp.gate_b_gap_notice(["되돌리기 판정 없음"])
+        paths = re.findall(r'python3 "([^"]+)" CURRENT_SESSION\.md', verdict)
+        self.assertEqual([os.path.basename(p) for p in paths], ["gate_b_trigger.py", "fresh_review.py"])
+        self.assertTrue(all(os.path.isfile(p) for p in paths), "찍은 명령은 그대로 돌아야 한다")
+        self.assertNotIn("행으로 더한다", verdict)
+        rows = sdp.gate_b_gap_notice(["늘 켜는 항목 빠짐(C3)"])
+        self.assertNotIn("python3", rows)
+        self.assertIn("행으로 더한다", rows)
+        for text in (verdict, rows):
+            self.assertIn("그 스크립트도 고친다", text)
+
+    def test_every_gap_comes_with_something_to_do(self):
+        for gap, action in (("새 문맥 검토를 켤지 정하지 않음(C5)", "검토자 칸을"), ("검증 항목 표를 읽지 못함(비었음)", "CHECKLIST.md"),
+                            ("새 문맥 검토 기록 없음(R=6)", "fresh_review.py"), ("계획 검증을 확인하지 못함(ImportError)", "훅 폴더")):
+            with self.subTest(gap=gap):
+                self.assertIn(action, sdp.gate_b_gap_notice([gap]).split("\n", 2)[2])
+
+    def test_notice_at_the_end_does_not_say_before(self):
+        gaps = ["되돌리기 판정 없음"]
+        self.assertIn("다음 단계로 가기 전에", sdp.gate_b_gap_notice(gaps))
+        closing = sdp.gate_b_gap_notice(gaps, closing=True)
+        self.assertNotIn("다음 단계로 가기 전에", closing)
+        self.assertIn("다음 회차는 구현하기 전에", closing)
+
+
 _LANE_DOC = (
     "# 현재 세션 상태\n\n"
     "> **세션 ID**: T-LANE\n\n"

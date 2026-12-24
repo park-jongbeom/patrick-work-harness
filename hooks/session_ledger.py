@@ -24,8 +24,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 LEDGER_NAME = "session-ledger.jsonl"
 SELF_REPORTED = "모델 기록"
@@ -114,7 +115,8 @@ def build_record(repo, base, model, findings):
 
 
 def cmd_append(args):
-    from lane_card import append, ledger_path
+    from lane_card import append, ledger_path, read
+    from session_dashboard_parsers import gate_b_gap_notice, gate_b_gaps
 
     path = ledger_path(args.repo, LEDGER_NAME)
     if not path:
@@ -123,12 +125,17 @@ def cmd_append(args):
         return 1
     record = build_record(args.repo, args.base, args.model, args.finding)
     record["lane_card"] = lane_card_link(ledger_path(args.repo), record["session_id"])
+    gaps = gate_b_gaps(read(os.path.join(args.repo, "CURRENT_SESSION.md")))
+    if gaps:
+        record["flags"].append("계획 검증 빠짐 — " + " · ".join(gaps))
     append(path, record)
     changed = record["changed"]
     print(f"세션 원장 기록: {record['session_id']} · 레인 {record['lane']} · "
           + (f"파일 {changed['files']}·{changed['lines']}줄" if changed else "변경 수치 없음")
           + f" · 사람 지적 {record['human_findings']['count']}건"
           + (f" · 깃발: {' / '.join(record['flags'])}" if record["flags"] else ""))
+    if gaps:            # 이 회차는 이미 구현됐다 — 다음 회차가 같은 자리를 또 비우지 않게 한다
+        print(gate_b_gap_notice(gaps, closing=True), file=sys.stderr)
     return 0
 
 

@@ -747,6 +747,23 @@ class TestPlanVerificationBox(unittest.TestCase):
         self.assertLess(box.index('class="comp-missing">⚠️ 검증 못 함 — <strong>C5</strong>'),
                         box.index("검증이 바꾼 것"))
 
+    def test_gaps_come_first_and_are_escaped(self):
+        """빠진 것은 상자 맨 위. 까닭에는 계획의 파일 이름이 들어온다 (GATE-B-GAP-NOTICE-1)."""
+        html = self.render(gaps=["되돌리기 판정 없음", "새 문맥 검토 기록 없음(운영: <img src=x onerror=a()>)"],
+                           unverified=[("C5", "브라우저 없음")])
+        box = html[html.index("계획 검증 (Gate B)"):]
+        self.assertLess(box.index('comp-missing">⚠️ 계획 검증에서 빠진 것 — 되돌리기 판정 없음</span>'), box.index("⚠️ 검증 못 함"))
+        self.assertIn("&lt;img src=x onerror=a()&gt;", box)
+        self.assertNotIn("<img", html)
+        self.assertEqual(self.render(gaps=[]), self.render())
+
+    def test_gaps_alone_draw_the_box(self):
+        """표를 읽지 못한 문서는 다른 값이 없다 — 그래도 빠졌다는 말은 보인다."""
+        html = sdr.render_comprehension(dict(TestComprehensionPanel.COMP, verify={"gaps": ["검증 항목 표를 읽지 못함"]}), True)
+        self.assertIn("빠진 것 — 검증 항목 표를 읽지 못함", html)
+        for untold in ("검증이 바꾼 것", "검증 항목 0개", "Gate D 전"):       # 읽지 못한 것을 「없음」이라고 하지 않는다
+            self.assertNotIn(untold, html)
+
     def test_empty_unverified_text_has_no_colon(self):
         html = self.render(unverified=[("C5", "")])
         self.assertIn("⚠️ 검증 못 함 — <strong>C5</strong></span>", html)
