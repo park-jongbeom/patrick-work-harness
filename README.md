@@ -91,7 +91,7 @@ Hooks run automatically at session start and around each Claude Code response an
 | `gate-a-sync-guard.py` | Stop | Detects missing required fields (e.g. `작업 의도`) while Gate A approval is pending |
 | `gate-e-sync-guard.py` | Stop | Detects ✅E inconsistency between `SESSION_INDEX.md` and `CURRENT_SESSION.md` after Gate E, and sends the session back when this conversation wrote ✅E without a Gate D record |
 | `error-topics-guard.py` | Stop | Detects missing error records after Gate E |
-| `test-tampering-guard.py` | Stop | Detects reward-hacking patterns at the end of every response (4 types: `@Disabled` · reduced assertions · mock reduction · CI tampering) in uncommitted test files and — once per session, as a warning — in commits made during the session |
+| `test-tampering-guard.py` | Stop | Detects reward-hacking patterns at the end of every response (4 types: `@Disabled` · reduced assertions · mock reduction · CI tampering) in uncommitted test files and — once per session, as a warning — in commits made during the session. An uncommitted CI config change stops the response, once per change in a conversation |
 | `harness-feedback-sync.py` | Stop | Sends this PC's usage summary to the engine server over SSH when due (a new harness internal error · 10 changed sessions · 14 days), checking at most every 6 h in a detached process; does nothing until `/harness-feedback` sets an address |
 | `session-dashboard-sync.py` | PostToolUse | Auto-regenerates `session-dashboard.html` after each Edit/Write |
 | `docker-command-guard.py` | PreToolUse | Blocks invalid Docker commands (`-it`, wrong container names, etc.) |
@@ -441,7 +441,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `gate-a-sync-guard.py` | Stop | Gate A 승인 대기 시 필수 필드(`작업 의도` 등) 누락 감지 |
 | `gate-e-sync-guard.py` | Stop | Gate E 후 `SESSION_INDEX.md` ↔ `CURRENT_SESSION.md` ✅E 불일치 감지, 이 대화가 Gate D 기록 없이 ✅E 를 쓰면 되돌려 보냄 |
 | `error-topics-guard.py` | Stop | Gate E 오류 기록 누락 감지 |
-| `test-tampering-guard.py` | Stop | 응답이 끝날 때마다 reward-hacking 패턴 감지 (4종: `@Disabled`·단언 감소·mock 축소·CI 변조). 커밋 안 된 시험 파일 전체와, 이번 세션에서 한 커밋(세션당 한 번 경고) |
+| `test-tampering-guard.py` | Stop | 응답이 끝날 때마다 reward-hacking 패턴 감지 (4종: `@Disabled`·단언 감소·mock 축소·CI 변조). 커밋 안 된 시험 파일 전체와, 이번 세션에서 한 커밋(세션당 한 번 경고). 커밋 안 된 CI 설정 변경에는 응답을 멈추되, 같은 변경에는 한 대화에서 한 번만 멈춘다 |
 | `harness-feedback-sync.py` | Stop | 조건이 차면(새 하네스 내부 오류·바뀐 세션 10개·14일) 이 PC 의 사용 기록 요약을 SSH 로 엔진 서버에 보냄. 6시간에 한 번 떼어 낸 프로세스로 판정하고, `/harness-feedback` 로 주소를 넣기 전에는 아무것도 하지 않음 |
 | `session-dashboard-sync.py` | PostToolUse | Edit·Write 뒤 `session-dashboard.html` 자동 재생성 |
 | `docker-command-guard.py` | PreToolUse | 잘못된 Docker 명령 실행 차단 (`-it`, 잘못된 컨테이너명 등) |

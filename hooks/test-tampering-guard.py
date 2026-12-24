@@ -5,7 +5,10 @@ Stop hook (runs at the end of every response): detect test/CI changes that signa
 
 Two scopes (S2, 2026-10-22 — the guard used to see only uncommitted changes under `tests/`):
   ① uncommitted (working tree + staged): every test file by the report_facts test-path rule,
-     not just `tests/`. Tampering warns, an exec CI file change blocks — as before.
+     not just `tests/`. Tampering warns. An exec CI file change blocks, once per change in a
+     conversation (TAMPER-CI-ONCE-1, 2026-12-24): it used to block every response until commit,
+     even after the change had been explained. New content, another file or another conversation
+     blocks again; when the record cannot be read or trusted, it blocks every time.
      Untracked new test files (`git diff` leaves them out) get Pattern A only (TAMPER-UNTRACKED-1,
      2026-12-19): a new file has no removed lines for B/C, and its added asserts would hide a
      Pattern B decrease elsewhere if merged into the diff.
@@ -21,7 +24,7 @@ Patterns detected:
   B: Assertion count decreased (lines removed)
   C: Mock scope reduction (marked by specific strings)
   D: CI config change — split in two (2026-09-23):
-       exec files (docker-compose, workflows, Dockerfile) → block
+       exec files (docker-compose, workflows, Dockerfile) → block once per change
        dependency files (package.json, build.gradle.kts, pytest.ini)
          → warn only when a declaration is removed, not on pure additions
 
@@ -31,7 +34,7 @@ Returns:
   0 = all clear (continue)
   0 + stdout JSON = warning (reward-hacking pattern found — systemMessage for the user,
       additionalContext for Claude; exit 1 was invisible to both)
-  2 = error (CI config changed, block)
+  2 = error (CI config changed and not yet stopped for in this conversation, block)
 """
 
 import hashlib
@@ -287,11 +290,11 @@ def state_dir():
     return tempfile.gettempdir()
 
 
-def _state_path(session_id):
+def _state_path(session_id, suffix=".seen"):
     safe = re.sub(r"[^\w\-]", "_", session_id or "nosession")
     # 자기 덮어쓰기(시험이 쓴다)가 먼저, 없으면 사용자 전용 폴더 — 임시 폴더는 state_dir() 의 폴백뿐이다(SEC-FIX-4-b-2).
     base_dir = os.environ.get("TEST_TAMPERING_GUARD_STATE_DIR") or state_dir()
-    return os.path.join(base_dir, f".test-tampering-guard-{safe}.seen")
+    return os.path.join(base_dir, f".test-tampering-guard-{safe}{suffix}")
 
 
 def first_time_this_session(session_id, findings):
@@ -299,7 +302,8 @@ def first_time_this_session(session_id, findings):
     digest = hashlib.sha1(json.dumps(sorted(findings), ensure_ascii=False).encode()).hexdigest()
     path = _state_path(session_id)
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        # errors="replace": 깨진 바이트로 여기서 죽으면(종료 코드 1) CI 설정의 멈춤까지 빠진다
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
             if f.read().strip() == digest:
                 return False
     except OSError:
@@ -312,10 +316,59 @@ def first_time_this_session(session_id, findings):
     return True
 
 
+def ci_chunks(diff):
+    """{지문: 파일 이름} — diff 를 파일마다 나눈 조각의 sha1. 조각에는 이름과 전후 내용 표시(`index 옛..새`)가 들어 있다.
+
+    병합 충돌 중인 파일은 `diff --cc` · `* Unmerged path` 로 나온다. 모르는 꼴도 버리지 않고 이름 없는 조각으로 둔다 —
+    글이 있는데 조각이 0개면 처음 보는 변경이 그냥 지나간다."""
+    chunks = {}
+    for piece in re.split(r"(?m)^(?=diff --|\* Unmerged path )", diff):
+        if piece.strip():
+            name = re.match(r"(?:diff --git .* b/|diff --(?:cc|combined) |\* Unmerged path )(.+)", piece)
+            chunks[hashlib.sha1(piece.encode("utf-8", "replace")).hexdigest()] = name.group(1) if name else ""
+    return chunks
+
+
+def _untrusted(path):
+    """기록 자리에 남의 파일 · 링크 · 폴더가 있나. `state_dir()` 이 공유 임시 폴더로 물러나면 다른 계정이 맞는 지문을
+    먼저 둬 멈춤을 끌 수 있다. 윈도에는 계정 번호가 없지만 임시 폴더가 사용자마다 따로다."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return not stat.S_ISREG(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid())
+
+
+def stopped_ci(session_id):
+    """이 대화에서 이미 멈춘 CI 설정 변경의 지문. 모르면 빈 집합 — 그러면 멈춘다."""
+    path = _state_path(session_id, ".ci")
+    if not session_id or _untrusted(path):
+        return set()
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            return set(f.read().split())
+    except OSError:
+        return set()
+
+
+def remember_stopped_ci(session_id, fingerprints):
+    """멈춘 변경을 덧붙인다. 대화를 모르면 적지 않는다 — 손으로 돌린 실행끼리 기록을 나눠 쓰게 된다."""
+    path = _state_path(session_id, ".ci")
+    if not session_id or _untrusted(path):
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("".join(d + "\n" for d in sorted(fingerprints)))
+    except OSError:
+        pass  # 못 적으면 다음에도 멈춘다
+
+
 # Pattern D splits into two groups (HARNESS-CROSSCHECK-FIX-1-a-3, 2026-09-23).
 #
 # CI_EXEC: files that decide *how tests run*. Any change here can silence a
-#   failing suite, so it always blocks (exit 2) — the original behaviour.
+#   failing suite, so it blocks (exit 2) — once per change in a conversation.
 # DEP_DECL: files that mostly declare *dependencies*. Adding a library is
 #   routine work, not tampering; blocking it made the guard fire on ordinary
 #   commits. These only warn, and only when the change is not purely additive.
@@ -458,6 +511,8 @@ def main():
     # 진행 표시는 두지 않는다 — stdout 은 결과 JSON 한 개만 담아야 파싱되고, exit 0 의
     # stderr 는 아무에게도 보이지 않는다(비저장소에서 stderr 무출력 계약도 유지).
 
+    session_id = str(hook_input.get("session_id") or "")
+
     # Get diffs
     test_diff = get_git_diff_tests()
     ci_diffs = get_git_diff_ci_config()
@@ -484,9 +539,15 @@ def main():
     if detect_pattern_c(test_diff):
         tamper_violations.append(("Pattern C", "Mock scope reduction detected (real→in-memory)"))
 
-    # Pattern D (exec): CI config changed → always block
-    for filename, diff in ci_diffs:
-        ci_violations.append(("Pattern D", f"CI config changed: {filename}"))
+    # Pattern D (exec): CI config changed → block, unless this conversation already stopped for it
+    already = stopped_ci(session_id) if ci_diffs else set()
+    new_ci = {}
+    for pattern, diff in ci_diffs:
+        chunks = {d: name for d, name in ci_chunks(diff).items() if d not in already}
+        if chunks:
+            names = _shown_names(sorted(set(filter(None, chunks.values()))))
+            ci_violations.append(("Pattern D", f"CI config changed: {pattern}" + (f" ({names})" if names else "")))
+            new_ci.update(chunks)
 
     # Pattern D (deps): dependency declaration changed → warn only when a
     # declaration was actually removed. Pure additions are ordinary work.
@@ -499,7 +560,7 @@ def main():
     base = session_base(hook_input.get("transcript_path"))
     if base:
         committed = session_commit_findings(base)
-        if committed and first_time_this_session(hook_input.get("session_id", ""), committed):
+        if committed and first_time_this_session(session_id, committed):
             tamper_violations += committed
 
     # Output
@@ -518,6 +579,10 @@ def main():
         "  - Pattern A/B/C in test files: Likely reward-hacking. Revert and re-implement.",
         "  - [이번 세션 커밋]: already committed in this session — shown once; review the commit.",
         "  - Pattern D (CI config): May be legitimate if Gate A approved. Confirm intent.",
+    ]
+    if ci_violations and session_id:
+        lines.append("    Stopped once per change in this conversation — say in your reply what changed in the file and why.")
+    lines += [
         "  - Pattern D (dependency): Adding a dependency is fine and not reported;",
         "    this fired because a declaration was removed or rewritten.",
     ]
@@ -526,6 +591,7 @@ def main():
     # return-code contract (docstring): CI config change blocks, tampering warns.
     if ci_violations:
         print(report, file=sys.stderr)  # exit 2 — Claude 가 차단 사유로 받는다
+        remember_stopped_ci(session_id, new_ci)  # 글을 낸 뒤에 — 먼저 적고 죽으면 멈춘 적 없이 지나간다
         return 2
     # 경고는 exit 0 + JSON. 예전 exit 1 은 공식 문서상 「비차단 오류」라 사용자에겐
     # stderr 첫 줄만, Claude 에겐 아무것도 가지 않았다(2026-10-15 대조 확인).

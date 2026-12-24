@@ -3,7 +3,7 @@
 
 reward-hacking 검출기 회귀 잠금 (HARNESS-TAMPER-FIX-1, 2026-06-28):
   - tests/ 변조(@Disabled·assert 감소·mock+database 제거) → exit 1 (warning)
-  - CI config 변경(docker-compose 등) → exit 2 (block)
+  - CI config 변경(docker-compose 등) → exit 2 (block), 같은 변경에는 한 대화에서 한 번만
   - 무변경 → exit 0
   - staged(--cached) 변조도 검출 / git diff 인자순서 회귀 방지
 
@@ -555,6 +555,215 @@ class TestSessionScope(unittest.TestCase):
         self.assertTrue(os.path.isfile(self._seen(ov)))
         self.assertFalse(os.path.exists(self._seen(hs)))
 
+# 훅이 보는 계정 번호만 하나 올린다 — 기록 파일이 남의 것으로 보인다(다른 계정으로 돌릴 권한 없이).
+OTHER_ACCOUNT = (
+    "import os, runpy, sys\n"
+    "me = os.getuid()\n"
+    "os.getuid = lambda: me + 1\n"
+    "sys.argv = [sys.argv[1]]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
+
+
+class TestCiStopOnce(unittest.TestCase):
+    """커밋 안 된 CI 설정 변경은 멈추되, 같은 변경에는 한 대화에서 한 번만 (TAMPER-CI-ONCE-1, 2026-12-24).
+
+    커밋 전까지 응답마다 같은 글로 멈췄다 — 실제 대화 하나에서 5번 멈췄는데 서로 다른 변경은 2건이었다.
+    """
+    setUp, tearDown, _commit = TestSessionScope.setUp, TestSessionScope.tearDown, TestSessionScope._commit
+    _run, _run_env = TestSessionScope._run, TestSessionScope._run_env
+
+    ONCE = "Stopped once per change"
+
+    def _compose(self, image, name="docker-compose.yml"):
+        (Path(self.repo) / name).write_text(f"services:\n  app:\n    image: {image}\n", encoding="utf-8")
+
+    def _record(self, folder=None, session_id="S-1"):
+        return os.path.join(folder or self.state, f".test-tampering-guard-{session_id}.ci")
+
+    def _codes(self, n=2, **kw):
+        return [self._run(**kw)[0] for _ in range(n)]
+
+    # ── 같은 변경이면 다시 멈추지 않는다 ──
+    def test_same_change_stops_only_once(self):
+        self._compose("b")
+        rc, out, err = self._run()
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("Pattern D", err)
+        self.assertEqual(self._run(), (0, "", ""))
+        self.assertEqual(self._run(), (0, "", ""))
+
+    def test_new_content_stops_again_and_known_content_does_not(self):
+        self._compose("b")
+        self.assertEqual(self._codes(), [2, 0])
+        self._compose("c")
+        self.assertEqual(self._codes(), [2, 0])
+        self._compose("b")
+        self.assertEqual(self._codes(1), [0])
+
+    def test_git_add_alone_is_the_same_change(self):
+        self._compose("b")
+        self.assertEqual(self._codes(1), [2])
+        _git(self.repo, "add", "-A")
+        self.assertEqual(self._codes(1), [0])
+
+    def test_committing_one_of_two_changed_files_does_not_stop_again(self):
+        self._compose("x", "docker-compose.b.yml")
+        self._commit("second compose", BEFORE)
+        self._compose("b")
+        self._compose("y", "docker-compose.b.yml")
+        self.assertEqual(self._codes(1, transcript=False), [2])
+        _git(self.repo, "add", "docker-compose.yml")
+        _git(self.repo, "commit", "-q", "-m", "one")
+        self.assertEqual(self._codes(1, transcript=False), [0])
+
+    def test_only_the_new_file_is_named(self):
+        self._compose("x", "docker-compose.b.yml")
+        (Path(self.repo) / "Dockerfile").write_text("FROM a\n")
+        self._commit("more config", BEFORE)
+        self._compose("b")
+        rc, _, err = self._run(transcript=False)
+        self.assertEqual(rc, 2)
+        self.assertIn("(docker-compose.yml)", err)
+        self._compose("y", "docker-compose.b.yml")        # 같은 패턴의 다른 파일
+        rc, _, err = self._run(transcript=False)
+        self.assertEqual(rc, 2)
+        self.assertIn("(docker-compose.b.yml)", err)
+        (Path(self.repo) / "Dockerfile").write_text("FROM b\n")   # 다른 패턴
+        rc, _, err = self._run(transcript=False)
+        self.assertEqual(rc, 2)
+        self.assertIn("(Dockerfile)", err)
+        self.assertNotIn("docker-compose", err)
+
+    def test_known_ci_change_does_not_hide_test_warning(self):
+        self._compose("b")
+        self.assertEqual(self._codes(1), [2])
+        (Path(self.repo) / "tests/FooTest.java").write_text(NO_ASSERT_FOO)
+        rc, out, err = self._run()
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("Pattern B", _system_message(out))
+        self.assertNotIn("CI config changed", _system_message(out))
+        self.assertNotIn(self.ONCE, _system_message(out))
+
+    def test_message_says_it_stops_once_only_when_that_is_true(self):
+        self._compose("b")
+        self.assertNotIn(self.ONCE, self._run(session_id="")[2])     # 대화를 모르면 매번 멈춘다
+        self.assertIn(self.ONCE, self._run()[2])
+
+    def test_record_holds_only_fingerprints_in_the_state_dir(self):
+        self._compose("secret-value")
+        hs = os.path.join(self.state, "hs")
+        self.assertEqual(self._run_env({"HARNESS_STATE_DIR": hs})[0], 2)
+        self.assertRegex(Path(self._record(hs)).read_text(encoding="utf-8"), r"\A[0-9a-f]{40}\n\Z")
+        self.assertFalse(os.path.exists(self._record(self.tmp)))
+        self.assertEqual(self._run_env({"HARNESS_STATE_DIR": hs})[0], 0)
+
+    def test_temp_fallback_still_stops_only_once(self):
+        blocker = os.path.join(self.state, "plain-file")
+        Path(blocker).write_text("x")
+        env = {"HARNESS_STATE_DIR": os.path.join(blocker, "sub")}
+        self._compose("b")
+        self.assertEqual([self._run_env(env)[0] for _ in range(2)], [2, 0])
+        self.assertTrue(os.path.isfile(self._record(self.tmp)))
+
+    def test_broken_seen_record_does_not_disable_the_stop(self):
+        """`.seen` 의 깨진 바이트로 가드가 종료 코드 1 로 죽으면 막지 않는다 — CI 설정의 멈춤까지 빠졌다."""
+        (Path(self.repo) / "tests/FooTest.java").write_text(NO_ASSERT_FOO)
+        self._commit("drop asserts", DURING)
+        self._compose("b")
+        Path(self.state, ".test-tampering-guard-S-1.seen").write_bytes(b"\xff\xfe")
+        rc, _, err = self._run()
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(rc, 2)
+
+    # ── 모를 때는 멈춘다 (고치기 전부터 그랬고, 바뀌면 안 된다) ──
+    def test_another_conversation_stops_again(self):
+        self._compose("b")
+        self.assertEqual([self._run(session_id=s)[0] for s in ("S-1", "S-2")], [2, 2])
+
+    def test_without_session_id_stops_every_time_and_records_nothing(self):
+        self._compose("b")
+        self.assertEqual(self._codes(session_id=""), [2, 2])
+        self.assertEqual([n for n in os.listdir(self.state) if n.endswith(".ci")], [])
+
+    def test_unwritable_record_stops_every_time(self):
+        self._compose("b")
+        env = {"TEST_TAMPERING_GUARD_STATE_DIR": os.path.join(self.state, "no-such-dir")}
+        self.assertEqual([self._run_env(env)[0] for _ in range(2)], [2, 2])
+
+    def test_unreadable_or_garbage_record_stops(self):
+        self._compose("b")
+        self._run()
+        good = Path(self._record()).read_bytes() if os.path.exists(self._record()) else b"0" * 40 + b"\n"
+        for name, body in (("garbage", b"not a fingerprint\n"), ("bytes", b"\xff\xfe\x00\n"), ("cut", good[:39])):
+            with self.subTest(name):
+                Path(self._record()).write_bytes(body)
+                rc, _, err = self._run()
+                self.assertNotIn("Traceback", err)
+                self.assertEqual(rc, 2)
+        with self.subTest("folder"):
+            os.remove(self._record())
+            os.makedirs(self._record())
+            self.assertEqual(self._codes(), [2, 2])
+
+    @unittest.skipIf(os.name == "nt", "계정 번호와 링크 권한이 없다")
+    def test_record_of_another_account_or_a_link_is_not_trusted(self):
+        self._compose("b")
+        self._run()
+        payload = json.dumps({"session_id": "S-1"})
+        env = {**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo, "PYTHONIOENCODING": "utf-8",
+               "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "HARNESS_STATE_DIR": os.path.join(self.state, "hs-default")}
+        before = Path(self._record()).read_bytes() if os.path.exists(self._record()) else None
+        proc = subprocess.run([sys.executable, "-c", OTHER_ACCOUNT, SCRIPT], cwd=self.repo, env=env, input=payload,
+                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.returncode, 2)
+        after = Path(self._record()).read_bytes() if os.path.exists(self._record()) else None
+        self.assertEqual(before, after)                                    # 남의 파일에 덧붙이지도 않는다
+        target = os.path.join(self.state, "target")
+        Path(target).write_bytes(before or b"")
+        if os.path.exists(self._record()):
+            os.remove(self._record())
+        os.symlink(target, self._record())
+        self.assertEqual(self._codes(), [2, 2])
+        self.assertEqual(Path(target).read_bytes(), before or b"")
+
+    def test_change_made_in_a_resumed_answer_stops_at_the_next_one(self):
+        """막힌 뒤 이어진 응답은 지금처럼 통과한다 — 그때 바뀐 것을 본 것으로 적으면 안 된다."""
+        self._compose("b")
+        self._run()
+        self._compose("c")
+        payload = json.dumps({"session_id": "S-1", "stop_hook_active": True})
+        proc = subprocess.run([sys.executable, SCRIPT], cwd=self.repo, input=payload, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              env={**os.environ, "TEST_TAMPERING_GUARD_REPO_ROOT": self.repo,
+                                   "TEST_TAMPERING_GUARD_STATE_DIR": self.state, "PYTHONIOENCODING": "utf-8"})
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(self._codes(1), [2])
+
+    def test_merge_conflict_in_ci_config_stops(self):
+        """충돌 중인 파일의 diff 는 `diff --git` 으로 시작하지 않는다 — 조각이 없다고 통과하면 안 된다."""
+        _git(self.repo, "checkout", "-q", "-b", "side")
+        self._compose("side")
+        _git(self.repo, "commit", "-q", "-am", "side")
+        _git(self.repo, "checkout", "-q", "-")
+        self._compose("main")
+        _git(self.repo, "commit", "-q", "-am", "main")
+        subprocess.run(["git", "merge", "side"], cwd=self.repo, capture_output=True)
+        rc, _, err = self._run(transcript=False)
+        self.assertEqual(rc, 2)
+        self.assertIn("docker-compose", err)
+
+    def test_committed_ci_change_still_warns_once(self):
+        self._compose("b")
+        self._run()
+        self._commit("ci", DURING)
+        rc, out, err = self._run()
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("Pattern D", _system_message(out))
+        self.assertEqual(self._run(), (0, "", ""))
+
+
 # 한국어 윈도 파이썬은 인코딩을 주지 않은 subprocess 파이프를 locale.getencoding() 인 cp949 로 읽는다. 로캘을 바꾸면
 # 리눅스에서는 인자까지 깨져 노트북과 다른 실패가 나므로, 그 함수만 cp949 로 바꿔 훅을 실행한다(UTF-8 모드는 끈다).
 CP949_PIPES = (
@@ -647,6 +856,16 @@ class TestNonAsciiRepo(unittest.TestCase):
         rc, out, err = self._run(True, {"session_id": "S-ko", "transcript_path": transcript})
         self.assertNotIn("Traceback", err)
         self.assertIn("Pattern B", _system_message(out))
+
+    def test_korean_ci_config_stops_only_once_with_cp949_pipes(self):
+        # 지문은 한글이 든 diff 로 낸다 — cp949 PC 에서 죽거나 매번 달라지면 멈춤이 되풀이된다(TAMPER-CI-ONCE-1)
+        self._write("docker-compose.한글.yml", "services:\n  앱:   # 설명\n    image: a\n")
+        _git(self.repo, "add", "-A")
+        rc, _, err = self._run(True, {"session_id": "S-ko"})
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(rc, 2)
+        self.assertIn("(docker-compose.한글.yml)", err)
+        self.assertEqual(self._run(True, {"session_id": "S-ko"}), (0, "", ""))
 
     def test_resumed_stop_with_korean_answer_stays_quiet_on_cp949_stdin(self):
         # Stop 입력에는 마지막 답의 글이 실린다 — 한글을 못 읽으면 재개된 응답인 줄 몰라 같은 경고를 다시 낸다
