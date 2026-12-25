@@ -11,12 +11,15 @@
 모델이 넘기는 값(「모델 기록」으로 표시): 모델 ID, 이번 세션에서 사람이 지적하거나 바로잡은 것.
 회차를 닫는 자리라 빠진 것도 여기서 말한다(표준 오류, 멈추지 않는다): 계획 검증의 빈칸, 오류 흔적이 있는데 없는 교훈.
 
+`unrecorded` 는 끝났는데 줄이 없는 회차를 찾는다 — 응답 끝의 `gate-e-sync-guard.py` 가 한 번 묻는 데 쓴다(LEDGER-ASK-1).
+
 사용:
-  python3 session_ledger.py append [--repo .] [--base <Gate D 의 기준 커밋>] [--model <모델 ID>] [--finding "내용"]...
+  python3 session_ledger.py append [--repo .] [--doc <닫은 회차의 아카이브>] [--base <Gate D 의 기준 커밋>] [--model <모델 ID>] [--finding "내용"]...
 """
 
 import argparse
 import datetime
+import glob
 import importlib.util
 import json
 import os
@@ -73,13 +76,14 @@ def lane_card_link(path, session_id):
     return {"card_id": card_id, "verdict": verdicts[-1] if verdicts else "대기"}
 
 
-def build_record(repo, base, model, findings):
+def build_record(repo, base, model, findings, content, closed=None):
+    """원장의 한 줄. closed: 아카이브로 뒤늦게 적을 때 그 아카이브를 고친 시각 — 「연속」 은 그때를 기준으로 읽고, 지금 HEAD 는 다른
+    회차의 커밋일 수 있어 비운다."""
     from continuous_run import LANE as CONTINUOUS, active
     from lane_card import load_guard, markers, read
     from report_facts import category, changed_files, changed_lines
     from session_dashboard_parsers import parse_current_session, parse_lane_decision
 
-    content = read(os.path.join(repo, "CURRENT_SESSION.md"))
     guard = load_guard(repo)
     flags = []
     mk = markers(content)
@@ -102,14 +106,16 @@ def build_record(repo, base, model, findings):
             flags.append(f"변경 수치를 못 읽음 — {e}")
     else:
         flags.append("기준 커밋 없음 — 변경 수치를 세지 않음")
+    if closed:
+        flags.append("아카이브로 적음 — 커밋을 모름")
     session_id = parse_current_session(content).get("session_id") or "(세션 ID 없음)"
     return {
         "kind": "session", "ts": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-        "session_id": session_id, "lane": CONTINUOUS if active(content) else parse_lane_decision(content)["lane"],
+        "session_id": session_id, "lane": CONTINUOUS if active(content, closed) else parse_lane_decision(content)["lane"],
         "gate_progress": cell(content, "Gate 진행"), "rvd": cell(content, "R/V/D 분해"),
         "batch": batch.group(1) if batch else None,
         "self_debug": mk["self_debug"], "fix_b": mk["fix_b"], "dep": mk["dep"],
-        "base": base or None, "head": guard.git("rev-parse", "--short", "HEAD")[1].strip() or None,
+        "base": base or None, "head": None if closed else guard.git("rev-parse", "--short", "HEAD")[1].strip() or None,
         "changed": changed, "engine_version": engine_version(repo),
         "model": {"value": model or None, "source": SELF_REPORTED},
         "human_findings": {"count": len(findings), "items": findings, "source": SELF_REPORTED},
@@ -138,6 +144,57 @@ def lesson_question(repo, content):
         return f"교훈 기록을 확인하지 못함({type(e).__name__})", ""
 
 
+def same_cycle(a, b):
+    """같은 회차의 이름인가 — 한쪽에만 날짜가 붙은 것(`T-1` 과 `2026-12-24_T-1`)은 같고, 날짜가 둘 다 있으면 날짜까지 같아야 한다."""
+    dated = r"^\d{4}-\d\d-\d\d_(?=.)"
+    a, b = a or "", b or ""
+    return a == b or (bool(re.match(dated, a)) != bool(re.match(dated, b)) and re.sub(dated, "", a) == re.sub(dated, "", b))
+
+
+def unrecorded(repo, current_id, current_done, since):
+    """끝났는데 원장에 줄이 없는 회차 → [(세션 ID, 읽을 아카이브 — 지금 세션 문서로 충분하면 "")]. 원장을 둘 곳이 없으면 빈 목록.
+
+    왜: `/gate-e` 를 부르지 않고 닫으면 원장 줄이 빠진다. 한 제품 프로젝트의 72회차 중 28회차가 그랬다.
+    지금 세션 문서가 ✅E 인 것과, 한 응답에서 다음 회차로 넘어가 아카이브로만 남은 것을 본다. `since`(이 대화가 시작한 시각, 초) 뒤에
+    고친 파일만 본다 — 전에 닫은 회차는 이 대화가 사용자의 지적을 모른다. 세션 문서는 닫은 뒤에도 고치므로, 지금 회차의 아카이브가
+    있으면 그 시각으로 가른다. 세션 문서에서 Gate D 블록이 이미 정리됐으면 그 아카이브를 읽게 한다.
+    다른 회차의 아카이브는 하루 안에 고친 것만 본다 — 며칠째 열린 대화에서 옛것을 한꺼번에 묻지 않는다. 원장의 마지막 줄로 자르지
+    않는다: 앞 회차를 빠뜨리고 다음 회차를 적으면 앞의 것을 영영 못 찾는다. 못 읽는 아카이브 하나가 나머지를 가리지 않는다."""
+    from lane_card import ledger_path, read, read_ledger
+    from session_dashboard_parsers import gate_d_recorded, parse_current_session
+
+    path = ledger_path(repo, LEDGER_NAME)
+    if not path:
+        return []
+    known = [e.get("session_id") for e in read_ledger(path) if isinstance(e, dict) and e.get("kind") == "session"]
+    document = os.path.join(repo, "CURRENT_SESSION.md")
+    found = {}
+    if (current_done and current_id and not any(same_cycle(current_id, k) for k in known)
+            and os.path.getmtime(document) >= since):
+        found[current_id] = ""
+    recent = max(since, datetime.datetime.now().timestamp() - 86400)
+    name = re.sub(r"^\d{4}-\d\d-\d\d_", "", current_id or "")
+    for archive in sorted(glob.glob(os.path.join(glob.escape(os.path.dirname(path)), "ARCHIVE_*.md"))):
+        try:
+            closed = os.path.getmtime(archive)
+            if closed < recent and not (current_id in found and archive.endswith(f"_{name}.md")):
+                continue
+            text = read(archive)
+        except (OSError, UnicodeDecodeError):
+            continue
+        sid = parse_current_session(text).get("session_id")
+        if not sid or not re.match(r"\ufeff?final_status:\s*✅\s*E", text) or not gate_d_recorded(text):
+            continue
+        if same_cycle(sid, current_id):
+            if current_id in found and closed < since:
+                del found[current_id]
+            elif current_id in found and not gate_d_recorded(read(document)):
+                found[current_id] = archive
+        elif closed >= recent and not any(same_cycle(sid, k) for k in (*known, *found)):
+            found[sid] = archive
+    return list(found.items())
+
+
 def cmd_append(args):
     from lane_card import append, ledger_path, read
     from session_dashboard_parsers import gate_b_gap_notice, gate_b_gaps
@@ -147,9 +204,13 @@ def cmd_append(args):
         print("세션 원장을 남길 곳이 없습니다 — .claude/harness-answers.yml 에 archive_path 가 필요합니다. "
               "Gate E 는 계속하되 이 사실을 보고하세요.", file=sys.stderr)
         return 1
-    record = build_record(args.repo, args.base, args.model, args.finding)
+    content = read(args.doc or os.path.join(args.repo, "CURRENT_SESSION.md"))
+    if args.doc and not content:
+        print(f"읽지 못함: {args.doc} — 원장에 적지 않았다.", file=sys.stderr)
+        return 1
+    closed = datetime.datetime.fromtimestamp(os.path.getmtime(args.doc)) if args.doc else None
+    record = build_record(args.repo, args.base, args.model, args.finding, content, closed)
     record["lane_card"] = lane_card_link(ledger_path(args.repo), record["session_id"])
-    content = read(os.path.join(args.repo, "CURRENT_SESSION.md"))
     gaps = gate_b_gaps(content)
     if gaps:
         record["flags"].append("계획 검증 빠짐 — " + " · ".join(gaps))
@@ -166,6 +227,9 @@ def cmd_append(args):
         print(gate_b_gap_notice(gaps, closing=True), file=sys.stderr)
     if question:
         print(question, file=sys.stderr)
+        if args.doc:
+            print(f"  「다시 봐도 없음」 줄은 CURRENT_SESSION.md 가 아니라 {args.doc} 에 적는다 — 세션 문서는 다음 회차의 것일 수 있다.",
+                  file=sys.stderr)
     return 0
 
 
@@ -174,6 +238,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("append")
     p.add_argument("--repo", default=os.environ.get("CLAUDE_PROJECT_DIR") or ".")
+    p.add_argument("--doc", default="", help="세션 문서 대신 읽을 아카이브 — 이미 다음 회차로 넘어간 뒤 적을 때")
     p.add_argument("--base", default="", help="Gate D 사실 블록에 쓴 기준 커밋")
     p.add_argument("--model", default="", help="이 세션을 진행한 모델 ID")
     p.add_argument("--finding", action="append", default=[], help="사람이 지적·정정한 것 한 건(여러 번 쓸 수 있다)")

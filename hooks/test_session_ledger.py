@@ -146,6 +146,32 @@ class TestAppend(LedgerCase):
         self.assertEqual((rc, self.ledger()[0]["flags"]), (0, []))
         self.assertEqual(len(out.splitlines()), 1, out)
 
+    def test_closed_cycle_is_recorded_from_its_archive(self):
+        """다음 회차로 넘어간 뒤에는 세션 문서가 아니라 `--doc` 의 아카이브를 읽는다. 읽지 못하면 줄을 남기지 않는다(LEDGER-ASK-1)."""
+        self.write("docs/archive/ARCHIVE_2026-12-24_T-PAST-1.md", DOC.replace("T-LEDGER-1", "T-PAST-1"))
+        code, _ = self.run_cli("--doc", os.path.join(self.repo, "docs/archive/ARCHIVE_2026-12-24_T-PAST-1.md"))
+        self.assertEqual((code, self.ledger()[-1]["session_id"]), (0, "T-PAST-1"))
+        self.assertIsNone(self.ledger()[-1]["head"], "지금 HEAD 는 다른 회차의 커밋일 수 있다")
+        before = len(self.ledger())
+        code, out = self.run_cli("--doc", os.path.join(self.repo, "없는파일.md"))
+        self.assertEqual((code, len(self.ledger())), (1, before), out)
+
+    def test_archive_of_a_continuous_run_keeps_its_lane(self):
+        """맡긴 시간이 지난 뒤에 적어도 닫은 때를 기준으로 「연속」이다."""
+        rel = "docs/archive/ARCHIVE_2026-12-24_T-PAST-1.md"
+        self.write(rel, DOC.replace("> **현재 상태**", "> **연속 실행**: 2026-12-24 06:00 까지 (「6시까지 계속」)\n> **현재 상태**"))
+        path = os.path.join(self.repo, rel)
+        closed = datetime.datetime(2026, 12, 24, 5).timestamp()
+        os.utime(path, (closed, closed))
+        self.run_cli("--doc", path)
+        self.assertEqual(self.ledger()[-1]["lane"], "연속")
+
+    def test_same_cycle_with_the_date_on_one_side(self):
+        self.assertTrue(sl.same_cycle("T-1", "2026-12-24_T-1"))
+        self.assertFalse(sl.same_cycle("2026-12-23_T-1", "2026-12-24_T-1"))
+        self.assertFalse(sl.same_cycle("T-1", "2026-12-24_T-10"))
+        self.assertFalse(sl.same_cycle("2026-12-24", "T-1"))
+
     def test_append_only(self):
         self.run_cli("--base", self.base)
         self.run_cli("--base", self.base)

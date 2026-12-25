@@ -30,11 +30,16 @@ Gate D 기록 검사 (2026-10-28, check_gate_d): 이 대화가 CURRENT_SESSION.m
   활성 표에서 '그 세션 ID 행'의 ✅E 여부만 조회한다 (방향 동일: INDEX 완료 ↔
   CURRENT 미완료 불일치 차단).
 
+원장 물음 (LEDGER-ASK-1, 2026-12-25, check_ledger): 회차를 닫았는데 세션 원장에 줄이 없으면 한 번 막고 원장 명령을 돌리게 한다.
+  회차마다 한 번뿐이다 — 물은 이름을 사용자 전용 폴더에 적고, 답하지 않아도 다시 막지 않는다.
+
 방어 원칙: 파일 부재·파싱 실패·예외는 무조건 exit 0 (오탐 차단 금지).
 무한 루프 방지: 세션별 연속 차단 횟수를 사용자 전용 폴더(`~/.claude/harness-state`, state_dir())의 파일에 기록, MAX 초과 시 exit 0.
 """
 
+import datetime
 import glob
+import hashlib
 import json
 import os
 import re
@@ -270,6 +275,76 @@ def check_gate_d(payload, cur_text, cur_id):
     )
 
 
+def conversation_start(payload):
+    """이 대화의 첫 시각(초). 대화 기록 앞쪽 200줄에 없으면 None."""
+    with open(payload.get("transcript_path") or "", encoding="utf-8", errors="replace") as f:
+        for _, line in zip(range(200), f):
+            m = re.search(r'"timestamp"\s*:\s*"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[^"]*Z"', line)
+            if m:
+                return datetime.datetime.fromisoformat(m.group(1) + "+00:00").timestamp()
+    return None
+
+
+def named_in(payload, sids):
+    """이 대화 기록에 이름이 나온 회차만. 같은 프로젝트에 함께 열린, 그 작업과 상관없는 대화가 물음을 가져가지 않게 한다.
+
+    이름 앞의 날짜는 빼고 찾는다 — 회차를 닫는 스크립트가 날짜를 붙이기도 한다."""
+    left = {sid: re.sub(r"^\d{4}-\d\d-\d\d_", "", sid) for sid in sids}
+    found = set()
+    with open(payload.get("transcript_path") or "", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            hit = [sid for sid, name in left.items() if name in line]
+            found.update(hit)
+            for sid in hit:
+                del left[sid]
+            if not left:
+                break
+    return found
+
+
+def check_ledger(payload, cur_text, cur_id):
+    """닫았는데 세션 원장에 줄이 없는 회차를 한 번 묻는다 (LEDGER-ASK-1, 2026-12-25).
+
+    「커밋하고 push 진행해라」로 끝난 회차에서 모델이 `/gate-e` 없이 닫아, 한 제품 프로젝트의 72회차 중 28회차가 원장에 없었다.
+    사용자의 지적은 모델만 적을 수 있어 스크립트가 대신 채우지 않는다. 물은 이름은 프로젝트마다 한 파일에 적는다 — 대화마다 따로 두면
+    답하지 않은 회차를 새 대화가 또 묻는다. 그 파일에 적지 못하면 묻지 않는다 — 적지 못한 채 막으면 응답마다 막힌다."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from session_ledger import same_cycle, unrecorded
+
+        since = conversation_start(payload)
+        if since is None:
+            return
+        done = bool(current_session_state(cur_text)[1])
+        base = os.path.abspath(BASE_DIR)
+        path = os.path.join(state_dir(), f".gate-e-sync-guard-ledger-{hashlib.sha256(base.encode('utf-8')).hexdigest()[:16]}.txt")
+        asked = (read_text(path) or "").split()
+        missing = [(sid, doc) for sid, doc in unrecorded(base, cur_id, done, since)
+                   if not any(same_cycle(sid, a) for a in asked)]
+        if missing:
+            mine = named_in(payload, [sid for sid, _ in missing])
+            missing = [(sid, doc) for sid, doc in missing if sid in mine]
+        if not missing:
+            return
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join((asked + [sid for sid, _ in missing])[-200:]) + "\n")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "session_ledger.py").replace("\\", "/")
+        root = base.replace("\\", "/")
+        lines = []
+        for sid, doc in missing:
+            source = f'--doc "{doc}"'.replace("\\", "/") if doc else ""
+            if sid == cur_id:       # 지난 회차에 기준 커밋을 주면 그 뒤 회차의 변경까지 센다
+                source = (source + " --base <이 작업을 시작하기 전 커밋>").strip()
+            lines.append(f'  {sid}: python3 "{script}" append --repo "{root}" {source} --model <모델 ID>')
+    except Exception:
+        return
+    block("[GATE-E-SYNC] 닫은 회차가 세션 원장에 없다 — 한 번만 묻는다\n" + "\n".join(lines) + "\n"
+          '  이 작업에서 **사용자가** 틀렸다거나 빠졌다고 말한 것이 있으면 하나마다 `--finding "내용"` 을 붙인다. 스스로 찾은 것과 새 요청은 적지 않는다.\n'
+          "  `<…>` 칸은 채우고, 명령이 여럿이면 하나씩 따로 돌린다. 그 명령이 교훈이나 계획 검증의 빈칸을 더 물으면 그것도 답한다.\n"
+          "  그 밖의 Gate E 단계를 다시 하거나 커밋 · push 하지 않는다. 바뀐 원장 파일은 다음 커밋에 함께 넣는다.\n"
+          "  회차를 닫는 스크립트를 따로 쓰고 있으면 위 명령을 그 안에도 넣는다.")
+
+
 def main():
     # ── stdin payload (실패해도 진행 — exit 0 폴백) ──
     try:
@@ -298,6 +373,7 @@ def main():
     if not cur_id or cur_is_e is None or index_is_e is None:
         clear_counter(cpath)
         check_gate_d(payload, cur_text, cur_id)
+        check_ledger(payload, cur_text, cur_id)
         allow()
 
     # ── 차단 조건 (3중 AND) ──
@@ -307,6 +383,7 @@ def main():
     if not mismatch:
         clear_counter(cpath)
         check_gate_d(payload, cur_text, cur_id)
+        check_ledger(payload, cur_text, cur_id)
         allow()
 
     # ── 불일치 — 무한 루프 방지 (연속 차단 한도) ──

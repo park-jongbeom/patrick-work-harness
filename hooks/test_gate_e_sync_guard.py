@@ -5,6 +5,7 @@ import atexit
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -585,6 +586,154 @@ def test_archive_is_read_only_when_about_to_block():
     print("  PASS: ✅E 안 씀 · 세션 문서에 기록 있음 → 아카이브를 읽지 않음")
 
 
+# --- 원장 물음 (LEDGER-ASK-1, 2026-12-25) ---
+# `/gate-e` 를 부르지 않고 닫은 회차가 세션 원장에서 빠졌다. 닫은 대화에서 회차마다 한 번 묻고, 답하지 않아도 더 막지 않는다.
+
+LEDGER = f"{ARCHIVE_DIR}/session-ledger.jsonl"
+LONG_AGO, FAR_AHEAD = "2026-12-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z"
+
+
+def _row(sid, ts="2026-12-24T10:00:00+09:00"):
+    return json.dumps({"kind": "session", "session_id": sid, "ts": ts}) + "\n"
+
+
+def _closed(sid):
+    return f"final_status: ✅E\n\n# 아카이브\n\n> **세션 ID**: {sid}\n\n{GATE_D_KO}"
+
+
+class _LedgerProject:
+    """폴더와 상태 폴더가 실행 사이에 남는 프로젝트 — 「한 번만 묻는다」를 보려면 두 번 돌려야 한다."""
+
+    def __init__(self, tmp, files=None, state="E", answers=ARCHIVE_YML):
+        self.base, self.state = os.path.join(tmp, "프로젝트 하나"), os.path.join(tmp, "state")
+        os.makedirs(self.state)
+        gate = "✅E 완료" if state == "E" else "C (진행 중)"
+        self.write("SESSION_INDEX.md", index_yaml("SESS-1", "✅E" if state == "E" else "C (진행 중)"))
+        self.write("CURRENT_SESSION.md", current_md("SESS-1", gate, gate))
+        self.write(ANSWERS, answers)
+        for rel, text in (files or {}).items():
+            self.write(rel, text)
+
+    def write(self, rel, text):
+        path = os.path.join(self.base, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def stop(self, conversation="c1", start=LONG_AGO, state=None, talk="SESS-1 MID-1 OPEN-1 OLD-1"):
+        log = os.path.join(self.base, "t.jsonl")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write('{"type":"summary"}\n' + (json.dumps({"type": "user", "timestamp": start}) + "\n" if start else "")
+                    + talk + "\n")
+        proc = subprocess.run([sys.executable, SCRIPT], input=json.dumps({"session_id": conversation, "transcript_path": log}),
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              env={**os.environ, "GATE_E_GUARD_BASE": self.base, "HARNESS_STATE_DIR": state or self.state,
+                                   "TMPDIR": CHILD_TMP})
+        return proc.returncode, proc.stderr
+
+
+def test_closed_cycle_without_ledger_line_is_asked_once():
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp)
+        code, err = p.stop()
+        assert code == 2 and "SESS-1: python3" in err and "--finding" in err and p.base in err, f"got {code}: {err}"
+        for conversation in ("c1", "c2"):
+            code, err = p.stop(conversation)
+            assert code == 0, f"{conversation}: 답하지 않은 회차를 다시 막았다: {err}"
+    print("  PASS: 원장에 없는 닫은 회차 → 한 번만 묻는다(새 대화에서도)")
+
+
+def test_asked_command_writes_the_line():
+    """물음에 적힌 명령이 그대로 돌고(빈칸이 든 경로), 돌린 뒤에는 원장에 줄이 있다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp, {LEDGER: _row("OLD-1"), f"{ARCHIVE_DIR}/ARCHIVE_2026-12-24_MID-1.md": _closed("MID-1")})
+        code, err = p.stop()
+        assert code == 2, f"got {code}: {err}"
+        for line in [x.split(": ", 1)[1] for x in err.splitlines() if ": python3 " in x]:
+            args = shlex.split(line.replace("--base <이 작업을 시작하기 전 커밋>", "").replace("<모델 ID>", "m"))
+            subprocess.run([sys.executable, *args[1:]], check=True, capture_output=True)
+        with open(os.path.join(p.base, LEDGER), encoding="utf-8") as f:
+            ids = [json.loads(x)["session_id"] for x in f]
+        assert sorted(ids) == ["MID-1", "OLD-1", "SESS-1"], ids
+    print("  PASS: 물음의 명령을 돌리면 지금 회차와 넘어간 회차가 모두 적힌다")
+
+
+def test_cycle_passed_in_one_response_is_asked_from_its_archive():
+    """한 응답에서 닫고 다음 회차로 넘어가면 세션 문서에는 다음 회차만 있다. 하루가 지난 것 · 열린 것은 묻지 않는다.
+
+    MID-1 을 빠뜨리고 다음 회차를 적은 원장이다 — 원장의 마지막 줄이 더 나중이어도 앞의 것을 찾는다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp, {
+            LEDGER: _row("NEXT-1", "2999-01-01T00:00:00+09:00"),
+            f"{ARCHIVE_DIR}/ARCHIVE_2026-12-24_MID-1.md": _closed("MID-1"),
+            f"{ARCHIVE_DIR}/ARCHIVE_2026-12-24_OPEN-1.md": _closed("OPEN-1").replace("✅E", "D"),
+            f"{ARCHIVE_DIR}/ARCHIVE_2026-12-20_OLD-1.md": _closed("OLD-1")}, state="C")
+        os.utime(os.path.join(p.base, ARCHIVE_DIR, "ARCHIVE_2026-12-20_OLD-1.md"), (1787000000, 1787000000))
+        code, err = p.stop()
+        assert code == 2 and "MID-1: python3" in err and "--doc" in err, f"got {code}: {err}"
+        assert "OPEN-1" not in err and "OLD-1" not in err and "SESS-1" not in err, err
+    print("  PASS: 한 응답에서 넘어간 회차 → 아카이브로 묻는다")
+
+
+def test_cycle_closed_by_an_earlier_conversation_is_not_asked():
+    """닫은 뒤에 세션 문서만 고친 새 대화 — 문서의 시각은 새것이어도 아카이브의 시각이 대화보다 앞선다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rel = f"{ARCHIVE_DIR}/ARCHIVE_2026-12-20_SESS-1.md"
+        p = _LedgerProject(tmp, {rel: _closed("SESS-1")})
+        os.utime(os.path.join(p.base, rel), (1787000000, 1787000000))
+        code, err = p.stop()
+        assert code == 0 and not err, f"got {code}: {err}"
+    print("  PASS: 앞 대화가 닫은 회차 → 문서만 고쳐도 묻지 않는다")
+
+
+def test_slimmed_document_is_asked_from_its_archive():
+    """닫자마자 세션 문서를 정리하면 Gate D 결과는 아카이브에만 있다 — 그 아카이브를 읽는 명령을 준다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp, {f"{ARCHIVE_DIR}/ARCHIVE_2026-12-24_SESS-1.md": _closed("2026-12-24_SESS-1")})
+        code, err = p.stop()
+        assert code == 2 and err.count(": python3 ") == 1 and "--doc" in err and "--base" in err, f"got {code}: {err}"
+    print("  PASS: 정리된 세션 문서 → 아카이브로 한 번 묻는다")
+
+
+def test_unreadable_archive_does_not_hide_the_question():
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp, {f"{ARCHIVE_DIR}/ARCHIVE_2026-12-24_MID-1.md": _closed("MID-1")})
+        with open(os.path.join(p.base, ARCHIVE_DIR, "ARCHIVE_2026-12-24_BAD-1.md"), "wb") as f:
+            f.write("한글".encode("cp949"))
+        code, err = p.stop()
+        assert code == 2 and "MID-1: python3" in err and "SESS-1: python3" in err, f"got {code}: {err}"
+    print("  PASS: 못 읽는 아카이브 하나 → 나머지는 묻는다")
+
+
+def test_nothing_to_ask_is_quiet():
+    done = {LEDGER: _row("SESS-1")}
+    for name, kw, stop in (
+            ("원장에 줄이 있음", {"files": done}, {}),
+            ("날짜만 다르게 붙은 같은 회차", {"files": {LEDGER: _row("2026-12-24_SESS-1")}}, {}),
+            ("이 대화가 시작하기 전에 닫음", {}, {"start": FAR_AHEAD}),
+            ("대화 시작 시각을 모름", {}, {"start": None}),
+            ("원장을 둘 곳이 없음", {"answers": "worklog_path: \"w.md\"\n"}, {}),
+            ("열린 회차", {"state": "C"}, {}),
+            ("이 대화에 나온 적 없는 회차", {}, {"talk": "다른 이야기"})):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, err = _LedgerProject(tmp, **kw).stop(**stop)
+            assert code == 0 and not err, f"{name}: got {code}: {err}"
+    print("  PASS: 물을 것이 없는 일곱 경우 → 조용하다")
+
+
+def test_ledger_question_needs_a_place_to_remember():
+    """물은 이름을 적지 못하면 묻지 않는다 — 적지 못한 채 막으면 응답마다 막힌다. 그 자리에 폴더를 두어 쓰기만 실패하게 한다."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _LedgerProject(tmp)
+        assert p.stop()[0] == 2
+        (name,) = [x for x in os.listdir(p.state) if "ledger" in x]
+        other = os.path.join(tmp, "state2")
+        os.makedirs(os.path.join(other, name))
+        code, err = p.stop(state=other)
+        assert code == 0 and "Traceback" not in err, f"got {code}: {err}"
+    print("  PASS: 물은 이름을 적지 못함 → 막지 않는다")
+
+
 # --- 횟수 파일 자리 (SEC-FIX-4-a, 2026-12-22) ---
 # 공유 임시 폴더에 세션 ID 로 지은 이름을 두면 같은 PC 의 다른 계정이 그 자리에 파일을 먼저 둘 수 있었다.
 
@@ -738,6 +887,15 @@ if __name__ == "__main__":
         test_date_first_archive_with_one_marker_blocks,
         test_unreadable_dated_archive_does_not_hide_good_one,
         test_block_message_names_the_archive_with_one_date,
+        # 원장 물음 (LEDGER-ASK-1)
+        test_closed_cycle_without_ledger_line_is_asked_once,
+        test_asked_command_writes_the_line,
+        test_cycle_passed_in_one_response_is_asked_from_its_archive,
+        test_cycle_closed_by_an_earlier_conversation_is_not_asked,
+        test_slimmed_document_is_asked_from_its_archive,
+        test_unreadable_archive_does_not_hide_the_question,
+        test_nothing_to_ask_is_quiet,
+        test_ledger_question_needs_a_place_to_remember,
         # 횟수 파일 자리 (SEC-FIX-4-a)
         test_counter_lives_in_state_dir,
         test_gate_d_counter_lives_in_state_dir,
