@@ -64,7 +64,7 @@ patrick-work-harness/
 | `commit-msg-guard.py` | 커밋 메시지 형식 검사 |
 | `docker-command-guard.py` | 잘못된 docker 명령 차단 |
 | `error-topics-guard.py` | 오류 주제 파일 동기화 |
-| `fresh-cycle-notice.py` | 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 시작 전에 한 번 멈춰 새 대화로 옮길지 묻기. 시각을 정해 연속 작업을 맡기면 묻지 않고 이어 가는 규칙을 건넨다 |
+| `fresh-cycle-notice.py` | 시각을 정해 연속 작업을 맡기면 이어 가는 규칙을 건네고, 대화가 압축된 뒤에도 다시 건넨다 |
 | `gate-a-sync-guard.py` | Gate A 승인 대기 일관성 |
 | `gate-e-sync-guard.py` | Gate E ✅ 완료 일관성, Gate D 기록 확인 |
 | `harness-feedback-sync.py` | 사용 기록 요약을 조건이 차면 SSH 로 엔진 서버에 전송(설정·받기 명령 포함) |

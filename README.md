@@ -98,7 +98,7 @@ Hooks run automatically at session start and around each Claude Code response an
 | `commit-msg-guard.py` | PreToolUse | Validates `git commit -m` messages against Korean Conventional Commits format |
 | `test-write-guard.py` | PreToolUse | During Gate D, asks before any edit to a test file — no passing by weakening tests. In a continuous run it refuses instead: nobody is there to answer |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | Autonomous-lane sessions only: asks before writing a 멈춤 path (`.claude/`, git hooks, schema, `.env*`, configured `protected_paths`); at Gate E compares the real diff with the plan, stops the session on a 멈춤 path or a file outside the plan and flags the rest, including unplanned edits to the root Layer 2 docs the Gates fill (fail-closed) |
-| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion · UserPromptSubmit · SessionStart | When `/gate-a` starts in a conversation that already finished a cycle (Gate E) and carries 100K+ tokens of context, stops once before starting: a confirmation prompt when the model starts Gate A (allow = continue here, deny = `/clear` first), a block when you typed `/gate-a` (continue with `/gate-a 이어서`); silent while an autonomous-lane approval is active. When you hand work over until a set time (「내일 오전 10시까지 계속 진행해라」), it gives Claude the continuous-run rules instead, and again after a compaction |
+| `fresh-cycle-notice.py` | UserPromptSubmit · SessionStart | When you hand work over until a set time (「내일 오전 10시까지 계속 진행해라」), it gives Claude the continuous-run rules, and again after a compaction. Projects without harness session documents get nothing |
 
 > **Design note — the harness does not block edits before Gate A approval (2026-09-23).**
 > A `claude-gate-guard.py` used to sit on PreToolUse and refuse edits while a session
@@ -468,7 +468,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `commit-msg-guard.py` | PreToolUse | `git commit -m` 메시지의 한국어 Conventional Commits 형식 검증 |
 | `test-write-guard.py` | PreToolUse | Gate D 중 시험 파일 편집 전에 확인 — 시험을 약하게 고쳐 통과시키지 못하게. 연속 작업 중에는 답할 사람이 없어 묻지 않고 거부한다 |
 | `lane-scope-guard.py` | PreToolUse · UserPromptExpansion | 자율 레인 세션에서만: 멈춤 경로(`.claude/`·git 훅·스키마·`.env*`·설정의 `protected_paths`) 쓰기 전 확인, Gate E 진입 때 실제 diff 를 계획과 대조해 멈춤 경로나 계획 밖 파일이면 세션을 멈추고 나머지는 표시 — Gate 가 채우는 맨 위 Layer 2 문서를 계획 없이 고친 것도 표시만 한다(확인할 수 없으면 막음) |
-| `fresh-cycle-notice.py` | PreToolUse · UserPromptExpansion · UserPromptSubmit · SessionStart | 앞 회차(Gate E)를 마치고 문맥이 100K 토큰 넘는 대화에서 `/gate-a` 를 부르면 시작하기 전에 한 번 멈춘다 — 모델이 시작할 때는 확인 창(허용 = 이 대화에서 계속, 거부 = `/clear` 뒤 시작), 직접 친 `/gate-a` 는 막기(`/gate-a 이어서` 로 계속). 자율 레인 승인 중에는 멈추지 않는다. 시각을 정해 작업을 맡기면(「내일 오전 10시까지 계속 진행해라」) 멈추는 대신 연속 작업 규칙을 건네고, 대화가 압축된 뒤에도 다시 건넨다 |
+| `fresh-cycle-notice.py` | UserPromptSubmit · SessionStart | 시각을 정해 작업을 맡기면(「내일 오전 10시까지 계속 진행해라」) 연속 작업 규칙을 건네고, 대화가 압축된 뒤에도 다시 건넨다. 하네스 세션 문서가 없는 프로젝트에는 아무것도 건네지 않는다 |
 
 > **설계 원칙 — 이 하네스는 Gate A 승인 전 편집을 기계로 막지 않는다 (2026-09-23).**
 > 예전에는 `claude-gate-guard.py` 가 PreToolUse 에서 Gate A 진행 중의 코드 편집을

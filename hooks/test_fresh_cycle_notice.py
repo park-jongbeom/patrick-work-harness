@@ -1,4 +1,4 @@
-"""fresh-cycle-notice.py 시험 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 시작 전에 한 번 멈춰 새 대화로 옮길지 묻는다 (FRESH-CYCLE-1·2)."""
+"""fresh-cycle-notice.py 시험 — 맡긴 연속 작업의 규칙을 건네고(CONTINUOUS-RUN-1), 큰 대화에서 부른 Gate A 는 묻지도 막지도 않는다(FRESH-CYCLE-3)."""
 
 import datetime
 import json
@@ -14,7 +14,6 @@ SCRIPT = os.path.join(HERE, "fresh-cycle-notice.py")
 sys.path.insert(0, HERE)
 
 import continuous_run  # noqa: E402
-import gate_transcript  # noqa: E402
 
 MODEL = "claude-opus-5-5"
 
@@ -33,12 +32,9 @@ def tool_ok(tid):
         {"type": "tool_result", "tool_use_id": tid, "content": "ok"}]}}
 
 
-def reply(tokens, model=MODEL, sidechain=False):
-    event = {"type": "assistant", "message": {"model": model, "content": [{"type": "text", "text": "끝"}],
-             "usage": {"input_tokens": 10, "cache_creation_input_tokens": 990, "cache_read_input_tokens": tokens - 1000}}}
-    if sidechain:
-        event["isSidechain"] = True
-    return event
+def reply(tokens):
+    return {"type": "assistant", "message": {"model": MODEL, "content": [{"type": "text", "text": "끝"}],
+            "usage": {"input_tokens": 10, "cache_creation_input_tokens": 990, "cache_read_input_tokens": tokens - 1000}}}
 
 
 def finished_cycle(tokens):
@@ -78,95 +74,21 @@ def run_hook(payload, lines, stdin_encoding="utf-8", doc=None, script=SCRIPT):
     return proc.returncode, (json.loads(out) if out else None), proc.stderr
 
 
-class TestStopsOnce(unittest.TestCase):
+class TestGateAStartsAtOnce(unittest.TestCase):
+    """옛 등록(PreToolUse · UserPromptExpansion)이 남은 PC 에서도 아무것도 내지 않고 0 으로 끝난다 (FRESH-CYCLE-3)."""
 
-    def test_typed_gate_a_after_a_large_finished_cycle_is_blocked_with_both_ways(self):
-        """직접 친 명령에는 묻기가 없다 — 막고, 이어 가는 말과 옮기는 말을 모두 보인다."""
-        rc, out, err = run_hook(TYPED_A, finished_cycle(150_000))
-        self.assertEqual((rc, err), (0, ""))
-        self.assertEqual(set(out), {"decision", "reason"})
-        self.assertEqual(out["decision"], "block")
-        self.assertTrue(out["reason"].startswith("[새대화]"))
-        for part in ("150K", "/clear", "`/gate-a 이어서`"):
-            self.assertIn(part, out["reason"])
-
-    def test_model_called_gate_a_asks(self):
-        lines = finished_cycle(150_000) + [skill_call("gate-a", "a2")]
-        rc, out, err = run_hook(MODEL_A, lines)
-        self.assertEqual((rc, err), (0, ""))
-        self.assertEqual(set(out), {"hookSpecificOutput"})
-        spec = out["hookSpecificOutput"]
-        self.assertEqual((spec["hookEventName"], spec["permissionDecision"]), ("PreToolUse", "ask"))
-        self.assertTrue(spec["permissionDecisionReason"].startswith("[새대화]"))
-        for part in ("150K", "허용", "거부", "/clear", "다시 부르지"):
-            self.assertIn(part, spec["permissionDecisionReason"])
-
-    def test_typed_with_other_arguments_is_still_blocked(self):
-        _, out, _ = run_hook({**TYPED_A, "command_args": "로그인 고치기", "prompt": "/gate-a 로그인 고치기"}, finished_cycle(150_000))
-        self.assertEqual(out["decision"], "block")
-
-    def test_korean_arguments_on_korean_windows(self):
-        """한국어 윈도 파이썬의 표준 입력은 cp949 다 — 그래도 인자의 한글을 제대로 읽는다."""
-        for args, stops in (("로그인 고치기", True), ("이어서", False), ("이어서 고치기", False)):
-            _, out, _ = run_hook({**TYPED_A, "command_args": args}, finished_cycle(150_000), stdin_encoding="cp949")
-            self.assertEqual(out is not None, stops, args)
-
-    def test_plugin_prefixed_names(self):
-        _, out, _ = run_hook({**TYPED_A, "command_name": "patrick-work-harness:gate-a"}, finished_cycle(150_000))
-        self.assertIsNotNone(out)
-        _, out, _ = run_hook({**MODEL_A, "tool_input": {"skill": "patrick-work-harness:gate-a"}}, finished_cycle(150_000))
-        self.assertIsNotNone(out)
-
-
-class TestSilent(unittest.TestCase):
-
-    def test_first_cycle_of_a_conversation(self):
-        """앞 회차(Gate E)가 없으면 문맥이 커도 알리지 않는다 — Gate A 앞의 조사는 계획의 재료다."""
-        self.assertIsNone(run_hook(TYPED_A, [typed("조사"), reply(300_000)])[1])
-        mid = [typed("<command-name>/gate-a</command-name>"), skill_call("gate-c", "c1"), tool_ok("c1"), reply(300_000)]
-        self.assertIsNone(run_hook(MODEL_A, mid + [skill_call("gate-a", "a2")])[1])
-
-    def test_typed_continue_word_passes(self):
-        """막힌 뒤 `/gate-a 이어서 …` 로 다시 치면 그대로 시작한다 — 따로 기억하는 파일이 없다."""
-        for args in ("이어서", "이어서 로그인 고치기"):
-            payload = {**TYPED_A, "command_args": args, "prompt": "/gate-a " + args}
-            self.assertIsNone(run_hook(payload, finished_cycle(150_000))[1], args)
-
-    def test_small_context(self):
-        self.assertIsNone(run_hook(TYPED_A, finished_cycle(99_000))[1])
-
-    def test_context_after_compaction_is_what_counts(self):
-        lines = finished_cycle(350_000) + [{"type": "user", "isCompactSummary": True,
-                                            "message": {"role": "user", "content": "요약"}}, reply(40_000)]
-        self.assertIsNone(run_hook(TYPED_A, lines)[1])
-
-    def test_blocked_gate_e_is_not_a_finished_cycle(self):
-        lines = [typed("<command-name>/gate-a</command-name>"), skill_call("gate-e", "e1"),
-                 {"type": "user", "message": {"role": "user", "content": [
-                     {"type": "tool_result", "tool_use_id": "e1", "is_error": True, "content": "막힘"}]}},
-                 reply(200_000)]
-        self.assertIsNone(run_hook(TYPED_A, lines)[1])
-
-    def test_autonomous_loop_with_phase_target(self):
-        """「자율 레인 승인: Phase N 까지」는 모델이 다음 사이클로 부른 gate-a 로 풀리지 않는다 — 사용자가 연속 실행을 골랐다."""
+    def test_large_finished_cycle_is_neither_asked_nor_blocked(self):
         lines = finished_cycle(150_000)
-        lines.insert(2, typed("자율 레인 승인: Phase 2 까지"))
-        lines.append(skill_call("gate-a", "a2"))
-        self.assertIsNone(run_hook(MODEL_A, lines)[1])
-
-    def test_other_gates_and_tools(self):
-        lines = finished_cycle(150_000)
-        self.assertIsNone(run_hook({**TYPED_A, "command_name": "gate-c"}, lines)[1])
-        self.assertIsNone(run_hook({**MODEL_A, "tool_input": {"skill": "gate-b"}}, lines)[1])
-        self.assertIsNone(run_hook({"hook_event_name": "PreToolUse", "tool_name": "Edit",
-                                    "tool_input": {"file_path": "a"}}, lines)[1])
+        for payload in (TYPED_A, {**TYPED_A, "command_args": "로그인 고치기"}, {**TYPED_A, "command_args": "이어서"},
+                        {**TYPED_A, "command_name": "patrick-work-harness:gate-a"}, MODEL_A,
+                        {**MODEL_A, "tool_input": {"skill": "patrick-work-harness:gate-a"}}):
+            self.assertEqual(run_hook(payload, lines), (0, None, ""), payload)
 
     def test_bad_input_and_missing_transcript(self):
-        proc = subprocess.run([sys.executable, SCRIPT], input="not json", capture_output=True, text=True)
-        self.assertEqual((proc.returncode, proc.stdout.strip()), (0, ""))
-        proc = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True,
-                              input=json.dumps({**TYPED_A, "transcript_path": "/nonexistent/t.jsonl"}))
-        self.assertEqual((proc.returncode, proc.stdout.strip(), proc.stderr), (0, "", ""))
+        for text in ("not json", "", "[]", json.dumps({**TYPED_A, "transcript_path": "/nonexistent/t.jsonl"}),
+                     json.dumps({**COMPACT, "transcript_path": "/nonexistent/t.jsonl"})):
+            proc = subprocess.run([sys.executable, SCRIPT], input=text, capture_output=True, text=True)
+            self.assertEqual((proc.returncode, proc.stdout, proc.stderr), (0, "", ""), text)
 
 
 ASK = "내일 오전 10시까지는 멈추지 말고 계속 진행해라"
@@ -181,7 +103,7 @@ def doc(hours=1):
 
 
 class TestContinuousRun(unittest.TestCase):
-    """시각을 정해 연속 작업을 맡기면 묻는 대신 이어 가는 규칙을 건넨다 (CONTINUOUS-RUN-1)."""
+    """시각을 정해 연속 작업을 맡기면 이어 가는 규칙을 건넨다 (CONTINUOUS-RUN-1)."""
 
     def rules(self, payload, lines=(), **kw):
         proc = run_raw(payload, list(lines), **kw)
@@ -211,15 +133,14 @@ class TestContinuousRun(unittest.TestCase):
             self.assertEqual(self.rules({**COMPACT, "source": source}, [typed(ASK)], doc=doc()), "", source)
 
     def test_gate_a_starts_the_next_cycle_without_asking(self):
-        """앞 회차를 마친 큰 대화라도 맡은 동안에는 확인 창을 띄우지 않는다 — 답할 사람이 없다."""
+        """맡은 대화든 아니든, 맡긴 시각이 지났든 다음 회차의 Gate A 앞에 확인 창이 없다."""
         handed = [typed(ASK)] + finished_cycle(150_000) + [skill_call("gate-a", "a2")]
         self.assertIsNone(run_hook(MODEL_A, handed, doc=doc())[1])
         for lines, text in ((handed, doc(hours=-3)), (handed, "# 문서\n"), (handed[1:], doc())):
-            out = run_hook(MODEL_A, lines, doc=text)[1]
-            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
+            self.assertIsNone(run_hook(MODEL_A, lines, doc=text)[1])
 
     def test_broken_rules_module_never_blocks_a_prompt(self):
-        """규칙 모듈이 없거나 깨져도 입력은 막히지 않고(종료 코드 0), 새 대화 확인은 그대로 묻는다."""
+        """규칙 모듈이 없거나 깨져도 입력도 Gate A 도 막히지 않는다(종료 코드 0)."""
         with tempfile.TemporaryDirectory() as d:
             for name in ("fresh-cycle-notice.py", "gate_transcript.py"):
                 shutil.copy(os.path.join(HERE, name), d)
@@ -229,32 +150,7 @@ class TestContinuousRun(unittest.TestCase):
                     with open(os.path.join(d, "continuous_run.py"), "w", encoding="utf-8") as f:
                         f.write(broken)
                 self.assertEqual(self.rules(PROMPT, doc=doc(), script=script), "")
-                out = run_hook(MODEL_A, [typed(ASK)] + finished_cycle(150_000), doc=doc(), script=script)[1]
-                self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "ask")
-
-
-class TestContextTokens(unittest.TestCase):
-
-    def tokens(self, lines, **kw):
-        with tempfile.TemporaryDirectory() as d:
-            return gate_transcript.context_tokens(write(lines, d), **kw)
-
-    def test_last_main_reply_sum(self):
-        self.assertEqual(self.tokens([reply(50_000), reply(120_000)]), 120_000)
-
-    def test_sidechain_and_synthetic_replies_are_skipped(self):
-        self.assertEqual(self.tokens([reply(80_000), reply(5_000, sidechain=True), reply(1_000, model="<synthetic>")]),
-                         80_000)
-
-    def test_reads_only_the_tail(self):
-        """끝부분만 읽는다 — 잘린 첫 줄은 버리고, 끝부분에 응답이 없으면 None."""
-        filler = [typed("x" * 2000) for _ in range(20)]
-        self.assertEqual(self.tokens([reply(70_000)] + filler + [reply(90_000)], tail_bytes=5000), 90_000)
-        self.assertIsNone(self.tokens([reply(70_000)] + filler, tail_bytes=5000))
-
-    def test_missing(self):
-        self.assertIsNone(gate_transcript.context_tokens(None))
-        self.assertIsNone(gate_transcript.context_tokens("/nonexistent/t.jsonl"))
+                self.assertIsNone(run_hook(MODEL_A, [typed(ASK)] + finished_cycle(150_000), doc=doc(), script=script)[1])
 
 
 if __name__ == "__main__":

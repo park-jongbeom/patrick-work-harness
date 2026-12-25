@@ -597,19 +597,11 @@ NEW_HOOKS = {
             "matcher": "Skill",
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/lane-scope-guard.py"}]
         },
-        # 새 회차는 새 대화에서 — 앞 회차를 마친 큰 대화에서 Gate A 를 부르면 한 줄로 알린다(막지 않는다, 2026-12-08)
-        {
-            "matcher": "Skill",
-            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
-        },
     ],
     # 사용자가 /gate-e 등을 직접 입력하면 PreToolUse 를 거치지 않는다 — 레인 가드의 같은 검사를 이 경로에도 건다
     "UserPromptExpansion": [
         {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/lane-scope-guard.py"}]
-        },
-        {
-            "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
         },
     ],
     "PostToolUse": [
@@ -682,7 +674,15 @@ registered = 0
 # 사용자 훅은 사용자 것이다.
 retired_scripts = {f"{hooks_dir}/{name}" for name in retired_names.split()}
 
-def is_retired(hook):
+# 훅은 남고 자리만 빠진 등록 (2026-12-25, FRESH-CYCLE-3). 남아도 훅이 조용히 끝나지만 스킬 호출마다 python 이 한 번 헛돈다.
+# 「인터프리터 + 이 스크립트」뿐인 명령만 지운다 — 사용자가 뒤에 자기 명령을 이어 붙였으면 그대로 둔다.
+UNWIRED = {("PreToolUse", "fresh-cycle-notice.py"), ("UserPromptExpansion", "fresh-cycle-notice.py")}
+ALONE = re.compile(r"""(?:[\w./:-]+\s+){1,2}["']?""" + re.escape(plain(hooks_dir)) + r"""/[\w-]+\.py["']?\s*""")
+
+def is_retired(event, hook):
+    command = hook.get("command")
+    if (event, our_script(command)) in UNWIRED and ALONE.fullmatch(plain(command)):
+        return True
     parts = str(hook.get("command", "")).split()
     return bool(parts) and parts[-1].strip('"') in retired_scripts
 
@@ -698,7 +698,7 @@ changed = False
 for event in list(hooks):
     kept = []
     for entry in hooks[event]:
-        left = [h for h in entry.get("hooks", []) if not is_retired(h)]
+        left = [h for h in entry.get("hooks", []) if not is_retired(event, h)]
         removed = len(entry.get("hooks", [])) - len(left)
         if removed:
             changed = True
