@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **밖에서 읽는 문서는 새 검토자가 확인** (`skills/gate-b/CHECKLIST.md`, `skills/SKILL_DETAIL.md`) — 안내문 · 점검표 · 시연 순서 · 보고서처럼 대화 밖의 사람이 읽거나 따라 하는 문서에 점검 두 개가 는다. 「적힌 대로 하면 되나」는 문서를 처음부터 따라 하며 빠진 단계와 다른 단추 이름을 찾고, 「조건과 예외가 남았나」는 줄여 쓴 문장을 원문과 맞댄다. 문서를 쓰지 않은 검토자가 보고, 고친 뒤에는 바뀐 줄만 최대 두 번 다시 본다.
+
+### Changed
+
+- **문서 검증 스킬을 저절로 부르지 않음** (`hooks/companion_skills.py`) — 이름이 `doc-verification` 인 스킬이 설치돼 있어도 Gate 가 부르지 않는다. 자기 문서 스킬을 부르려면 `.claude/harness-answers.yml` 의 `companion_skills` 에 `docs` 로 적는다.
+
 ## [2.13.0] - 2026-12-25
 
 ### Added

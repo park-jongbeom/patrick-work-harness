@@ -145,10 +145,10 @@ class TestUnreadable(ProjectCase):
 class TestFillCompanions(ProjectCase):
     """블록에서 빠진 「보조 스킬 —」 줄을 문서에 넣는다 — 한 제품 프로젝트의 계획 검증 41회차 중 37회차에서 빠졌다(COMPANION-LINE-1)."""
 
-    SKILLS = ("systematic-debugging", "web-design-guidelines", "webapp-testing", "doc-verification")
+    SKILLS = ("systematic-debugging", "web-design-guidelines", "webapp-testing", "our-doc-check")
     COMMON = "systematic-debugging(Gate D 2-B 진전 없음)"
     WEB = "web-design-guidelines(Gate D W5), webapp-testing(Gate D W1·W2)"
-    DOCS = "doc-verification(Gate D DOC1·DOC3)"
+    DOCS = "our-doc-check(Gate D docs)"
 
     def setUp(self):
         super().setUp()
@@ -221,9 +221,10 @@ class TestFillCompanions(ProjectCase):
 
     def test_a_name_inside_a_sentence_or_a_reason_is_not_taken_out(self):
         """「없음. web 은 더하지 않음 — …」처럼 뺀 것이 없다는 글이 실제 세션 문서에 있다(코드 리뷰)."""
+        self.answers('companion_skills:\n  docs: ["our-doc-check"]\n')
         full = f"보조 스킬 — {self.COMMON}, {self.DOCS}"
-        for own in ("- 뺀 영역: 없음. docs 는 그대로 둔다 — 이유", "- 뺀 영역: web — 화면이 없다, docs", "- 뺀 보조 스킬: 없음 — doc-verification 은 쓴다",
-                    "- 뺀 보조 스킬: webapp-testing, doc-verification 은 남긴다"):
+        for own in ("- 뺀 영역: 없음. docs 는 그대로 둔다 — 이유", "- 뺀 영역: web — 화면이 없다, docs", "- 뺀 보조 스킬: 없음 — our-doc-check 은 쓴다",
+                    "- 뺀 보조 스킬: webapp-testing, our-doc-check 은 남긴다"):
             with self.subTest(own):
                 self.assertEqual(self.fill(self.doc(f"- 영역 — docs: README.md\n{own}\n", ("C1",), ("README.md",)))[0], [full])
 
@@ -237,6 +238,7 @@ class TestFillCompanions(ProjectCase):
         self.assertEqual(got, [f"보조 스킬 — {self.COMMON}, {self.WEB}"])      # 더한 web 은 켠 항목이 없어도, 뺀 docs·db 는 둘 다
 
     def test_areas_come_from_paths_and_from_the_rows_that_are_on(self):
+        self.answers('companion_skills:\n  docs: ["our-doc-check"]\n')
         docs, both = f"보조 스킬 — {self.COMMON}, {self.DOCS}", f"보조 스킬 — {self.COMMON}, {self.WEB}, {self.DOCS}"
         for name, ids, areas, want in (
                 ("경로로 맞은 영역은 켠 항목이 없어도", ("C1",), "- 영역 — docs: README.md\n", docs),

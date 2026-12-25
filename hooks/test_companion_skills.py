@@ -62,10 +62,17 @@ class TestLines(Case):
         self.assertEqual(c.lines(["web", "docs"], self.project), [])
 
     def test_only_the_areas_the_plan_touches(self):
-        for name in ("web-design-guidelines", "doc-verification", "gha-security-review"):
+        for name in ("web-design-guidelines", "supabase-postgres-best-practices", "gha-security-review"):
             self.user_skill(name)
-        self.assertEqual(c.lines(["web", "docs"], self.project),
-                         ["보조 스킬 — web-design-guidelines(Gate D W5), doc-verification(Gate D DOC1·DOC3)"])
+        self.assertEqual(c.lines(["web", "db"], self.project),
+                         ["보조 스킬 — web-design-guidelines(Gate D W5), supabase-postgres-best-practices(Gate C PostgreSQL 스키마·질의)"])
+
+    def test_document_skill_is_called_only_when_the_project_names_it(self):
+        """설치만 돼 있으면 잇지 않는다(DOC-READER-1) — 프로젝트가 적으면 그대로 부른다."""
+        self.user_skill("doc-verification")
+        self.assertEqual(c.lines(["docs"], self.project), [])
+        self.assertEqual(c.lines(["docs"], self.project, {"docs": ["doc-verification(Gate D DOC1)"]}),
+                         ["보조 스킬 — doc-verification(Gate D DOC1)"])
 
     def test_folder_name_is_the_name_not_the_frontmatter(self):
         self.user_skill("react-best-practices")
@@ -84,9 +91,9 @@ class TestLines(Case):
 
     def test_byte_order_mark_does_not_hide_the_head_or_the_settings(self):
         """Windows 편집기·PowerShell 이 앞에 붙이는 BOM — 머리말도 설정도 못 읽은 채 지나가면 안 된다."""
-        self.write(self.config, "skills", "doc-verification", "SKILL.md",
+        self.write(self.config, "skills", "web-design-guidelines", "SKILL.md",
                    text="\ufeff---\nname: x\ndisable-model-invocation: true\n---\n")
-        self.assertEqual(c.lines(["docs"], self.project), [])
+        self.assertEqual(c.lines(["web"], self.project), [])
         self.write(self.config, "settings.json", text='\ufeff{"enabledPlugins": {"a@b": true}}')
         self.assertEqual(c._json(os.path.join(self.config, "settings.json")), {"enabledPlugins": {"a@b": True}})
 

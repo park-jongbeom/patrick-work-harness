@@ -16,7 +16,6 @@ Not loaded with any skill. `hooks/companion_skills.py` holds the same names (eng
 | web | `webapp-testing` | `anthropics/skills` `skills/webapp-testing` (21만) | 서버를 띄우고 Playwright 로 화면을 돌린다(Python Playwright 필요) | Gate D W1·W2 | Apache-2.0 | `c82f95b` |
 | db | `supabase-postgres-best-practices` | `supabase/agent-skills` `skills/supabase-postgres-best-practices` (3천) | PostgreSQL 색인·잠금·RLS·스키마 규칙 | Gate C, 스키마나 질의를 쓰기 전 | MIT | `c9be0e9` |
 | deploy | `gha-security-review` | `getsentry/skills` `skills/gha-security-review` (1천) | GitHub Actions 를 실제 공격 경로가 있는 것만 짚는다 | Gate D I4 | Apache-2.0 | `c6bfe45` |
-| docs | `doc-verification` | 공개 배포 없음 — 이 이름으로 자기 스킬을 두면 알아본다 | 남에게 줄 문서의 사실·숫자 검증 | Gate D DOC1·DOC3 | — | — |
 
 다른 스킬을 쓰거나 한 영역을 끄려면 프로젝트의 `.claude/harness-answers.yml` 에 적는다. 적은 영역은 위 표 대신 그 목록을 쓴다.
 부르는 때는 이름 뒤 괄호에 적는다 — 코드를 쓰기 전에 볼 규칙이면 `Gate C …`, 점검이면 `Gate D` 와 점검표의 행 ID. 적지 않으면 Gate D 가 그
@@ -63,5 +62,6 @@ tmp=$(mktemp -d) && git clone -q https://github.com/vercel-labs/agent-skills "$t
 | `variant-analysis`·`property-based-testing` (Trail of Bits) | 좋은 스킬이지만 기록에 근거가 없다. 사람 지적 106건 중 가까운 것은 사용처를 놓친 5건이고 C1 이 맡는다 |
 | `claude-security` (Anthropic)·`security-audit` (Cloudflare, 9만) | 저장소 전체를 보는 점검이라 회차마다 부르지 않는다. 출시 전에 사람이 부른다(`/audit` 이 한 줄로 권한다) |
 | `frontend-design` (Anthropic) 같은 디자인 스킬 | 디자인 방향은 계획 전에 정한다. Gate C 에서 부르면 계획 밖 변경이 된다 — 새 화면이면 `/gate-a` 앞에서 부른다 |
+| `doc-verification` (개인 스킬) | 2026-12-21 에 이었다가 2026-12-25 에 뺐다 — 이어진 10회차에서 문서를 고치게 한 지적이 1건 이하였다. 그 스킬에서 쓸모가 확인된 것(새 검토자, 바뀐 줄만 다시 보기, 횟수 상한)은 점검표의 DOC 행과 `SKILL_DETAIL.md §Deliverable Document Checks` 에 옮겼다. 자기 문서 스킬을 부르려면 `companion_skills` 의 `docs` 에 적는다 |
 | `skill-creator` (Anthropic)·`skill-scanner` (Sentry) | 스킬을 만들거나 설치 전에 살필 때 사람이 부른다 |
 | Google·Microsoft·AWS·Stripe·Expo·Flutter 스킬 | 그 제품을 쓰는 프로젝트에만 맞는다. 필요하면 `companion_skills` 에 적는다 |

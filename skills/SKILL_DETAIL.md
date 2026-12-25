@@ -246,7 +246,26 @@ to Gate C and Gate D. The skills it knows, where they come from and how to insta
 ## §Deliverable Document Checks (Gate D — a document someone else will read)
 
 For a session that changes a document with a reader outside this conversation — a plan for sign-off, a report, shared
-slides (md/html). Session documents (`CURRENT_SESSION.md`, plans, WORKLOG) are not deliverables.
+slides (md/html), a guide or checklist someone follows. Session documents (`CURRENT_SESSION.md`, plans, WORKLOG) are not deliverables.
+
+**New reader (DOC5·DOC6)** — the writer reads what they meant, not what is written. When either row is on:
+
+1. Finish all edits and the machine checks below first, then copy the documents outside the repository. Start **one** Agent that did not write
+   the document (two only when the documents rest on different sources). Give it: the document paths, a plain list of where the originals are
+   (source text, screens, code), the 항목 and 「Gate D 검증」 cells of the rows — not 「계획의 답」, your own answers or an earlier report — and this order:
+   change nothing; follow the document from the first line as its reader would; run a step that changes, sends or deletes something only in
+   a local or test environment, otherwise check it against the code and list it as not run; check every sentence, not a sample; report `[중]`
+   (a reader would do or decide the wrong thing: wrong fact, lost condition, missing step) and `[하]`, each with the sentence, the original's
+   `file:line` and replacement wording; end with what was not checked.
+2. Apply a finding only after you found the line it rests on. Change that sentence only, then `grep` the same claim in the other documents: fix
+   those the plan lists, report the rest as FIX-B — a fix is where the next defect comes from.
+3. After the fixes, rebuild derived files and run the machine checks again. A `[중]` was fixed → a new reader checks **only the fixed lines**: give it the
+   diff against the copy from step 1 (not `git diff` — that shows the whole session's edits, and nothing for a new file), and take a new copy
+   before the next fix. At most two such re-checks; stop at the first one with no `[중]`. `[중]` left after the second → list it in the Gate D
+   summary for the user, the row is 실패.
+4. Evidence in the row: `새 검토자 N회 · [중] a → b · [하] c`. No Agent available → 검증 못 함, never a pass by the writer's own reading.
+
+**Machine checks**
 
 - If a document-verification skill with check scripts is installed (`~/.claude/skills/doc-verification/scripts/`, standard
   library only), put them in the Gate D test plan as the execution command instead of writing `grep` checks again in each
@@ -258,12 +277,16 @@ slides (md/html). Session documents (`CURRENT_SESSION.md`, plans, WORKLOG) are n
     in the HTML, heading·link·figure·list counts. Strip what the project's converter adds (table of contents, footer)
     with `--html-strip`, or every run reports it.
   - `quote_check.py <document> --source <copy of the original>` — quoted passages against the source text (UTF-8 files).
-- Options and known misses are in that skill's `SKILL.md`. A pass means "not found in the shapes these scripts check",
-  not "clean" — the reading review of the document stays.
+- This uses the scripts only; the Gates do not call that skill (DOC-READER-1). Options and known misses are in its `SKILL.md`. A pass
+  means "not found in the shapes these scripts check", not "clean" — the DOC rows stay.
 - Not installed → `grep`/`ls` as before.
 
 > Why (2026-11-13 — a user project's sessions): document sessions closed through Gate D rebuilt the same three checks by
 > hand each time — export `grep`, md↔html counts, a one-off quote-matching script.
+>
+> Why the new reader (2026-12-25, DOC-READER-1): in three cycles of one product, readers who had not written the documents returned 93 findings the
+> Gate rows had missed — 43 lost conditions or exceptions, 39 where following the text did not match the screen or the code, 11 other. No DOC row was on in
+> those cycles, and DOC1 was the writer checking their own text. Fixing 35 of them left 12 more, and fixing those left 1.
 
 ## §Layer 2 Documents (if `--docs=full` was used at `/init`)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """설치된 외부 스킬 가운데 계획의 영역에 맞는 것을 고른다 — `gate_areas.py` 가 「보조 스킬 —」 한 줄로 찍는다 (COMPANION-SKILL-1, 2026-12-21).
 
-왜: 점검표에 「문서 행은 문서 검증 스킬이 있으면 그걸로 돌린다」고 적어 두었지만 Gate D 는 점검표가 아니라 세션 문서를 읽어,
+왜: 점검표에 「문서 행은 문서 검증 스킬이 있으면 그걸로 돌린다」고 적어 두었을 때(그 스킬은 2026-12-25 에 목록에서 뺐다 — DOC-READER-1) Gate D 는 점검표가 아니라 세션 문서를 읽어,
 문서 행을 켠 회차 6개에서 그 스킬을 한 번도 부르지 않았다. Gate B 블록에 이 줄이 있어야 Gate C·D 가 스킬을 부른다. 모델이 옮겨 적지
 않은 줄은 `gate_b_trigger.py` 가 블록에 넣는다(COMPANION-LINE-1 — 한 제품 프로젝트의 41회차 중 37회차에서 빠졌다).
 설치하지 않은 스킬은 말하지 않는다 — 권하는 줄이 매 회차 나오면 읽지 않게 된다.
@@ -32,7 +32,6 @@ KNOWN = (
     (("webapp-testing",), "web", "Gate D W1·W2"),
     (("supabase-postgres-best-practices",), "db", "Gate C PostgreSQL 스키마·질의"),
     (("gha-security-review",), "deploy", "Gate D I4"),
-    (("doc-verification",), "docs", "Gate D DOC1·DOC3"),
 )
 
 
