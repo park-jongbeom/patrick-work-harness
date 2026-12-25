@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-25
+
 ### Changed
 
 - **「Gate E 진행」 한 번으로 커밋까지** (`skills/gate-e/SKILL.md`, `skills/gate-d/SKILL.md`, `skills/gate-c/SKILL.md`, `skills/commit-up/SKILL.md`, `skills/doc-cleanup/SKILL.md`, `hooks/continuous_run.py`) — Gate E 가 끝날 때마다 멈추고 「커밋하고 정리해라」를 기다렸다. 개발 서버의 제품 프로젝트 기록에서 그렇게 멈춘 271번 중 261번의 답이 커밋 지시였다. 이제 Gate E 가 기록에 이어 문서 정리 · (차례면) 방향 점검 · 로컬 커밋까지 하고 한 번에 보고한다. push 는 전처럼 따로 말할 때만 한다. 커밋 앞에서 멈추는 때: 「C~E 일괄」 · 「D~E 일괄」의 끝, 검토 카드에 「지적」으로 답한 때, Gate D 기록이 없는 때, 차례가 된 방향 점검이 FAIL 로 끝난 때, 「Gate E 만」이나 「커밋은 하지 마라」고 한 때, 프로젝트의 `CLAUDE.md` 가 커밋은 시킬 때만 하라고 한 때. 스킬만 바뀌었으므로 프로젝트에 복사한 스킬은 `/harness-update` 뒤에 바뀐다
