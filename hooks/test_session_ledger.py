@@ -116,7 +116,7 @@ class TestAppend(LedgerCase):
         self.assertIsNone(r["self_debug"])
         self.assertIn("Gate D 표지 없음", " ".join(r["flags"]))
 
-    GATE_B = ("## Gate B — 계획 검증\n\n### 검증 항목\n| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n"
+    GATE_B = ("## Gate B — 계획 검증\n\n### 검증 영역\n- 영역 — docs: README.md (기본 경로)\n\n### 검증 항목\n| ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |\n|---|---|---|---|---|\n"
               + "".join(f"| {i} | a | b | c | — |\n" for i in ("C1", "C2", "C3", "C4", "C8")) + "\n### 되돌리기 판정\n")
 
     def test_unfinished_plan_verification_is_flagged(self):

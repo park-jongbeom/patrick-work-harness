@@ -857,7 +857,11 @@ _DOCUMENT_FILES = (".md", ".html", ".txt", ".pdf", ".docx", ".pptx", ".xlsx", ".
 _REVIEW_RECORD = re.compile(r"^[ \t]*[-*][ \t]+\*\*[^*\n]*새 문맥 검토[^*\n]*\*\*[ \t]*[:：]?[ \t]*[^\s:：]", re.MULTILINE)
 #: 판정기(`gate_b_trigger.py`)의 출력 꼴. 같은 절의 검토 기록이나 덧붙인 글을 판정으로 읽지 않는다.
 _UNDO_VERDICT = re.compile(r"^\W*(미발동|발동|판정 불가)[ \t*`]*(?:[—–:(-]|$)")
+#: 영역 판정이 아닌 줄 — 스크립트가 넣는 「보조 스킬 —」 줄만 있는 절이 채워진 것처럼 보였다(AREA-GAP-NOTICE-1).
+#: 「판정 불가 —」는 계획을 쓰기 전에 돌린 판정기의 출력이다.
+_NOT_AREA = re.compile(r"^\W*(?:(?:뺀 |더한 )?보조 스킬|companion_skills|판정 불가)")
 _NO_UNDO, _NO_REVIEW, _NO_ROWS = "되돌리기 판정 없음", "새 문맥 검토 기록 없음", "늘 켜는 항목 빠짐"
+_NO_AREA = "영역 판정 없음"
 _UNDECIDED, _NO_TABLE = "새 문맥 검토를 켤지 정하지 않음", "검증 항목 표를 읽지 못함"
 
 
@@ -870,6 +874,13 @@ def _written_verdict(block):
                 if m:
                     return m.group(1)
     return ""
+
+
+def _area_judged(block):
+    """`### 검증 영역` 절에 영역을 말하는 줄이 하나라도 있나. 손으로 적은 꼴도 친다 — 판정기의 출력 꼴만 받지 않는다."""
+    return any(re.search(r"\w", line) and not _NOT_AREA.match(line)
+               for title, body in _sections(block) if title.startswith("검증 영역")
+               for line in body.splitlines())
 
 
 def gate_b_gaps(content):
@@ -887,6 +898,8 @@ def gate_b_gaps(content):
         block, plan = verify_block(content), _plan_block(content)
         if not CHECKS_SECTION.search(block):
             return []
+        if not _area_judged(block):
+            gaps.append(_NO_AREA)
         written = _written_verdict(block)
         if not written:
             gaps.append(_NO_UNDO)
@@ -939,6 +952,9 @@ def gate_b_gap_notice(gaps, closing=False):
         return any(g.startswith(heads) for g in gaps)
 
     failed = has("계획 검증을 확인하지 못함")
+    if has(_NO_AREA):
+        lines.append(f'- python3 "{here}/gate_areas.py" CURRENT_SESSION.md — 나온 줄을 `### 검증 영역` 아래에 적는다(「보조 스킬 —」 줄이 '
+                     "이미 있으면 새 줄로 바꾼다). 그 영역의 점검 항목 가운데 조건이 맞는 것을 표에 더하고, 뺄 영역은 이유를 적는다")
     if has(_NO_TABLE):
         lines.append("- `### 검증 항목` 표를 gate-b 스킬의 점검표(`CHECKLIST.md`)로 채운다")
     if has(_NO_ROWS):

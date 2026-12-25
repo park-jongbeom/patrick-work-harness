@@ -615,6 +615,10 @@ _VERIFY_DOC = """# 현재 세션 상태
 
 ## Gate B — 계획 검증 (2026-12-18)
 
+### 검증 영역
+
+- 영역 — docs: README.md (기본 경로)
+
 ### 검증 항목
 | ID | 항목 | 계획의 답 | Gate D 검증 | 검토자 |
 |---|---|---|---|---|
@@ -730,6 +734,37 @@ class TestGateBGaps(unittest.TestCase):
     def test_complete_block_has_no_gaps(self):
         self.assertEqual(self.gaps(_FULL_DOC), [])
         self.assertEqual(self.gaps(_FULL_DOC.replace(_UNDO_LINE, _UNDO_LINE[2:])), [], "글머리 없이 적은 판정")
+
+    AREA_LINE = "- 영역 — docs: README.md (기본 경로)\n"
+
+    def test_area_section_without_an_area(self):
+        """보조 스킬 줄만 있는 절이 채워진 것처럼 보여 25회차가 조용히 끝났다 (AREA-GAP-NOTICE-1)."""
+        companion = "- 보조 스킬 — systematic-debugging(Gate D 2-B 진전 없음)\n"
+        for body in ("", "-\n", companion, companion[2:], "- **보조 스킬** — 없음\n", companion + "- 뺀 보조 스킬: hallmark — 화면 없음\n",
+                     "- 보조 스킬 확인 못 함 — ImportError: x\n", "- companion_skills 의 모르는 영역 이름 — app\n",
+                     "- 판정 불가 — 변경 파일 목록을 읽지 못함\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self.gaps(_FULL_DOC.replace(self.AREA_LINE, body)), ["영역 판정 없음"])
+        self.assertEqual(self.gaps(_FULL_DOC.replace("### 검증 영역\n\n" + self.AREA_LINE, "")), ["영역 판정 없음"], "절이 없는 꼴")
+
+    def test_any_written_area_counts(self):
+        """손으로 적은 꼴도 판정이다 — 판정기의 출력 꼴만 받으면 잘 적은 문서에 매번 알린다."""
+        for body in ("- 영역 — 없음 (선언)\n", "- docs: README.md\n", "web · api\n", "- **영역**: web\n",
+                     "- 보조 스킬 — hallmark(Gate C)\n- 더한 영역: web — 화면 글을 바꾼다\n"):
+            with self.subTest(body=body):
+                self.assertEqual(self.gaps(_FULL_DOC.replace(self.AREA_LINE, body)), [])
+
+    def test_area_of_an_earlier_block_does_not_count(self):
+        doc = _FULL_DOC.replace("### 검증 영역\n\n" + self.AREA_LINE, "").replace(
+            "## Gate B", "## Gate B — 이해도 게이트\n\n### 검증 영역\n\n" + self.AREA_LINE + "\n## Gate B", 1)
+        self.assertEqual(self.gaps(doc), ["영역 판정 없음"])
+
+    def test_missing_area_is_said_first(self):
+        """영역을 정하면 켜지는 항목이 달라지고, 그것이 뒤의 검토 조건을 바꾼다."""
+        doc = _FULL_DOC.replace(self.AREA_LINE, "").replace(_UNDO_LINE, "")
+        self.assertEqual(self.gaps(doc), ["영역 판정 없음", "되돌리기 판정 없음"])
+        notice = sdp.gate_b_gap_notice(self.gaps(doc))
+        self.assertLess(notice.index("gate_areas.py"), notice.index("gate_b_trigger.py"))
 
     def test_heading_only_verdict(self):
         """실제로 빠진 꼴 — 생성 스크립트가 `### 되돌리기 판정` 제목만 찍었다."""
@@ -851,6 +886,11 @@ class TestGateBGaps(unittest.TestCase):
         self.assertEqual([os.path.basename(p) for p in paths], ["gate_b_trigger.py", "fresh_review.py"])
         self.assertTrue(all(os.path.isfile(p) for p in paths), "찍은 명령은 그대로 돌아야 한다")
         self.assertNotIn("행으로 더한다", verdict)
+        area = sdp.gate_b_gap_notice(["영역 판정 없음"])
+        paths = re.findall(r'python3 "([^"]+)" CURRENT_SESSION\.md', area)
+        self.assertEqual([os.path.basename(p) for p in paths], ["gate_areas.py"])
+        self.assertTrue(os.path.isfile(paths[0]))
+        self.assertIn("점검 항목", area)
         rows = sdp.gate_b_gap_notice(["늘 켜는 항목 빠짐(C3)"])
         self.assertNotIn("python3", rows)
         self.assertIn("행으로 더한다", rows)
