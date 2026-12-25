@@ -324,7 +324,9 @@ Adjustment basis: average added lines per session × allowed session count.
 
 ## Final output
 
-After completing the entire doc-cleanup procedure, output the block below at the **very end** of the response.
+Called by `/commit-up` → print neither the result table above nor this block: go back to `/commit-up`, whose 「문서 정리」 line carries the line counts, and add only what needs the user (candidates waiting for approval).
+
+Called on its own → output the block below at the **very end** of the response.
 
 ```
 ---

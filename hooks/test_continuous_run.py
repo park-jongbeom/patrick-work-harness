@@ -183,6 +183,12 @@ class TestRules(unittest.TestCase):
         self.assertRegex(rules, r"비밀값\([^)]*\)이 든 파일은 .*커밋하거나 push 하지 않는다")
         self.assertRegex(rules, r"「멈춰」.*`\*\*연속 실행\*\*` 줄부터 지우고")
 
+    def test_commit_up_is_not_called_twice(self):
+        """`/gate-e` 가 스스로 `/commit-up` 까지 하므로, 규칙이 또 부르게 하면 한 회차에 두 번 돈다 (CLOSE-COMMIT-1)."""
+        rule2 = next(ln for ln in continuous_run.RULES.splitlines() if ln.startswith("2. "))
+        self.assertRegex(rule2, r"`/gate-e` 가 `/commit-up` 까지 했으면 다시 부르지 않는다")
+        self.assertIn("커밋 앞에서 멈췄으면 그 까닭", rule2)
+
     def test_the_line_it_teaches_is_the_line_it_reads(self):
         """규칙이 적으라는 줄에 시각만 넣으면 그대로 읽힌다."""
         line = next(ln.strip().strip("`") for ln in continuous_run.RULES.splitlines() if "> **연속 실행**" in ln)

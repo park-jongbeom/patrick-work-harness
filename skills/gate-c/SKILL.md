@@ -55,6 +55,7 @@ The single definition of the batch phrases (gate-d and gate-e only point here).
   more than one repository, or a change that tests cannot verify — keep the Gate D stop and tell the user why. When unsure, keep it.
 - **Stop inside a batch**: any Step 4 stop above; and if Gate D ends with a FIX-B/DEP item, a non-converging loop or a build failure,
   STOP there and report — do not run Gate E on a failing verification.
+- **Ends before the commit**: the user has not seen Gate D's result, so Gate E does not go on to `/commit-up` (`gate-e/SKILL.md` Step 6).
 - **Record**: add `> 일괄 실행: C~E (승인 문구: 「…」)` (or `D~E`) at the top of each Gate block written during the batch.
 
 ## Autonomous lane (자율 레인)
@@ -65,6 +66,7 @@ holds the scope; this section holds the procedure. It runs like a C~E batch (abo
 - **Gate B already ran** before the approval. A new plan inside the loop gets its own Gate B; a 올림 or a changed file list after its review is a 막힘.
   Gate C → Gate D → Gate E with no human STOP until the review card in Gate E (`gate-e/SKILL.md` step 0) —
   with a target Phase, until the loop ends (`SKILL_DETAIL.md §Lane Loop`). Gate D is never skipped.
+- **Commits**: 「카드 승인」 lets Gate E go on to the commit; a loop commits in its own order.
 - **One prohibition**: do not edit a test file, an acceptance command, CI config or anything under `.claude/` to make a check pass —
   a check you cannot pass is a 막힘, not something to fix.
 - **One retry.** In Gate D's loop (2-B) the upper bound is one retry, not ~3. Still failing after one fix → stop.

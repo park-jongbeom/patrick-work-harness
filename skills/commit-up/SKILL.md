@@ -1,6 +1,6 @@
 ---
 name: commit-up
-description: "Closes finished work in one request: slims over-threshold session documents, runs the audit only when it is due, then commits work and records by explicit path and reports — never pushes. Use on '/commit-up', '커밋하고 정리해라', '커밋하고 정리', '커밋 정리', or when asked to commit and wrap up after Gate E. Not for a plain mid-work commit request."
+description: "Closes finished work in one request: slims over-threshold session documents, runs the audit only when it is due, then commits work and records by explicit path and reports — never pushes. Gate E calls it as its last step. Use on '/commit-up', '커밋하고 정리해라', '커밋하고 정리', '커밋 정리', or when asked to commit and wrap up after Gate E. Not for a plain mid-work commit request."
 effort: low
 ---
 
@@ -12,7 +12,7 @@ One request closes the work: documents → audit check → commits → report.
 
 ## Step 0. What is being closed
 
-- Run `git status --short` in each repository this work touched. Nothing to commit anywhere → say so and stop.
+- Run `git status --short` in each repository this work touched. Nothing to commit anywhere → say so and stop. Not a git repository → do Steps 1~2 and say that there is no commit.
 - Read `> **현재 상태**` in `${CURRENT_SESSION_FILE}`. If a Gate A~D is still open (not `✅E`, not 「세션 없음」), say which one and ask whether to finish Gate E first — do not close a half-done cycle silently. Work done outside a Gate cycle (a report, a harness update) closes here without Gate E.
 
 ## Step 1. Documents
@@ -25,6 +25,7 @@ One request closes the work: documents → audit check → commits → report.
 
 - Due = `sessions_since_audit ≥ 3` in the `${SESSION_INDEX_FILE}` YAML, or `last_audit_date` absent, or Gate E recommended the audit in this conversation and it has not run since.
 - Due → invoke the `audit` skill through the Skill tool. Not due → do not run it.
+- The audit ends in a FAIL → stop before Step 3 and say what failed and what you propose; the user decides whether to commit as is. A WARN does not stop. In a continuous run write the FAIL under 「남긴 일」 and go on.
 - Either way the final block states the decision (「실행」 or 「건너뜀 — N/3」). A silent skip reads as "the audit ran".
 
 ## Step 3. Stage — by path, in two groups
@@ -40,10 +41,12 @@ One request closes the work: documents → audit check → commits → report.
 
 ## Step 5. Record commit
 
+- Only after the work commit went in, or when there was no work group — records alone would say ✅E for work that is not committed.
 - Note the work commit's short hash in one place: a `**커밋**: <해시>` line on this work's WORKLOG entry (`<worklog_path>/YYYY-Www.md`). Do not copy it into the session documents as well. No entry yet (work outside a Gate cycle) → add one: date, one-line summary, hash. No `worklog_path` → skip the note.
 - Bring `next_action` in `${SESSION_INDEX_FILE}` (and 「다음 행동」 in `${CURRENT_SESSION_FILE}`, if present) to the state **after** the commit. Replace the whole value with what comes next — drop finished items, including the commit just made; a 「커밋 필요」 left behind costs another edit and another commit.
 - The next work starts in a new conversation that will not see this one. A decision the user gave here that the next work depends on and that no document holds yet → add it to `next_action` in one line.
 - Make these edits with the editing tool, not a one-off script.
+- If git tracks `session-dashboard.html`, redraw it right before staging — the hook redraws only when the response ends, after this commit: `CLAUDE_PROJECT_DIR="<the folder that holds CURRENT_SESSION.md>" python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py" </dev/null`.
 - Commit the record group. Another repository in play (a notes vault, a second code repository) → commit there too, in that repository's convention.
 
 ## Never

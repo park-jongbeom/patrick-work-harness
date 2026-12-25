@@ -69,7 +69,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | `/gate-b` | Plan verification before the approval — area checks, hard-to-undo verdict, conditional fresh-context review |
 | `/gate-c` | Implement code — follow the Gate A plan exactly, then go on to `/gate-d` |
 | `/gate-d` | Verify — test plan · execution · failure classification (FIX-B / DEP) · Gate B checks |
-| `/gate-e` | Session wrap-up — create WORKLOG · archive · flip 3 docs to ✅E |
+| `/gate-e` | Session wrap-up — create WORKLOG · archive · flip 3 docs to ✅E, then go on to `/commit-up` for the local commit (see Usage for when it stops first). Never pushes |
 | `/commit-up` | Close the work in one request — slim over-threshold session documents, run the audit only when it is due, commit work and records by explicit path, report. Never pushes |
 | `/audit` | Direction check — 10-item review: priority · Gate process · doc sync |
 | `/doc-cleanup` | Slim documents — migrate completed sessions to archive |
@@ -262,12 +262,17 @@ or
 ```
 /gate-c   ← implement (exactly per Gate A plan) — starts on the approval, then goes on to Gate D by itself
 /gate-d   ← verify (test plan · execution · failure classification), then stops for you
-/gate-e   ← record (WORKLOG + archive)
+/gate-e   ← record (WORKLOG + archive), then document cleanup and the local commit
 ```
 
-After Gate E, say 「커밋하고 정리해라」 or run `/commit-up`. It slims the session documents when they are over
-threshold, runs `/audit` only when it is due (and says so when it skips it), commits work and records separately by
-explicit path, and reports what it left out. It does not push — you say when.
+「Gate E 진행」 closes the cycle in one go: Gate E records it and calls `/commit-up`, which slims the session documents
+when they are over threshold, runs `/audit` only when it is due (and says so when it skips it), commits work and records
+separately by explicit path, and reports what it left out. It does not push — you say when.
+
+Gate E stops before the commit at the end of a C~E or D~E batch (you have not seen Gate D's result yet), when you answered
+the review card with 「지적」 or the Gate D record is missing, when a due `/audit` ends in a FAIL, when you say 「Gate E 만」 or 「커밋은 하지 마라」, and when your
+`CLAUDE.md` makes commits wait for a request. Then say 「커밋하고 정리해라」 or run `/commit-up` yourself. (A loop with a target
+Phase commits in its own order; work handed over until a set time covers local commits.)
 
 **All work runs A→B→C→D→E.** Gate D is where tests are planned, run and classified, and where the
 `## Verification Checklist` marker that Gate C leaves behind gets filled — it is not an optional
@@ -434,7 +439,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `/gate-b` | 승인 전 계획 검증 — 영역별 점검 항목·되돌리기 판정·조건부 새 문맥 검토 |
 | `/gate-c` | 코드 구현 — Gate A 계획 그대로 구현한 뒤 `/gate-d` 로 이어 간다 |
 | `/gate-d` | 검증 — 시험 계획·실행·실패 분류(FIX-B/DEP)·Gate B 항목 |
-| `/gate-e` | 세션 정리 — WORKLOG·archive 생성·3문서 ✅E 갱신 |
+| `/gate-e` | 세션 정리 — WORKLOG·archive 생성·3문서 ✅E 갱신 뒤 `/commit-up` 으로 이어 로컬 커밋까지(먼저 멈추는 경우는 사용법 참고). 푸시는 하지 않음 |
 | `/commit-up` | 한 마디로 마무리 — 임계값 넘은 세션 문서 정리, 차례가 됐을 때만 audit, 작업과 기록을 경로 지정해 커밋, 결과 보고. 푸시는 하지 않음 |
 | `/audit` | 방향성 점검 — 우선순위·Gate 프로세스·문서 동기화 10항목 |
 | `/doc-cleanup` | 문서 슬림화 — 완료 세션 archive 이관·임계값 초과 정리 |
@@ -622,12 +627,17 @@ Gate A 승인
 ```
 /gate-c   ← 구현 (Gate A 계획 그대로) — 승인하면 시작하고 Gate D 로 스스로 이어 간다
 /gate-d   ← 검증 (시험 계획·실행·실패 분류) 뒤 확인을 기다린다
-/gate-e   ← 기록 (WORKLOG + archive)
+/gate-e   ← 기록 (WORKLOG + archive) 뒤 문서 정리와 로컬 커밋까지
 ```
 
-Gate E 뒤에는 「커밋하고 정리해라」 한 마디(또는 `/commit-up`)로 마무리합니다. 세션 문서가 임계값을 넘었으면 정리하고,
+「Gate E 진행」 한 마디로 회차를 마무리합니다. Gate E 가 기록한 뒤 `/commit-up` 을 부릅니다. 세션 문서가 임계값을 넘었으면 정리하고,
 `/audit` 은 차례가 됐을 때만 돌리며(건너뛰면 건너뛰었다고 적습니다), 작업과 기록을 경로를 지정해 따로 커밋하고, 담지 않은
 파일을 보고합니다. 푸시는 하지 않습니다 — 올릴 때는 따로 말합니다.
+
+이런 때에는 커밋 앞에서 멈춥니다: 「C~E 일괄」·「D~E 일괄」의 끝(Gate D 결과를 아직 보지 않았습니다), 검토 카드에 「지적」으로 답했거나
+Gate D 기록이 없을 때, 차례가 된 `/audit` 이 FAIL 로 끝났을 때, 「Gate E 만」·「커밋은 하지 마라」라고 했을 때, 프로젝트의 `CLAUDE.md` 가 커밋은 시킬 때만 하라고 할 때. 그때는
+「커밋하고 정리해라」 한 마디(또는 `/commit-up`)로 이어 갑니다. (목표 Phase 반복은 자기 차례로 커밋하고, 시각을 정해 맡긴 작업은 맡긴 말이
+로컬 커밋을 포함합니다.)
 
 **모든 작업은 A→B→C→D→E 를 따릅니다.** Gate D 는 시험을 계획·실행하고 실패를 분류하는 단계이며,
 Gate C 가 남긴 `## Verification Checklist` 표식을 채우는 곳입니다 — 선택적인 리팩터 단계가 아닙니다.

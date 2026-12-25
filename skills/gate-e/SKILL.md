@@ -1,6 +1,6 @@
 ---
 name: gate-e
-description: "WORKLOG recording, session cleanup, and archiving after Gate D confirmation (or at the end of an authorized C~E·D~E batch run or an autonomous-lane run). Use on 'Gate E', 'WORKLOG', '세션 정리', 'C~E 일괄', 'D~E 일괄', etc."
+description: "WORKLOG recording, archiving and session cleanup after Gate D confirmation (or at the end of an authorized C~E·D~E batch run or an autonomous-lane run), then the local commit through `/commit-up` — never a push. Use on 'Gate E', 'WORKLOG', '세션 정리', 'C~E 일괄', 'D~E 일괄', etc."
 effort: low
 ---
 
@@ -32,9 +32,8 @@ effort: low
 
    > **Separation of responsibility (SRP)**:
    > - **Gate E's responsibility**: create the new archive file + update the plan document(s) (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) + SESSION_INDEX + CURRENT_SESSION dashboard.
-   > - **Gate E's non-responsibility**: **do not delete** the ${CURRENT_SESSION_FILE} body (completed Gate A~D blocks). When the threshold (100 lines) is exceeded, a separate `/doc-cleanup` SKILL slims it down.
-   > - **Reason**: Right after Gate E, the user must be able to review the Gate A~E flow as-is in ${CURRENT_SESSION_FILE}. If the body disappears, the misunderstanding 「Gate E가 안 됐나?」 arises (reflecting 2026-04-27 user feedback).
-   > - **User guidance**: After the Step 5 update, the archive path·WORKLOG path must be noted in this response's final output (securing location traceability).
+   > - **Gate E's non-responsibility**: **do not delete** the ${CURRENT_SESSION_FILE} body (completed Gate A~D blocks) in Steps 1~5. Over the threshold (100 lines), `/doc-cleanup` slims it down after the archive exists — `/commit-up` calls it in Step 6.
+   > - **Reason**: a body that vanished without a word read as 「Gate E가 안 됐나?」 (2026-04-27 user feedback), so the final output always names the archive and WORKLOG paths.
 
 ### 2-B. Layer 2 documents
 
@@ -141,26 +140,34 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
 
 > **Enforcement device**: Omitting this Step 5(c) is detected by `gate-e-sync-guard.py` (Claude Code `Stop` hook) as a SESSION_INDEX ↔ CURRENT_SESSION ✅E mismatch, blocking response termination (GATE-E-ENFORCE-1).
 
+6. **Commit** — in this same response: take ②'s line counts and ③'s judgment below, then call the `commit-up` skill (Skill tool; none → `Read` it and follow it). A user who asks for Gate E after seeing Gate D's result, in whatever words, or answers 「카드 승인」 asks for this local commit — Gate D's closing line says so. Never a push.
+
+   Stop after Step 5 instead when:
+   - the end of a C~E·D~E batch — the user has not seen Gate D's result (`gate-c/SKILL.md` §Batch runs);
+   - the review card was answered 「지적: …」, or Step 4-b's line carries 「Gate D 표지 없음」 (record it, then wait: the user has not seen it);
+   - the user said 「Gate E 만」 or 「커밋은 하지 마라」, or the project's `CLAUDE.md` makes commits wait for a request;
+   - a target-Phase loop — it commits in its own order (`SKILL_DETAIL.md §Lane Loop`).
+
+   A continuous run (the `[연속]` rules) commits even where `CLAUDE.md` waits for a request: the hand-over covers local commits.
+
 ---
 
 ## Final output
 
 End the response with these blocks:
 
-**Output order**: ① **Gate E 산출물 위치** → ② 문서 상태 요약 → ③ audit 권장 여부 → ④ 세션 완료 안내
+**Output order**: committed in Step 6 → ①, then `/commit-up`'s block as the last thing (it carries ②~④). Stopped after Step 5 → ① → ② 문서 상태 요약 → ③ audit 권장 여부 → ④ 세션 완료 안내.
 
-**① Gate E deliverable location** — After Gate E completion, output the deliverable paths explicitly so the user can trace the result.
+**① Gate E deliverable location**
 
 ```
 ── Gate E 산출물 위치 ──────────────────────
   archive (장문 본문) : <archive_path>/ARCHIVE_YYYY-MM-DD_{세션ID}.md
   WORKLOG            : <worklog_path>/YYYY-Www.md (line N~M)
   문서 갱신 (✅E)     : ${SESSION_INDEX_FILE} · ${CURRENT_SESSION_FILE} 대시보드 · {plan_tier: "2"인 경우 detail_plan_file §7 / plan_tier: "1"인 경우 single_plan_file 해당 Phase}
-  ${CURRENT_SESSION_FILE} : 본문(Gate A~D 블록) 보존됨 — 슬림화는 /commit-up 이 이어서 한다
+  Gate A~D 본문       : 위 archive 에 그대로 있음 (${CURRENT_SESSION_FILE} 는 /commit-up 이 줄인다)
 ────────────────────────────────────────────
 ```
-
-> Explicitly stating that the ${CURRENT_SESSION_FILE} body is preserved makes the user aware that 「Gate E 결과를 그대로 검토 가능」.
 
 **② Document status summary** — Right after Gate E completion, measure the applicable plan-doc line counts (row set per `harness-answers.yml → plan_tier`, see `doc-cleanup/SKILL.md §Step 0-B`). Output in the format below:
 
@@ -181,7 +188,7 @@ End the response with these blocks:
 
 **③ audit recommendation judgment** (SESSION_INDEX YAML single source):
 
-Judge based on the `sessions_since_audit` field of the `${SESSION_INDEX_FILE}` YAML header (the value right after += 1 at Step 4). **The judgment·recommendation is performed only in this response output, and the counter number is not recorded in persistent-document prose** (same principle as Step 4 「카운터 값 서술 금지」 — the canonical YAML is the sole source).
+Judge based on the `sessions_since_audit` field of the `${SESSION_INDEX_FILE}` YAML header (the value right after += 1 at Step 4).
 - `sessions_since_audit ≥ 3` → output recommendation
 - `last_audit_date` field absent (first time) → output recommendation
 - **Chain-transition·priority-change point** (e.g. last ✅E of the MEETING-ALIGN chain → entering the next chain, MVP Phase transition, the plan document's priority-table update — `<master_plan_file> §2` under `plan_tier: "2"`, or `<single_plan_file>`'s equivalent priority section under `plan_tier: "1"`) → unconditionally output recommendation
@@ -193,7 +200,7 @@ When recommending:
 
 If not applicable, omit this block.
 
-**④ Session completion guidance** — in a continuous run (this conversation was handed over until a set time and got the `[연속]` rules) skip it: call `/commit-up`, then go on.
+**④ Session completion guidance** — first a line 「커밋하지 않음 — {까닭}」. After a 「지적」 or a missing Gate D record the next step is to settle that, not 「커밋하고 정리해라」.
 
 ```
 ---

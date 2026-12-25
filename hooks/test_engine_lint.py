@@ -137,6 +137,9 @@
      읽어, 날짜로 시작하는 이름(`2026-12-24_TURN-2`)이 원장과 대시보드에 날짜만 남고 교훈 가드는 검사하지 않았다
      (2026-12-24, SESSION-ID-DATE-1 · LESSON-GUARD-NONE-1). 계획 표의 칸과 인덱스 문서의 `status:` 를 읽는 식은 이름이
      아닌 글(「합계」 · `✅E`)을 걸러야 해서 일부러 좁다 — 보지 않는다.
+ 58. Gate E 는 로컬 커밋까지 이어 가고, 커밋하면 안 되는 경우를 모두 적어 둔다. Gate D 의 끝 안내가 그것을 먼저 알리고, 일괄 실행은
+     커밋 앞에서 끝나며, `/commit-up` 이 부른 `doc-cleanup` 은 끝 블록을 내지 않는다 (2026-12-25, CLOSE-COMMIT-1 — Gate E 뒤에
+     멈춘 271번 중 261번의 답이 커밋 지시였다. 막는 장치가 아니라 글이라, 한 스킬만 고치면 조용히 어긋난다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -807,6 +810,35 @@ class EngineLint(unittest.TestCase):
                    files=shipped_files() + [ROOT / "README.md"])
         old = [h for h in old if "test_engine_lint.py" not in h]
         self.assertEqual(old, [], "옛 「Gate C 뒤 확인 대기」 문장:\n" + "\n".join(old))
+
+    def test_gate_e_goes_on_to_the_local_commit_and_names_when_not_to(self):
+        skill = {n: (ROOT / "skills" / n / "SKILL.md").read_text(encoding="utf-8")
+                 for n in ("gate-c", "gate-d", "gate-e", "commit-up", "doc-cleanup")}
+        gate_e = skill["gate-e"]
+        start = gate_e.find("\n6. **Commit**")
+        self.assertGreater(start, 0, "gate-e 에 커밋 단계(Step 6)가 없음")
+        step6 = gate_e[start:gate_e.index("\n---\n", start)]
+        needed = {"commit-up 호출": "call the `commit-up` skill", "push 안 함": "Never a push", "일괄 실행": "C~E·D~E batch",
+                  "카드 지적": "「지적: …」", "Gate D 기록 없음": "「Gate D 표지 없음」 (record it, then wait", "Gate E 만": "「Gate E 만」",
+                  "커밋 금지": "「커밋은 하지 마라」", "프로젝트 규칙": "`CLAUDE.md` makes commits wait", "목표 Phase": "target-Phase loop",
+                  "연속 작업": "`[연속]`"}
+        self.assertEqual([k for k, v in needed.items() if v not in step6], [], "gate-e Step 6 에서 빠진 것")
+        closing = skill["gate-d"][skill["gate-d"].index("## Final output"):]
+        self.assertEqual([w for w in ("로컬 커밋까지", "push 는 하지 않음", "「Gate E 만」") if w not in closing], [],
+                         "gate-d 의 끝 안내가 「Gate E 진행」이 커밋까지라는 것을 미리 알리지 않음")
+        batch = skill["gate-c"][skill["gate-c"].index("## Batch runs"):skill["gate-c"].index("## Autonomous lane")]
+        self.assertIn("**Ends before the commit**", batch, "gate-c 의 일괄 실행 절이 커밋 앞에서 끝난다고 적지 않음")
+        lane = skill["gate-c"][skill["gate-c"].index("## Autonomous lane"):]
+        self.assertIn("「카드 승인」 lets Gate E go on to the commit", lane, "레인은 일괄 실행처럼 돈다고 했으니 커밋이 다르다고 적어야 한다")
+        self.assertIn("「남은 실패도 그대로 커밋됩니다」", closing, "실패가 남은 Gate D 가 커밋된다는 것을 알리지 않음")
+        self.assertIn("「커밋하지 않음 — {까닭}」", gate_e[gate_e.index("**④"):], "커밋 앞에서 멈춘 까닭을 말하지 않음")
+        self.assertIn("ends in a FAIL → stop before Step 3", skill["commit-up"], "방향 점검이 FAIL 인데 커밋까지 간다")
+        cleanup = skill["doc-cleanup"][skill["doc-cleanup"].index("## Final output"):]
+        self.assertRegex(cleanup, r"Called by `/commit-up` → print neither", "doc-cleanup 이 불렸을 때도 끝 블록을 냄")
+        records = skill["commit-up"][skill["commit-up"].index("## Step 5"):skill["commit-up"].index("## Never")]
+        self.assertIn("Only after the work commit went in", records, "작업 커밋이 막혔는데 기록만 커밋할 수 있음")
+        self.assertEqual(hits(r"\(Gate E WORKLOG·아카이브\)가 시작|블록\) 보존됨",
+                              files=sorted((ROOT / "skills").rglob("*.md")) + [ROOT / "README.md"]), [], "옛 끝 안내가 남음")
 
     def test_gate_c_runs_only_new_tests_and_stops_before_changing_an_expectation(self):
         """GATE-C-NEWTEST-1 (2026-12-19) — Gate C 는 이번에 쓰거나 바꾼 시험만 돌린다. 사람 없이 시험을 코드에 맞춰 고치는 길을
