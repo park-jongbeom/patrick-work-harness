@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.16.1] - 2026-12-26
+
 ### Fixed
 
 - **대시보드의 세션 목록이 비거나 끝난 세션을 「활성」으로 보이던 것** (`hooks/session_dashboard_parsers.py`, `hooks/session_dashboard_renderer.py`) — v1.4.0 전의 `/init` 이 만든 영어 세션 표도 읽는다. 「현재 세션」 표에서 상태가 ✅ 로 시작하는 행은 「최근 완료 세션」에 나오고, 보일 완료 세션이 없으면 그 칸을 숨긴다.
