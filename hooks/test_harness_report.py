@@ -10,6 +10,7 @@ import ast
 import contextlib
 import copy
 import datetime
+import glob
 import io
 import json
 import os
@@ -1538,6 +1539,97 @@ class TestLaneLedgers(ReportCase):
             json.dump({"versions_seen": {"1.20.0": "2026-10-01T00:00:00Z", "1.21.0": "2026-11-08T00:00:00Z"}}, f)
         with mock.patch.dict(os.environ, {"HARNESS_FEEDBACK_HOME": home}):
             self.assertEqual(count(), 2)                         # 11-08 뒤 카드(11-10 · 11-30)만
+
+
+_TEST_PROCESS = os.getpid()
+
+
+def _read_or_die(path):
+    """자식에서만 죽는 읽기 — 메모리 부족으로 죽은 자식을 흉내 낸다. 부모가 하나씩 다시 읽을 때는 정상이다."""
+    if os.getpid() != _TEST_PROCESS:
+        os._exit(9)
+    return hr._read_one(path)
+
+
+def _segments_or_die(job):
+    """임시 사본을 만든 채 죽는 자식 — 자식의 정리 코드는 돌지 않는다."""
+    if os.getpid() != _TEST_PROCESS:
+        tempfile.mkdtemp(prefix="harness-segment-", dir=job[3])
+        os._exit(9)
+    return hr._segments_one(job)
+
+
+class TestParallelRead(ReportCase):
+    """대화 기록을 나눠 읽어도 하나씩 읽은 것과 같다 (REPORT-PAR-1, 2026-12-26 — 기록 397개를 하나씩 읽느라 127초가 걸렸다)."""
+    SEEN = {"1.20.0": "2026-11-01T00:00:00Z", "1.21.0": "2026-11-11T06:06:08Z"}
+
+    def setUp(self):
+        super().setUp()
+        for i in range(6):
+            self.session([user("시작", ts="2026-11-09T01:00:00Z"), {**gate("a"), "timestamp": "2026-11-09T01:00:01Z"}]
+                         + [user(f"일 {n}", ts="2026-11-10T01:00:00Z") for n in range(40 * (i % 3))]
+                         + ["{깨진 줄", user("뒤", ts="2026-11-12T07:00:00Z"), {**gate("e"), "timestamp": "2026-11-12T07:00:01Z"}],
+                         sid=f"s{i}", project=f"-w-p{i % 2}")
+        self.tmp = tempfile.mkdtemp()                # 임시 사본이 남는지 보려고 이 시험의 임시 폴더를 따로 둔다
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        for patch in (mock.patch.object(hr, "PARALLEL_MIN_BYTES", 0), mock.patch.object(hr, "PARALLEL_WORKERS", 3),
+                      mock.patch.object(tempfile, "tempdir", self.tmp)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def read(self, parallel):
+        data = hr.collect(self.root, parallel=parallel)
+        extra = hr.local_version_rows(data["sessions"], self.root, self.SEEN, parallel=parallel)
+        return json.dumps([data, extra], ensure_ascii=False)
+
+    def pools(self):
+        import concurrent.futures
+        return mock.patch.object(concurrent.futures, "ProcessPoolExecutor", wraps=concurrent.futures.ProcessPoolExecutor)
+
+    def test_same_rows_in_the_same_order(self):
+        one_by_one = self.read(False)
+        with self.pools() as pool:
+            self.assertEqual(self.read(True), one_by_one)
+        self.assertEqual(pool.call_count, 2, "나눠 읽는 길을 지나지 않았다")
+        data, extra = json.loads(one_by_one)
+        self.assertEqual((len(data["sessions"]), data["bad_lines"], len(extra)), (6, 6, 6))
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_one_unreadable_session_fails_alone(self):
+        os.mkdir(os.path.join(self.root, "-w-p0", "dir.jsonl"))      # 여는 순간 OSError — 프로세스 고장과 같은 종류의 오류다
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            data = hr.collect(self.root, parallel=True)
+        self.assertEqual((len(data["sessions"]), len(data["failed_sessions"])), (6, 1))
+        self.assertEqual(err.getvalue(), "", "기록 하나 때문에 전부 다시 읽었다")
+        self.assertEqual(data, hr.collect(self.root))
+
+    def test_dead_worker_falls_back_and_leaves_no_copy(self):
+        one_by_one, err = self.read(False), io.StringIO()
+        real_read, real_seg = hr._read_one, hr._segments_one
+        swap, real_map = {real_read: _read_or_die, real_seg: _segments_or_die}, hr._map_files
+        with mock.patch.object(hr, "_map_files", lambda fn, *a, **k: real_map(swap[fn], *a, **k)), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(self.read(True), one_by_one)
+        self.assertEqual(err.getvalue().count("하나씩 다시 읽는다"), 2)
+        self.assertEqual(os.listdir(self.tmp), [])
+
+    def test_spawned_workers_give_the_same_rows(self):
+        """윈도의 시작 방식 — 자식이 모듈을 처음부터 다시 불러온다."""
+        paths = sorted(glob.glob(os.path.join(self.root, "*", "*.jsonl")))
+        self.assertEqual(hr._map_files(hr._read_one, paths, paths, start="spawn"), [hr._read_one(p) for p in paths])
+
+    def test_small_input_starts_no_process(self):
+        with mock.patch.object(hr, "PARALLEL_MIN_BYTES", 10 ** 9), self.pools() as pool:
+            self.read(True)
+        pool.assert_not_called()
+
+    def test_other_callers_read_one_by_one(self):
+        """응답 끝에 도는 사용 기록 전송은 인자 없이 부른다 — 사용자가 일하는 동안 CPU 를 한꺼번에 쓰지 않는다."""
+        with self.pools() as pool:
+            data = hr.collect(self.root)
+            hr.local_version_rows(data["sessions"], self.root, self.SEEN)
+        pool.assert_not_called()
 
 
 class TestVersionSegments(ReportCase):

@@ -489,6 +489,9 @@ METRICS = [
     ("대시보드 파서에서 계획 검증의 빈칸을 찾는 부분을 옆 모듈로 옮긴다", None, None,
      "엔진 저장소 `git log` — 이 판 뒤 `plan_gaps.py` 를 고친 커밋 가운데 `session_dashboard_parsers.py` 도 고친 수(3번 중 1 이하) · "
      "받은 요약의 `hook_errors` 에 `plan_gaps` 를 가져오지 못한 오류 수(0)"),
+    ("사용 보고서가 대화 기록을 나눠 읽는다", None, None,
+     "이 서버의 대화 기록에서 전체 기록으로 돌린 `harness_report.py` 명령 5번 — 모두 60초 안에 끝났나(결정 때 127초) · "
+     "오류 출력에 「하나씩 다시 읽는다」가 나온 수(0)"),
 ]
 
 

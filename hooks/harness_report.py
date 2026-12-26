@@ -34,6 +34,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -1214,17 +1215,99 @@ def _context_accounting(calls, loads, boundaries, items, images, reattached, gat
                        "resident": sum(resident(p, at) for p, at in images if p < len(calls))}}
 
 
-def collect(projects_dir, since=None, include_tmp=False):
-    """projects 폴더의 최상위 대화 기록(하위 에이전트 기록 제외)을 모두 읽는다."""
+#: 나눠 읽기(REPORT-PAR-1, 2026-12-26) — 기록이 합쳐 이보다 작으면 프로세스를 띄우는 값이 더 든다
+PARALLEL_MIN_BYTES = 50 * 1024 * 1024
+#: CPU 의 절반까지, 최대 8 — 이 서버(CPU 24)에서 전체 기록 읽기가 하나씩 127초, 4개 26초, 8개 13초였다
+PARALLEL_WORKERS = min(8, (os.cpu_count() or 1) // 2)
+
+
+def _file_size(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _start_worker():
+    """자식의 시작. Ctrl-C 는 듣지 않는다 — 부모가 끝낸다(자식마다 오류 글을 쏟지 않게). 부모가 갑자기 죽으면 스스로 끝난다 —
+    `timeout` 이 부모만 끊었을 때 자식 8개가 일을 기다리며 남았다."""
+    import multiprocessing
+    import threading
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)       # 부모에게서 물려받은 처리(아래 `__main__`)를 되돌린다
+
+    def follow_parent():
+        multiprocessing.parent_process().join()
+        os._exit(1)
+
+    threading.Thread(target=follow_parent, daemon=True).start()
+
+
+def _map_files(fn, items, paths, start=None):
+    """`[fn(x) for x in items]` 를 여러 프로세스로 — 결과는 항상 `items` 순서다. `paths` 는 항목마다 읽을 기록(큰 것부터 맡긴다).
+
+    `fn` 은 모듈 수준 함수여야 하고, 기록 하나의 오류는 안에서 잡아 값으로 돌려준다 — 여기까지 온 `OSError` 는 프로세스를
+    띄우지 못한 것뿐이다. 프로세스가 죽거나 뜨지 못하면 알리고 하나씩 다시 읽는다: 일부만 모은 보고서는 숫자가 조용히 틀린다.
+    `start` 는 프로세스 시작 방식(시험용 — 윈도는 늘 `spawn`)."""
+    sizes = [_file_size(p) for p in paths]
+    workers = min(PARALLEL_WORKERS, len(items))
+    if workers < 2 or sum(sizes) < PARALLEL_MIN_BYTES:
+        return [fn(x) for x in items]
+    import concurrent.futures
+    import multiprocessing
+    from concurrent.futures.process import BrokenProcessPool
+
+    others = set(multiprocessing.active_children())
+    pool = None
+    try:
+        pool = concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context(start),
+                                                      initializer=_start_worker)
+        futures = {i: pool.submit(fn, items[i]) for i in sorted(range(len(items)), key=lambda i: -sizes[i])}
+        out = [futures[i].result() for i in range(len(items))]
+        pool.shutdown()
+        return out
+    except (BrokenProcessPool, OSError) as e:
+        _stop_pool(pool, others)
+        print(f"나눠 읽기가 깨져 하나씩 다시 읽는다({type(e).__name__}: {e})", file=sys.stderr)
+    except BaseException:                       # Ctrl-C 포함 — 다시 읽지 않는다
+        _stop_pool(pool, others)
+        raise
+    return [fn(x) for x in items]
+
+
+def _stop_pool(pool, others):
+    """기다리던 일을 취소하고 이 묶음의 자식을 끝낸다 — 자식이 임시 사본을 다 놓은 뒤에 돌아온다."""
+    import multiprocessing
+
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+    mine = set(multiprocessing.active_children()) - others
+    for child in mine:
+        child.terminate()
+    for child in mine:
+        child.join(10)
+
+
+def _read_one(path):
+    """기록 하나 → (행, 해석하지 못한 줄 수, 오류 글). 형식이 낯선 기록 하나가 보고서 전체를 멈추면 안 된다."""
+    try:
+        return (*read_session(path), "")
+    except Exception as e:
+        return None, 0, f"{type(e).__name__}: {e}"
+
+
+def collect(projects_dir, since=None, include_tmp=False, parallel=False):
+    """projects 폴더의 최상위 대화 기록(하위 에이전트 기록 제외)을 모두 읽는다. `parallel` 은 손으로 돌리는 보고서만 켠다 —
+    사용 기록 전송은 사용자가 일하는 동안 뒤에서 돈다."""
     sessions, bad, failed = [], 0, []
-    for path in sorted(glob.glob(os.path.join(projects_dir, "*", "*.jsonl"))):
+    paths = [p for p in sorted(glob.glob(os.path.join(projects_dir, "*", "*.jsonl")))
+             if include_tmp or not os.path.basename(os.path.dirname(p)).startswith("-tmp-")]
+    results = _map_files(_read_one, paths, paths) if parallel else map(_read_one, paths)
+    for path, (row, b, error) in zip(paths, results):
         folder = os.path.basename(os.path.dirname(path))
-        if not include_tmp and folder.startswith("-tmp-"):
-            continue
-        try:
-            row, b = read_session(path)
-        except Exception as e:  # 형식이 낯선 기록 하나가 보고서 전체를 멈추면 안 된다 — 세어서 보고한다
-            failed.append(f"{folder}/{os.path.basename(path)}: {type(e).__name__}: {e}")
+        if error:                               # 세어서 보고한다
+            failed.append(f"{folder}/{os.path.basename(path)}: {error}")
             continue
         bad += b
         if since and (row["last"] or "")[:10] < since:
@@ -1234,21 +1317,23 @@ def collect(projects_dir, since=None, include_tmp=False):
     return {"sessions": sessions, "bad_lines": bad, "failed_sessions": failed}
 
 
-def version_segments(path, row, seen):
+def version_segments(path, row, seen, tmp_root=None):
     """갱신 전에 열어 갱신 뒤에도 이어 쓴 대화 → 버전마다 「그 버전을 처음 본 뒤」 부분만 다시 센 행들 (2026-11-12).
 
     받은 자료의 하네스 대화 둘이 11-09 에 열려 11-12 까지 이어져(응답 1,600개 안팎), 세션 시작 버전으로 거르는 예측표가
     갱신 뒤 사건까지 모두 버렸다. 그 시각 이후 줄만 담은 임시 사본을 같은 방식으로 읽는다 — 문맥 표에는 쓰지 않고 예측에만 쓴다.
 
     프로젝트 이름은 사본의 첫 작업 폴더가 아니라 세션(전체 행)의 것을 받는다 — 대화가 중간에 다른 폴더로 옮겨 가면 부분 행만
-    그 폴더 이름을 달아, 전체 행으로 거르는 제외 목록의 프로젝트 이름까지 받은 기록에 실렸다(2026-12-15)."""
+    그 폴더 이름을 달아, 전체 행으로 거르는 제외 목록의 프로젝트 이름까지 받은 기록에 실렸다(2026-12-15).
+
+    `tmp_root` 는 사본을 만들 폴더 — 나눠 읽을 때 부모가 준다."""
     out = []
     first, last = (row.get("first") or "")[:19], (row.get("last") or "")[:19]
     for version, at in sorted((seen or {}).items(), key=lambda kv: kv[1]):
         at = (at or "")[:19]
         if not (first < at < last):
             continue
-        tmp = tempfile.mkdtemp(prefix="harness-segment-")
+        tmp = tempfile.mkdtemp(prefix="harness-segment-", dir=tmp_root)
         try:
             part = os.path.join(tmp, os.path.basename(path))
             keep = False
@@ -1289,24 +1374,35 @@ def feedback_versions_seen():
     return seen if isinstance(seen, dict) else {}
 
 
-def local_version_rows(sessions, projects_dir, seen):
+def _segments_one(job):
+    """(기록 경로, 행, 버전마다 처음 본 시각, 사본 폴더) → 버전별 행. 낯선 기록 하나가 보고서를 멈추면 안 된다 — 그 세션의 것만 빠진다."""
+    try:
+        return version_segments(*job)
+    except Exception:
+        return []
+
+
+def local_version_rows(sessions, projects_dir, seen, parallel=False):
     """이 PC 의 대화 기록 행에 받은 기록과 같은 판 정보를 단다 → 덧붙일 부분 행들 (REPORT-LOCAL-SEGMENT-1, 2026-12-19).
 
     로컬 보고서의 행에는 판 칸이 없어 예측표가 결정일 뒤에 활동한 세션을 통째로 셌다 — 설치 전 오경고 8건이 TAMPER-ANNOT-1 의
     수로 들었다. 판을 모르는 행(이 PC 가 판을 기록하기 전에 시작)은 `engine_at_start` 키를 달지 않는다 — 키가 있으면 값이
     None 이어도 `_rows_after` 가 부분 행만 보므로 옛 세션이 빠진다. 키가 없으면 지금처럼 결정일로 센다."""
-    out = []
+    known = []
     for row in sessions:
         at = engine_at(row.get("first"), seen)
-        if at is None:
-            continue
-        row["engine_at_start"] = at
-        try:
-            for seg in version_segments(os.path.join(projects_dir, row["folder"], row["session"] + ".jsonl"), row, seen):
-                out.append({**seg, "engine_at_start": seg["segment"]})
-        except Exception:  # 낯선 기록 하나가 보고서를 멈추면 안 된다 — 그 세션의 부분 행만 빠진다
-            continue
-    return out
+        if at is not None:
+            row["engine_at_start"] = at         # 부모에서 단다 — 자식이 바꾼 행은 돌아오지 않는다
+            known.append(row)
+    paths = [os.path.join(projects_dir, row["folder"], row["session"] + ".jsonl") for row in known]
+    # 사본은 한 폴더 아래에 모아 어떻게 끝나든 여기서 지운다 — 갑자기 죽은 자식은 자기 사본을 지우지 못한다
+    tmp_root = tempfile.mkdtemp(prefix="harness-segments-")
+    try:
+        jobs = [(path, row, seen, tmp_root) for path, row in zip(paths, known)]
+        results = _map_files(_segments_one, jobs, paths) if parallel else map(_segments_one, jobs)
+        return [{**seg, "engine_at_start": seg["segment"]} for segs in results for seg in segs]
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 def load_sessions(paths, since=None):
@@ -1881,12 +1977,12 @@ def main(argv=None):
             with open(args.ledgers, encoding="utf-8") as f:
                 ledgers = json.load(f)
     else:
-        data = collect(args.projects_dir, since=args.since or None, include_tmp=args.include_tmp)
+        data = collect(args.projects_dir, since=args.since or None, include_tmp=args.include_tmp, parallel=True)
         source = args.projects_dir
         ledgers = lane_ledger_summaries(data["sessions"])
         seen = feedback_versions_seen()         # 받은 기록처럼 그 판 설치 뒤만 예측에 센다 — 상태 파일이 없으면 지금과 같다
         if seen:
-            data["sessions"] += local_version_rows(data["sessions"], args.projects_dir, seen)
+            data["sessions"] += local_version_rows(data["sessions"], args.projects_dir, seen, parallel=True)
             ledgers = [{**s, "versions_seen": seen} for s in ledgers]
     decision_log = args.decision_log or os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
     changelog = os.path.join(os.path.dirname(os.path.abspath(decision_log)), "CHANGELOG.md")
@@ -1908,4 +2004,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # `timeout` 이 보내는 SIGTERM 에도 자식과 임시 사본을 치우고 끝낸다 — 기본 동작은 `finally` 를 건너뛴다
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     sys.exit(main())
