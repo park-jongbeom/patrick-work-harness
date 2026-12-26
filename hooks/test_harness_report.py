@@ -2395,8 +2395,10 @@ class TestWeeklyTrend(ReportCase):
 
     def test_model_change_without_compactions_or_sizes_leaves_the_size_out(self):
         base = [self.row(47, comp=1), self.row(48, comp=1)]
-        for extra in ({"calls": 3000, "comp": 3}, {"comp": 10}):       # 압축은 그대로 · 압축은 늘었는데 크기 기록이 없음
-            alert = hr.trend_alerts(hr.weekly_trend(base + [self.row(49, model="claude-opus-5-6", **extra)]))[0]
+        sized = [self.sized(47, comp=1, size=[367000]), self.sized(48, comp=1, size=[369000])]
+        for before, extra in ((sized, {"calls": 3000, "comp": 3, "size": [366000]}),    # 크기 기록은 있지만 압축은 그대로
+                              (base, {"comp": 10})):                                    # 압축은 늘었는데 크기 기록이 없음
+            alert = hr.trend_alerts(hr.weekly_trend(before + [self.sized(49, model="claude-opus-5-6", **extra)]))[0]
             self.assertIn("주 모델이 바뀌었다(opus-5-5 → opus-5-6)", alert)
             self.assertNotIn("압축 직전 크기", alert)
 
