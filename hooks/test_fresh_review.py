@@ -240,6 +240,32 @@ class TestNeverStopsGateA(unittest.TestCase):
         self.assertTrue(out.startswith("실패 — 준비하지 못함"), out)
         self.assertIn("- **새 문맥 검토**: 실패 — 스크립트가 준비하지 못함", out)
 
+    def test_asking_for_usage_is_not_a_failure(self):
+        """Gate B 가 부르는 스크립트 셋 모두 — `--help` 를 파일 이름으로 읽어 「실패」·「판정 불가」를 냈다(2026-12-26)."""
+        for name in ("fresh_review.py", "gate_areas.py", "gate_b_trigger.py"):
+            for flag in ("--help", "-h"):
+                with self.subTest(name=name, flag=flag):
+                    proc = subprocess.run([sys.executable, os.path.join(HERE, name), flag], capture_output=True, text=True,
+                                          encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+                    self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+                    self.assertTrue(proc.stdout.startswith(f"사용:\n  python3 {name} "), proc.stdout)
+
+    def test_asking_for_usage_leaves_the_document_alone(self):
+        """경로 뒤에 `--help` 를 붙여도 문서를 읽거나 쓰지 않는다 — 되돌리기 판정기는 빠진 보조 스킬 줄을 문서에 넣는다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "CURRENT_SESSION.md")
+            text = doc() + "\n### 검증 영역\n- 영역 — docs: a.md\n"
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            for name in ("fresh_review.py", "gate_areas.py", "gate_b_trigger.py"):
+                with self.subTest(name=name):
+                    proc = subprocess.run([sys.executable, os.path.join(HERE, name), path, "--help"], capture_output=True,
+                                          text=True, encoding="utf-8",
+                                          env={**os.environ, "CLAUDE_PROJECT_DIR": tmp, "PYTHONIOENCODING": "utf-8"})
+                    self.assertTrue(proc.stdout.startswith("사용:"), proc.stdout)
+                    with open(path, encoding="utf-8") as f:
+                        self.assertEqual(f.read(), text)
+
     def test_r_score_reads_only_the_dashboard_cell(self):
         """대시보드·세션 원장과 같은 칸만 읽는다. 다른 스킬의 양식 인용이 위에 있어도 걸리지 않는다(이 서버 기록 대조)."""
         self.assertEqual(fr.r_score("| R/V/D 분해 | R=7 / V=2 / D=0 |"), 7)

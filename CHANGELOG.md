@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **사용 기록 전송이 같은 오류를 되풀이해 보내던 것** (`hooks/harness-feedback-sync.py`) — 하네스를 갱신한 뒤에도 이어 쓴 대화에서 내부 오류가 한 번 나면, 그 대화를 쓰는 동안 6시간마다 같은 오류로 다시 보냈다. 이제 이미 보낸 오류는 다시 세지 않는다.
+- **사용법을 물은 것을 고장으로 세던 것** (`hooks/fresh_review.py`, `hooks/gate_areas.py`, `hooks/gate_b_trigger.py`, `hooks/harness_report.py`) — Gate B 스크립트 셋에 `--help` 를 붙이면 「실패」나 「판정 불가」가 나왔고, 사용 보고서가 이를 하네스 내부 오류로 셌다. 이제 `--help` 와 `-h` 는 사용법을 보여 주고, 보고서는 이를 실행으로 세지 않는다.
+
 ## [2.15.0] - 2026-12-26
 
 ### Added

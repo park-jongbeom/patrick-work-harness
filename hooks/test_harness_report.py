@@ -789,6 +789,28 @@ class TestFreshReviewTraces(ReportCase):
         self.assertEqual((f["tokens"], f["ms"]), ([100000, 40000], [360000, 180000]))   # 부른 순서: r1 → r2
         self.assertEqual(f["records"], ["지적 3 · 고침 2(내용 1) · 올림 1 · 반박 0"])   # 자리표시 줄은 기록이 아니다
 
+    def test_asking_for_usage_is_not_a_review_run(self):
+        """사용법만 물은 명령은 실패도 회차도 아니다(2026-12-26). 명령 글이 아니라 출력으로 가른다."""
+        old = ("실패 — 준비하지 못함: FileNotFoundError: [Errno 2] No such file or directory: '--help'\n"
+               "Gate B 블록의 되돌리기 판정 아래에 `- **새 문맥 검토**: 실패 — 스크립트가 준비하지 못함` 한 줄을 남긴다.")
+        usage = "사용:\n  python3 fresh_review.py [CURRENT_SESSION.md 경로] [--force]"
+        s = 'python3 "/h/hooks/fresh_review.py"'
+        asked = [(f"ls; {s} --help 2>&1 | head", "a.py\n" + old), (f"{s} -h", usage), (f"{s} C.md --help", usage),
+                 (f'{s} "--help"', usage), (f"{s} 2>&1 --help", usage),
+                 (f'grep -n "python3 fresh_review.py" S.md; {s} --help', "3: x\n" + usage),
+                 (f"python3 /h/hooks/gate_b_trigger.py C.md; {s} --help", "발동 — 데이터: a.sql\n" + usage)]
+        ran = [(f"{s} --help; {s} C.md", usage + "\n발동 — R=6\n…", "fired"),
+               (f"{s} --help; {s} C.md", old + "\n발동 — R=6\n…", "fired"),
+               (f"{s} C.md --help", "발동 — R=6\n…", "fired"),                    # 도움말이 없던 판은 실제로 돌았다
+               (f"{s} --help; {s} C.md", usage + "\n미실행 — 되돌리기 미발동 · R=0", "not_run"),
+               (f"{s} C.md 2>&1 | grep -h 실패; ls --help", "실패 — 준비하지 못함: OSError: x", "failed")]
+        for i, (command, output, *want) in enumerate(asked + ran):
+            with self.subTest(command=command, output=output[:30]):
+                self.session([assistant(tools=[("h", "Bash", {"command": command})]), tool_result("h", output)], sid=f"u{i}")
+                f = self.rows()[f"u{i}"].get("fresh_review") or {}      # 흔적이 없으면 칸도 없다
+                self.assertEqual({k: f[k] for k in ("fired", "forced", "not_run", "failed", "unknown") if f.get(k)},
+                                 {want[0]: 1} if want else {})
+
     def test_review_usage_keeps_call_order(self):
         """REVIEW-ORDER-1 — 검토 호출 ID 를 집합에 모아 토큰·시간 목록 순서가 해시 시드마다 달랐다. 호출 12개면 집합 순서가 우연히
         부른 순서와 같을 일이 거의 없다. 토큰은 크기순이 아니다 — 정렬로 고쳐도 이 시험에 걸린다. r06 은 사용량이 없어 개수에만 든다."""

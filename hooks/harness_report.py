@@ -107,6 +107,8 @@ FRESH_MARKER = "[새 문맥 검토]"
 TIMESTAMP = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 #: 스크립트를 실제로 부른 명령만 — 파일 이름을 grep·cat 으로 말한 명령은 아니다(이 엔진의 개발 대화에서 22건이 섞였다).
 FRESH_RUN = re.compile(r"python[0-9.]*(?:\.exe)?[\"']?\s+(?:-\S+\s+)*[\"']?[^\s\"']*fresh_review\.py")
+#: 사용법을 물은 출력의 줄 — 도움말의 사용 줄, 또는 도움말이 없던 판이 `--help` 를 파일로 읽고 찍은 실패(내부 오류로 셌다, 2026-12-26)
+FRESH_USAGE = re.compile(r"^(?:python3 fresh_review\.py \[|실패 — 준비하지 못함: .*'(?:--help|-h)'$)")
 FRESH_RECORD = re.compile(r"^[ \t]*[-*][ \t]+\*\*새 문맥 검토\*\*[ \t]*[:：][ \t]*((?:지적[ \t]*\d|실패)[^\n]*)$", re.M)
 SCRIPT_TAIL = re.compile(r"""['"]{1,3}\)?\s*$""")      # 스크립트 문자열을 닫는 따옴표(와 괄호) — 셸로 쓴 기록 줄 끝
 # 셸로 쓴 글만 — 스크립트 문자열 안의 기록은 따옴표나 글자 그대로의 \n 뒤에 붙는다(`rep("…", "- **새 문맥 검토**: …\n…")`, 2026-11-17)
@@ -424,6 +426,20 @@ def _fresh_verdict(output):
     if any(FRESH_OWN.match(ln) or ln in FRESH_FIXED for ln in lines):
         return first, "발동"
     return first, None
+
+
+def _without_usage(output):
+    """검토 명령의 출력에서 사용법을 물은 줄을 뺀 글. 사용법만 물었으면 None — 실행이 아니다.
+
+    명령 글로 가르지 않는다: 도움말이 없던 판은 경로 뒤의 `--help` 를 무시하고 실제로 돌았고, 따옴표·줄 바꿈·다른 명령의 `-h` 는
+    글만 보고 맞힐 수 없다. 사용법 줄이 있으면 검토 스크립트만 쓰는 줄이 남아야 실행으로 본다 — 앞에 이어 붙인 Gate B 판정기의
+    「발동 —」은 증거가 아니다."""
+    lines = [ln.strip() for ln in (output or "").splitlines()]
+    rest = [ln for ln in lines if not FRESH_USAGE.match(ln)]
+    if len(rest) == len(lines):
+        return output or ""
+    ran = any(ln.startswith(("미실행 —", "실패 —")) or FRESH_OWN.match(ln) or ln in FRESH_FIXED for ln in rest)
+    return "\n".join(rest) if ran else None
 
 
 def _lesson_key(date, title):
@@ -793,10 +809,11 @@ def read_session(path):
                             images.extend((len(calls), seq) for p in parts if isinstance(p, dict) and p.get("type") == "image")
                         if tid in gate_calls and block.get("is_error"):
                             blocked += 1
-                        if HOOK_BLOCKED.match(plain):       # 돌지 않은 검토 명령은 실행도 회차도 아니다(REPORT-COUNT-1)
+                        fresh_out = _without_usage(plain) if tid in fresh_calls else None
+                        if HOOK_BLOCKED.match(plain) or fresh_out is None:   # 돌지 않은 검토 명령은 실행도 회차도 아니다(REPORT-COUNT-1)
                             fresh_calls.pop(tid, None)
                         if tid in fresh_calls:
-                            first, verdict = _fresh_verdict(plain)
+                            first, verdict = _fresh_verdict(fresh_out)
                             key = (("forced" if fresh_calls.pop(tid) else "fired") if verdict == "발동"
                                    else "not_run" if verdict == "미실행"
                                    else "failed" if verdict == "실패" else "unknown")

@@ -306,6 +306,7 @@ def send(rows, reason, address, dry_run=False, now=None):
     ledgers = lane_ledgers(rows)                    # 행의 작업 폴더로 찾으므로 행을 지우기 전에
     import harness_report as hr                     # 세션 시작 판은 로컬 보고서와 같은 함수로 정한다
 
+    whole = rows                                    # 상태에는 전체 행만 적는다 — 부분 행은 같은 세션 ID 라 뒤의 0 이 앞의 오류 수를 덮는다
     rows = [{**shareable(r), "engine_at_start": hr.engine_at(r.get("first"), seen)} for r in rows] + segment_rows(rows, seen)
     meta = {"_meta": {"pc": pc, "sent_at": _iso(now), "reason": reason, "engine_version": _engine_version(),
                       "versions_seen": seen, "sessions": len(rows), "keep_days": KEEP_DAYS, "lane_ledgers": ledgers}}
@@ -333,8 +334,8 @@ def send(rows, reason, address, dry_run=False, now=None):
     state = _load("state.json")
     note_version(state, now)
     state["last_sent"] = _iso(now)
-    state["sent"] = {r.get("session"): r.get("last") or "" for r in rows if r.get("session")}
-    errors = {r.get("session"): harness_errors(r) for r in rows if r.get("session")}
+    state["sent"] = {r.get("session"): r.get("last") or "" for r in whole if r.get("session")}
+    errors = {r.get("session"): harness_errors(r) for r in whole if r.get("session")}
     state["sent_errors"] = {s: n for s, n in errors.items() if n}
     _save("state.json", state)
     return True, "보냄 — " + summary

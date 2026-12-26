@@ -219,6 +219,9 @@ def locate(session_path):
 
 
 def main(argv=None):
+    if {"-h", "--help"} & set(sys.argv[1:] if argv is None else argv):      # 사용법을 물은 것은 고장이 아니다
+        print(__doc__[__doc__.index("사용:"):].strip())
+        return 0
     argv = sys.argv[1:] if argv is None else argv
     force = "--force" in argv
     args = [a for a in argv if a != "--force"]

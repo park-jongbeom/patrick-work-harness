@@ -188,6 +188,28 @@ class TestHookDecides(FeedbackCase):
         self.run_script()                                         # 같은 초에 보내면 파일 이름이 같아 덮어쓴다 — 기록으로 센다
         self.assertEqual(self.read("send.log").count("보냄 — 내부 오류 1건"), 2)
 
+    def test_an_error_sent_from_an_updated_session_does_not_send_again(self):
+        """갱신을 넘겨 이어 쓴 세션은 판마다 부분 행이 붙는다. 오류가 없는 부분 행의 0 이 보낸 오류 수를 덮어, 이어 쓰는 동안
+        6시간마다 같은 오류로 다시 보냈다(2026-12-25 — 전송 3번)."""
+        now = datetime.datetime.now(datetime.timezone.utc)
+        early, mid = ((now - datetime.timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%SZ") for d in (3, 1))
+        att = {"type": "hook_non_blocking_error", "hookName": "Stop", "hookEvent": "Stop", "command": ENGINE_HOOK,
+               "stderr": "Traceback", "durationMs": 40}
+        self.session("long", [{"type": "user", "timestamp": early, "cwd": "/w/proj", "message": {"content": "일"}},
+                              {"type": "attachment", "timestamp": early, "attachment": att},
+                              {"type": "user", "timestamp": now_ts(), "cwd": "/w/proj", "message": {"content": "뒤"}}])
+        self.configured(versions_seen={"0.9.0": "2000-01-01T00:00:00Z", "0.9.5": mid})
+        self.run_script()
+        self.assertIn("보냄 — 내부 오류 1건", self.read("send.log"))
+        with open(os.path.join(self.projects, "-w-proj", "long.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "user", "timestamp": now_ts(-1), "message": {"content": "이어서"}}) + "\n")
+        state = self.read("state.json")
+        self.assertEqual(state["sent_errors"], {"long": 1})
+        state["last_check"] = "2000-01-01T00:00:00Z"
+        self.write("state.json", state)
+        self.run_script()
+        self.assertIn("보낼 조건 아님(바뀐 세션 1개)", self.read("send.log"))
+
     def test_engine_version_first_seen_is_kept_and_sent(self):
         """갱신 시각 — 예측은 「갱신 뒤 세션」으로 판정해야 하는데 결정일로는 갈리지 않았다(2026-11-10)."""
         self.plain("s1")
