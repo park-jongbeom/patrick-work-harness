@@ -14,8 +14,8 @@
     sections:                         # "노트 경로 :: 머리" — 머리가 # 면 제목 절, > 면 인용 블록, 그 밖은 빈 줄 앞까지
       - "20 Notes/허브.md :: > 📍 **지금 상태"
     daily_dir: "10 Journal"           # 그 아래 <연도>/YYYY-MM-DD.md (기본값)
-    daily_head: "### 소절"            # 최근 데일리의 소절 — 또는
     daily_tag: "#태그"                # 최근 데일리에서 이 태그가 든 줄 (# 로 시작하는 값은 따옴표로 감싼다)
+    daily_head: "### 소절"            # 최근 데일리의 소절 — 둘 다 적으면 한 데일리에서 소절을 먼저 찾고, 없으면 태그 줄을 쓴다
     archive_note: "20 Notes/보관.md"  # 데일리에서 옮긴 오래 열린 일을 모은 노트 — 가장 최근 보관 절의 같은 소절 · 태그 줄을 덧붙인다
 
 출력(표준 출력이 그대로 맥락에 들어간다 — Claude Code 상한 10,000글자): 머리(볼트 경로·마지막 커밋 시각·읽는 규칙) → 지정 절
@@ -37,6 +37,8 @@ TOTAL_MAX = 8000
 LIMIT_HEADER, LIMIT_SECTION, LIMIT_DAILY, LIMIT_LINKS = 600, 1600, 2400, 800
 LIMIT_ARCHIVE = 1000
 DAILY_LOOKBACK = 7
+#: 최근 데일리에 없을 때 마지막으로 나온 날을 찾으려고 더 거슬러 볼 데일리 수 — 세션을 여는 시간을 늘리지 않게 끊는다
+LAST_SEEN_LOOKBACK = 30
 LINKS_MAX = 15
 DAILY_DIR = "10 Journal"
 PRIVATE = "90 Private"
@@ -216,13 +218,29 @@ def section_parts(vault: Path, cfg):
     return parts
 
 
-def daily_part(vault: Path, cfg, today: date):
+def finder(cfg):
+    """설정한 소절 · 태그로 글에서 찾는 함수와 「찾는 것」의 이름. 둘 다 없으면 (None, "").
+
+    찾는 함수는 (찾은 글, 이름)을 준다. 소절이 먼저, 없으면 태그 줄이다 — 데일리가 프로젝트별 소절을 쓰지 않게 되자
+    소절만 적은 프로젝트의 발췌가 34번 비었다(VAULT-TAG-FALLBACK-1, 2026-12-26)."""
     head, tag = cfg.get("daily_head") or "", cfg.get("daily_tag") or ""
-    if not head and not tag:
+    names = ([f"「{head.lstrip('# ')}」 절"] if head else []) + ([f"태그 {tag} 줄"] if tag else [])
+    tag_re = re.compile(r"(?<!\S)" + re.escape(tag) + r"(?![\w-])") if tag else None
+
+    def find(text):
+        body = section(text, head) if head else None
+        if body and "\n" in body:        # 제목 줄만 있고 내용이 없는 소절은 태그 줄을 가리지 않는다
+            return body, names[0]
+        lines = "\n".join(l for l in text.split("\n") if tag_re.search(l)) if tag else ""
+        return (lines, names[-1]) if lines else (body, names[0])
+    return (find if names else None), " · ".join(names)
+
+
+def daily_part(vault: Path, cfg, today: date):
+    find, want = finder(cfg)
+    if not find:
         return None
     folder_name = cfg.get("daily_dir") or DAILY_DIR
-    want = f"「{head.lstrip('# ')}」 절" if head else f"태그 {tag} 줄"
-    tag_re = re.compile(r"(?<!\S)" + re.escape(tag) + r"(?![\w-])") if tag else None
     files = []
     for year in (today.year, today.year - 1):
         folder = vault / folder_name / str(year)
@@ -240,34 +258,42 @@ def daily_part(vault: Path, cfg, today: date):
                 files.append((d, f))
     files.sort(reverse=True)
     for d, f in files[:DAILY_LOOKBACK]:
-        text = f.read_text(encoding="utf-8")
-        body = section(text, head) if head else "\n".join(l for l in text.split("\n") if tag_re.search(l)) or None
+        body, found = find(f.read_text(encoding="utf-8"))
         if body:
             rel = f.relative_to(vault).as_posix()
-            return f"## 최근 데일리 {want} — {rel} (수정 {modified(f)})\n" + clip(body, LIMIT_DAILY)
-    return f"## 최근 데일리\n(없음 — 최근 {DAILY_LOOKBACK}개 데일리에 {want} 없음)"
+            return f"## 최근 데일리 {found} — {rel} (수정 {modified(f)})\n" + clip(body, LIMIT_DAILY)
+    older = files[DAILY_LOOKBACK:DAILY_LOOKBACK + LAST_SEEN_LOOKBACK]
+    seen = None
+    for d, f in older:
+        try:
+            if find(f.read_text(encoding="utf-8", errors="replace"))[0]:
+                seen = d
+                break
+        except OSError:                 # 날짜 하나 알리려고 읽는 옛 파일 때문에 발췌 전체를 잃지 않는다
+            continue
+    last = f"마지막으로 나온 데일리 {seen.isoformat()}" if seen else f"그 앞 {len(older)}개에도 없음"
+    hint = "" if cfg.get("daily_tag") else ". 데일리가 이 소절을 더 쓰지 않으면 vault_ref 에 daily_tag 를 더한다"
+    return f"## 최근 데일리\n(없음 — 최근 {DAILY_LOOKBACK}개 데일리에 {want} 없음, {last}{hint})"
 
 
 def archive_part(vault: Path, cfg):
     """보관 노트(데일리에서 옮긴 오래 열린 일)의 가장 최근 보관 절에서 데일리와 같은 소절 · 태그 줄 (2026-12-10).
     볼트가 30일 넘게 열린 줄을 데일리 밖으로 옮기면 최근 데일리만 보는 발췌가 그 일을 놓친다. `## ` 절을 뒤에서부터 훑는다."""
     rel = cfg.get("archive_note") or ""
-    head, tag = cfg.get("daily_head") or "", cfg.get("daily_tag") or ""
-    if not rel or not (head or tag):
+    find, want = finder(cfg)
+    if not rel or not find:
         return None
-    want = f"「{head.lstrip('# ')}」 절" if head else f"태그 {tag} 줄"
     if private(rel):
         return f"## 보관 노트 {want} — {rel}\n(읽지 않음 — 개인 영역 {PRIVATE})"
     p = vault / rel
     if not p.is_file():
         return f"## 보관 노트 {want} — {rel}\n(없음 — 노트 없음)"
-    tag_re = re.compile(r"(?<!\S)" + re.escape(tag) + r"(?![\w-])") if tag else None
     blocks = re.split(r"\n(?=## )", p.read_text(encoding="utf-8"))
     for block in reversed(blocks):
-        body = section(block, head) if head else "\n".join(l for l in block.split("\n") if tag_re.search(l)) or None
+        body, found = find(block)
         if body:
             label = block.split("\n", 1)[0].lstrip("# ").strip() if block.startswith("## ") else "(머리 없음)"
-            return (f"## 보관 노트 {want} — {rel} 의 가장 최근 보관 「{label}」 (수정 {modified(p)})\n"
+            return (f"## 보관 노트 {found} — {rel} 의 가장 최근 보관 「{label}」 (수정 {modified(p)})\n"
                     + clip(body, LIMIT_ARCHIVE))
     return f"## 보관 노트 {want} — {rel}\n(없음 — 보관 절에 {want} 없음)"
 

@@ -269,10 +269,57 @@ class Shapes(VaultContextTest):
         self.assertIn("HEAD_WINS", out)               # 둘 다 있으면 소절
         self.assertNotIn("TAG_LOSES", out)
         self.assertIn("Daily/", out)
+        self.write_daily(TODAY, daily("X", with_section=False) + "- 태그 줄 TAG_TAKES_OVER #proj-a\n", folder="Daily")
+        self.write_daily(TODAY - timedelta(days=1), daily("OLD_HEAD"), folder="Daily")
+        out = self.run_hook()                         # 가장 최근 데일리에 소절이 없으면 그 데일리의 태그 줄
+        self.assertIn("## 최근 데일리 태그 #proj-a 줄", out)
+        self.assertIn("TAG_TAKES_OVER", out)
+        self.assertNotIn("OLD_HEAD", out)
+        self.write_daily(TODAY, daily("X", with_section=False) + "### 프로젝트 A\n\n### 그 밖\n- 태그 줄 UNDER_EMPTY_HEAD #proj-a\n", folder="Daily")
+        self.assertIn("UNDER_EMPTY_HEAD", self.run_hook())   # 내용 없는 소절은 태그 줄을 가리지 않는다
         self.configure(base)                          # 허브·절·데일리 모두 없음 → 머리만
         out = self.run_hook()
         self.assertTrue(out.startswith(MARK))
         self.assertNotIn("## ", out)
+
+
+class LastSeen(VaultContextTest):
+    """최근 데일리에 없으면 마지막으로 나온 날을 말한다 — 그냥 「없음」이면 설정이 낡은 것과 할 일이 없는 것이 같아 보인다."""
+
+    def fill(self, days):
+        for i in range(days):
+            self.write_daily(TODAY - timedelta(days=i), daily("X", with_section=False))
+
+    def test_says_when_it_was_last_seen_and_how_to_fix(self):
+        self.fill(9)
+        old, older = TODAY - timedelta(days=9), TODAY - timedelta(days=20)
+        self.write_daily(old, daily("OLD_BODY"))
+        self.write_daily(older, daily("OLDER_BODY"))
+        out = self.run_hook()
+        self.assertIn(f"마지막으로 나온 데일리 {old.isoformat()}", out)
+        self.assertIn("daily_tag 를 더한다", out)
+        self.assertNotIn("OLD_BODY", out)             # 날짜만 — 오래된 내용은 싣지 않는다
+
+    def test_never_seen_and_tag_already_set(self):
+        self.fill(9)
+        self.configure(ORIGINAL_SHAPE.format(vault=self.vault.as_posix(), hub=HUB, summary=SUMMARY_REL) + '  daily_tag: "#proj-a"\n')
+        out = self.run_hook()
+        self.assertIn("「프로젝트 A」 절 · 태그 #proj-a 줄 없음, 그 앞 2개에도 없음)", out)
+        self.assertNotIn("daily_tag 를 더한다", out)
+
+    def test_unreadable_old_daily_keeps_the_excerpt(self):
+        self.fill(7)
+        bad, old = TODAY - timedelta(days=8), TODAY - timedelta(days=9)
+        (self.vault / f"10 Journal/{bad.year}/{bad.isoformat()}.md").mkdir(parents=True)
+        self.write_daily(old, daily("OLD_BODY"))
+        out = self.run_hook()
+        self.assertIn(f"마지막으로 나온 데일리 {old.isoformat()}", out)
+        self.assertIn("SUMMARY1", out)
+
+    def test_search_stops_after_the_limit(self):
+        self.fill(37)
+        self.write_daily(TODAY - timedelta(days=37), daily("TOO_OLD"))
+        self.assertIn("그 앞 30개에도 없음", self.run_hook())
 
 
 class Failures(VaultContextTest):
@@ -376,6 +423,16 @@ class Archive(VaultContextTest):
         self.assertIn("NEW_ARCHIVE #proj-a", out)
         self.assertNotIn("NEW_ARCHIVE2", out)        # 태그 없는 줄
         self.assertNotIn("OLD_ARCHIVE", out)
+
+    def test_newest_archive_section_wins_when_only_it_has_the_tag(self):
+        """볼트가 프로젝트별 소절을 쓰지 않게 된 뒤 옮긴 줄은 태그로만 찾는다 — 소절이 든 옛 보관 절에 묶이지 않는다."""
+        self.note(ARCHIVE_REL, ARCHIVE.replace("## 🔗 관련", "## 12/24 보관 — [[2026-12-23]] 에서 1줄\n\n### 정하실 것\n"
+                                                             "- [ ] 새로 옮긴 줄 TAGGED_ARCHIVE #proj-a\n\n## 🔗 관련"))
+        self.use_archive(extra='  daily_tag: "#proj-a"\n')
+        out = self.run_hook()
+        self.assertIn("보관 노트 태그 #proj-a 줄", out)
+        self.assertIn("TAGGED_ARCHIVE", out)
+        self.assertNotIn("NEW_ARCHIVE", out)
 
     def test_big_archive_is_clipped_and_links_survive(self):
         self.note(ARCHIVE_REL, ARCHIVE.replace("- [ ] 또 하나 NEW_ARCHIVE2", "\n".join(f"- [ ] 긴 줄 {i} " + "라" * 80 for i in range(60))))

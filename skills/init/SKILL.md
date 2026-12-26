@@ -142,7 +142,8 @@ vault_ref:
   # sections:                       # "<note> :: <head>" — # heading, > quote block, else up to a blank line
   #   - "20 Notes/<hub>.md :: ## <heading>"
   # daily_dir: "10 Journal"         # <daily_dir>/<year>/YYYY-MM-DD.md
-  # daily_head: "### <sub-heading>" # or daily_tag: "#<tag>" — quote a value that starts with #
+  # daily_tag: "#<tag>"             # lines with this tag in the latest daily — quote a value that starts with #
+  # daily_head: "### <sub-heading>" # or a sub-heading; with both set, a daily without the heading falls back to the tag
   # archive_note: "20 Notes/<archive>.md" # old open items moved out of the dailies — the excerpt adds its latest matching section
 ```
 
