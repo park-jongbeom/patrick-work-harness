@@ -56,7 +56,7 @@ def _trend_tally(rows):
             continue
         w = weeks.setdefault(day - datetime.timedelta(days=day.weekday()), {
             "n": collections.Counter(), "blocks": collections.Counter(), "seen": set(), "cc": set(),
-            "models": collections.Counter(), "rows": []})
+            "models": collections.Counter(), "sizes": [], "rows": []})
         w["rows"].append(r)
         c, led = r.get("context") or {}, r.get("ledger") or {}
         comp = c.get("compactions")
@@ -71,6 +71,7 @@ def _trend_tally(rows):
                     w["seen"].add(name)
         w["cc"].update(v for v in r.get("cc_versions") or [] if _version_key(v))
         w["models"].update({m: _num(n) for m, n in (r.get("models") or {}).items()})
+        w["sizes"] += [n for n in (comp.get("pre_tokens") or [] if isinstance(comp, dict) else []) if _num(n) > 0]
     return weeks
 
 
@@ -152,10 +153,27 @@ def _trend_lone_project(rows, weeks, monday, flags, known):
     return lone
 
 
+def _trend_base(weeks, monday):
+    """기준이 되는 주 — 직전 주 가운데 회차가 넉넉한 주."""
+    before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
+    return [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
+
+
+def _trend_model(weeks):
+    """그 주들에서 응답이 가장 많은 모델(「claude-」 뗌). 모델 기록이 없으면 빈 글자."""
+    name, count = (sum((w["models"] for w in weeks), collections.Counter()).most_common(1) or [("", 0)])[0]
+    return name.replace("claude-", "", 1) if count else ""
+
+
+def _trend_size(weeks):
+    """그 주들의 압축 직전 문맥 크기 중앙값(토큰). 기록이 없으면 None."""
+    sizes = [n for w in weeks for n in w["sizes"]]
+    return statistics.median(sizes) if sizes else None
+
+
 def _trend_judge(weeks, monday):
     """그 주의 (값, 알림, 기준, 비교할 가드) — 직전 주 가운데 회차가 넉넉한 주들의 중앙값과 견준다."""
-    before = (monday - datetime.timedelta(weeks=k) for k in range(1, TREND_BASE_WEEKS + 1))
-    base = [weeks[m] for m in before if m in weeks and weeks[m]["n"]["cycles"] >= TREND_MIN_CYCLES]
+    base = _trend_base(weeks, monday)
     known = set().union(*(b["seen"] for b in base)) if base else None   # 기준 주에 없던 가드는 비교에서 뺀다
     base_values = {}
     for key in TREND_LABELS:
@@ -174,10 +192,11 @@ def _trend_series(rows):
         lone = _trend_lone(w, monday, flags, base_values, known)
         lone.update(_trend_lone_project(rows, weeks, monday, [k for k in flags if k not in lone], known))
         year, week, _ = monday.isocalendar()
-        model = (w["models"].most_common(1) or [("", 0)])[0][0]
+        base = _trend_base(weeks, monday)
         series.append({"week": f"{year}-W{week:02d}", "monday": monday.isoformat(), "cycles": w["n"]["cycles"],
                        "values": values, "base": base_values, "flags": flags, "lone": lone,
-                       "cc": max(w["cc"], key=_version_key, default=""), "model": model.replace("claude-", "", 1)})
+                       "cc": max(w["cc"], key=_version_key, default=""), "model": _trend_model([w]),
+                       "base_model": _trend_model(base), "size": _trend_size([w]), "base_size": _trend_size(base)})
     return series
 
 
@@ -213,6 +232,12 @@ def _trend_alert(w, who):
         why = "한 프로젝트가 끌어올렸다 — 모델·Claude Code 보다 그 프로젝트(Gate 밖 작업·작업 종류)부터 본다"
     elif not flags:
         why = "한 세션·한 프로젝트가 끌어올렸다 — 모델·Claude Code 보다 표시한 쪽부터 본다"
+    elif w["model"] and w["base_model"] and w["model"] != w["base_model"]:
+        # 2026-W52: 압축이 3배로 늘어 「Claude Code 판·설정부터」로 읽혔지만 문턱은 그대로였고 주 모델이 바뀐 것이 까닭이었다(COMPACT-MODEL-1)
+        why = f"주 모델이 바뀌었다({w['base_model']} → {w['model']}) — 모델 쪽부터 본다"
+        if "compactions" in flags and w["size"] and w["base_size"]:
+            why += (f". 압축 직전 크기 중앙값 {w['size'] / 10000:.1f}만 토큰(기준 {w['base_size'] / 10000:.1f}만) — "
+                    "크게 줄었으면 Claude Code 의 압축 문턱도 본다")
     elif "compactions" not in flags:
         why = "압축은 그대로다 — 모델 쪽 변화 의심"
     elif flags == ["compactions"]:
@@ -246,7 +271,7 @@ def _trend_lines(sessions):
            f"{TREND_BASE_WEEKS}주 가운데 회차 {TREND_MIN_CYCLES} 이상인 주들의 중앙값(괄호)보다 {TREND_RATIO}배 이상이면서 "
            f"최소 폭도 넘었다 — 그 주 회차가 {TREND_MIN_CYCLES} 미만이거나 기준이 되는 주가 {TREND_MIN_BASE}개 미만이면 판정하지 않는다.",
            "- 하네스가 모델의 실수를 걸러 내면 사람은 변화를 못 느끼고 회차당 응답·가드 차단만 는다. 압축도 함께 늘었으면 Claude Code "
-           "판·설정부터, 그대로면 모델 쪽을 의심한다. 가드 차단은 기준 주에 흔적이 있는 가드만 센다(새로 넣은 가드는 비교에서 뺀다).",
+           "판·설정부터, 그대로면 모델 쪽을 의심한다. 주 모델이 기준 주들과 다르면 압축이 늘었어도 모델부터 본다. 가드 차단은 기준 주에 흔적이 있는 가드만 센다(새로 넣은 가드는 비교에서 뺀다).",
            "- 「한 세션」 = 그 지표에 가장 크게 보탠 세션 하나만 빼도 알림이 사라진다 — 모델·Claude Code 보다 그 세션부터 보고, "
            "까닭(압축 등)은 남은 알림으로만 고른다.",
            "- 「한 프로젝트」 = 한 세션으로 설명되지 않을 때, 그 지표에 가장 크게 보탠 프로젝트 하나를 기준 주까지 빼고 다시 판정하면 "

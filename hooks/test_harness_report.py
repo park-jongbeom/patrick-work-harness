@@ -2373,6 +2373,59 @@ class TestWeeklyTrend(ReportCase):
         self.assertEqual(len(alerts), 1)
         self.assertIn("모델 쪽", alerts[0])
 
+    def sized(self, *args, size=(), **kw):
+        r = self.row(*args, **kw)
+        r["context"]["compactions"]["pre_tokens"] = list(size)
+        return r
+
+    def test_alert_points_at_the_model_when_the_main_model_changed(self):
+        """2026-W52 압축 알림(8.84 · 기준 2.98)은 「Claude Code 판·설정부터」로 나왔지만, 압축 직전 크기는 그대로였고 주 모델이
+        바뀌어 응답마다 문맥이 두 배로 는 것이었다(COMPACT-MODEL-1)."""
+        base = [self.sized(47, comp=1, size=[367000]), self.sized(48, comp=1, size=[369000])]
+        rows = base + [self.sized(49, comp=5, size=[360000, 366000], model="claude-opus-5-6", cc="2.1.355"),
+                       self.sized(49, comp=5, size=[370000], model="claude-opus-5-6", cc="2.1.355")]
+        w = self.week(hr.weekly_trend(rows), "2026-W49")
+        self.assertEqual((w["flags"], w["lone"], w["base_model"], w["model"]),
+                         (["compactions"], {}, "opus-5-5", "opus-5-6"))
+        alert = hr.trend_alerts(hr.weekly_trend(rows))[0]
+        self.assertIn("주 모델이 바뀌었다(opus-5-5 → opus-5-6) — 모델 쪽부터 본다", alert)
+        self.assertIn("압축 직전 크기 중앙값 36.6만 토큰(기준 36.8만)", alert)
+        self.assertNotIn("압축만 늘었다", alert)
+        self.assertIn("2.1.355", alert)
+
+    def test_model_change_without_compactions_or_sizes_leaves_the_size_out(self):
+        base = [self.row(47, comp=1), self.row(48, comp=1)]
+        for extra in ({"calls": 3000, "comp": 3}, {"comp": 10}):       # 압축은 그대로 · 압축은 늘었는데 크기 기록이 없음
+            alert = hr.trend_alerts(hr.weekly_trend(base + [self.row(49, model="claude-opus-5-6", **extra)]))[0]
+            self.assertIn("주 모델이 바뀌었다(opus-5-5 → opus-5-6)", alert)
+            self.assertNotIn("압축 직전 크기", alert)
+
+    def test_same_or_unknown_model_reads_as_before(self):
+        base = [self.row(47, comp=1), self.row(48, comp=1)]
+        for models in ({"claude-opus-5-5": 600, "claude-opus-5-6": 400}, {}, {"claude-opus-5-6": 0}):
+            alert = hr.trend_alerts(hr.weekly_trend(base + [self.row(49, comp=10, models=models)]))[0]
+            self.assertIn("압축만 늘었다 — Claude Code 판·설정", alert)
+            self.assertNotIn("주 모델이 바뀌었다", alert)
+        bare = [self.row(w, comp=1, models={}) for w in (47, 48)]
+        alert = hr.trend_alerts(hr.weekly_trend(bare + [self.row(49, comp=10)]))[0]
+        self.assertIn("압축만 늘었다", alert)
+
+    def test_model_change_does_not_explain_a_flag_one_session_carries(self):
+        base = [self.row(47), self.row(48)]
+        rows = base + [self.row(49, model="claude-opus-5-6"),
+                       self.row(49, e=1, calls=3000, project="big", model="claude-opus-5-6")]
+        alert = hr.trend_alerts(hr.weekly_trend(rows))[0]
+        self.assertIn("한 세션이 끌어올렸다", alert)
+        self.assertNotIn("주 모델이 바뀌었다", alert)
+
+    def test_each_project_compares_its_own_models(self):
+        rows = [self.row(w, project=p, comp=1, model=m) for w in (46, 47)
+                for p, m in (("p1", "claude-opus-5-6"), ("p2", "claude-opus-5-5"))]
+        rows += [self.row(48, project=p, comp=10, model="claude-opus-5-6") for p in ("p1", "p2")]
+        alerts = {p: a for a in hr.trend_alerts(hr.weekly_trend(rows)) for p in ("p1", "p2") if f" {p}:" in a}
+        self.assertIn("압축만 늘었다", alerts["p1"])
+        self.assertIn("주 모델이 바뀌었다", alerts["p2"])
+
     def test_flag_that_one_session_carries_is_marked_as_that_session(self):
         """W50 전체 알림(회차당 응답 237 · 기준 105)은 한 세션(응답 5,527 · Gate E 1, audit 14회)의 몫이었다 — 빼면 146 이라
         알림이 아닌데 「모델 쪽 변화 의심」으로 읽혔다(2026-12-10 받은 기록, DRIFT-LONE-1)."""
