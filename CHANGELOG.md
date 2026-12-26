@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-26
+
 ### Changed
 
 - **볼트 발췌가 데일리에 소절이 없으면 태그로 찾음** (`hooks/vault-context.py`, `skills/init/SKILL.md`, `skills/harness-update/SKILL.md`) — `vault_ref` 에 `daily_head` 와 `daily_tag` 를 둘 다 적으면, 소절이 없거나 비어 있는 데일리에서는 태그가 든 줄을 싣는다(전에는 태그를 무시했다). 보관 노트도 같다. 최근 7개 데일리에 둘 다 없으면 마지막으로 나온 날짜를 알리고, `daily_tag` 가 없으면 더하라고 안내한다. `daily_head` 만 적은 프로젝트는 `/harness-update` 가 태그를 묻는다
