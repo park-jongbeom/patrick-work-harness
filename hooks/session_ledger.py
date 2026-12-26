@@ -197,7 +197,16 @@ def unrecorded(repo, current_id, current_done, since):
 
 def cmd_append(args):
     from lane_card import append, ledger_path, read
-    from session_dashboard_parsers import gate_b_gap_notice, gate_b_gaps
+    try:
+        from plan_gaps import gate_b_gap_notice, gate_b_gaps
+    except ImportError as e:        # 일부 파일만 복사한 설치 — 줄은 남기고, 확인하지 못했다고 적는다
+        missing = f"계획 검증을 확인하지 못함({type(e).__name__})"
+
+        def gate_b_gaps(content):
+            return [missing] if re.search(r"^###[ \t]+검증 항목", content or "", re.MULTILINE) else []
+
+        def gate_b_gap_notice(gaps, closing=False):
+            return f"⚠️  {' · '.join(gaps)}"
 
     path = ledger_path(args.repo, LEDGER_NAME)
     if not path:

@@ -28,8 +28,6 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from session_dashboard_parsers import (  # noqa: E402
-    gate_b_gap_notice,
-    gate_b_gaps,
     gate_stage,
     parse_current_session,
     parse_gate_a_plan,
@@ -38,6 +36,17 @@ from session_dashboard_parsers import (  # noqa: E402
     parse_session_index,
 )
 from session_dashboard_renderer import generate_html  # noqa: E402
+
+try:
+    from plan_gaps import gate_b_gap_notice, gate_b_gaps  # noqa: E402
+except ImportError as _e:       # 일부 파일만 복사한 설치 — 화면은 그리고, 확인하지 못했다고 말한다
+    _NOT_CHECKED = f"계획 검증을 확인하지 못함({type(_e).__name__})"
+
+    def gate_b_gaps(content):
+        return [_NOT_CHECKED] if re.search(r"^###[ \t]+검증 항목", content or "", re.MULTILINE) else []
+
+    def gate_b_gap_notice(gaps, closing=False):
+        return f"⚠️  {' · '.join(gaps)}"
 
 # R-4-2-b: 3단 우선순위 (① custom env[테스트] → ② CLAUDE_PROJECT_DIR 파생 → ③ 절대경로 폴백)
 #   error-topics-guard.py:38-43·gate-e-sync-guard.py:39-44와 동일 패턴 (정본 재사용)

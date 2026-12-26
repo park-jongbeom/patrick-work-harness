@@ -18,6 +18,7 @@
 
 import importlib.util
 import os
+import sys
 import unittest
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -25,6 +26,8 @@ _SPEC = importlib.util.spec_from_file_location(
 )
 sdp = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(sdp)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import plan_gaps  # noqa: E402
 
 
 class TestParseCurrentSession(unittest.TestCase):
@@ -760,7 +763,7 @@ class TestGateBGaps(unittest.TestCase):
     """계획 검증에서 빠진 것 — 판정 자리를 제목만 찍은 18회차가 조용히 끝났다 (GATE-B-GAP-NOTICE-1)."""
 
     def gaps(self, doc):
-        return sdp.gate_b_gaps(doc)
+        return plan_gaps.gate_b_gaps(doc)
 
     def test_complete_block_has_no_gaps(self):
         self.assertEqual(self.gaps(_FULL_DOC), [])
@@ -794,7 +797,7 @@ class TestGateBGaps(unittest.TestCase):
         """영역을 정하면 켜지는 항목이 달라지고, 그것이 뒤의 검토 조건을 바꾼다."""
         doc = _FULL_DOC.replace(self.AREA_LINE, "").replace(_UNDO_LINE, "")
         self.assertEqual(self.gaps(doc), ["영역 판정 없음", "되돌리기 판정 없음"])
-        notice = sdp.gate_b_gap_notice(self.gaps(doc))
+        notice = plan_gaps.gate_b_gap_notice(self.gaps(doc))
         self.assertLess(notice.index("gate_areas.py"), notice.index("gate_b_trigger.py"))
 
     def test_heading_only_verdict(self):
@@ -887,6 +890,38 @@ class TestGateBGaps(unittest.TestCase):
         with um.patch.object(fresh_review, "decide", side_effect=ValueError):
             self.assertEqual(self.gaps(doc), ["되돌리기 판정 없음", "계획 검증을 확인하지 못함(ValueError)"])
 
+    def test_parsers_do_not_import_this_module(self):
+        """가져오는 방향은 session_dashboard_parsers ← plan_gaps 한쪽뿐이다 — 파서가 부르면 서로 가져오기가 돈다(PARSER-SPLIT-1)."""
+        import ast
+        with open(sdp.__file__, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        names |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        self.assertNotIn("plan_gaps", names)
+
+    def test_ledger_line_is_written_without_this_module(self):
+        """일부 파일만 복사한 설치 — 이 파일이 없어도 원장 줄은 남고, 확인하지 못했다고 적힌다(코드 리뷰 지적)."""
+        import json
+        import shutil
+        import subprocess
+        import tempfile
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        here, repo = os.path.dirname(os.path.abspath(__file__)), os.path.join(root, "repo")
+        hooks = shutil.copytree(here, os.path.join(root, "hooks"), ignore=shutil.ignore_patterns("plan_gaps.py", "test_*", "__pycache__"))
+        os.makedirs(os.path.join(repo, ".claude"))
+        with open(os.path.join(repo, ".claude", "harness-answers.yml"), "w", encoding="utf-8") as f:
+            f.write('archive_path: "archive"\n')
+        with open(os.path.join(repo, "CURRENT_SESSION.md"), "w", encoding="utf-8") as f:
+            f.write("> **세션 ID**: T-GAP-1\n\n" + _FULL_DOC)
+        p = subprocess.run([sys.executable, os.path.join(hooks, "session_ledger.py"), "append", "--repo", repo], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        with open(os.path.join(repo, "archive", "session-ledger.jsonl"), encoding="utf-8") as f:
+            flags = json.loads(f.read())["flags"]
+        self.assertIn("계획 검증 빠짐 — 계획 검증을 확인하지 못함(ModuleNotFoundError)", flags)
+        self.assertIn("계획 검증을 확인하지 못함(ModuleNotFoundError)", p.stderr)
+
     def test_review_rule_is_asked_once(self):
         """`decide` 는 되돌리기 판정기를 거쳐 `parse_comprehension` 을 다시 부른다 — 그 안에서 부르면 문서 하나에 199번 돌았다."""
         import unittest.mock as um
@@ -911,18 +946,18 @@ class TestGateBGaps(unittest.TestCase):
 
     def test_notice_names_only_what_is_needed(self):
         import re
-        self.assertEqual(sdp.gate_b_gap_notice([]), "")
-        verdict = sdp.gate_b_gap_notice(["되돌리기 판정 없음"])
+        self.assertEqual(plan_gaps.gate_b_gap_notice([]), "")
+        verdict = plan_gaps.gate_b_gap_notice(["되돌리기 판정 없음"])
         paths = re.findall(r'python3 "([^"]+)" CURRENT_SESSION\.md', verdict)
         self.assertEqual([os.path.basename(p) for p in paths], ["gate_b_trigger.py", "fresh_review.py"])
         self.assertTrue(all(os.path.isfile(p) for p in paths), "찍은 명령은 그대로 돌아야 한다")
         self.assertNotIn("행으로 더한다", verdict)
-        area = sdp.gate_b_gap_notice(["영역 판정 없음"])
+        area = plan_gaps.gate_b_gap_notice(["영역 판정 없음"])
         paths = re.findall(r'python3 "([^"]+)" CURRENT_SESSION\.md', area)
         self.assertEqual([os.path.basename(p) for p in paths], ["gate_areas.py"])
         self.assertTrue(os.path.isfile(paths[0]))
         self.assertIn("점검 항목", area)
-        rows = sdp.gate_b_gap_notice(["늘 켜는 항목 빠짐(C3)"])
+        rows = plan_gaps.gate_b_gap_notice(["늘 켜는 항목 빠짐(C3)"])
         self.assertNotIn("python3", rows)
         self.assertIn("행으로 더한다", rows)
         for text in (verdict, rows):
@@ -932,12 +967,12 @@ class TestGateBGaps(unittest.TestCase):
         for gap, action in (("새 문맥 검토를 켤지 정하지 않음(C5)", "검토자 칸을"), ("검증 항목 표를 읽지 못함(비었음)", "CHECKLIST.md"),
                             ("새 문맥 검토 기록 없음(R=6)", "fresh_review.py"), ("계획 검증을 확인하지 못함(ImportError)", "훅 폴더")):
             with self.subTest(gap=gap):
-                self.assertIn(action, sdp.gate_b_gap_notice([gap]).split("\n", 2)[2])
+                self.assertIn(action, plan_gaps.gate_b_gap_notice([gap]).split("\n", 2)[2])
 
     def test_notice_at_the_end_does_not_say_before(self):
         gaps = ["되돌리기 판정 없음"]
-        self.assertIn("다음 단계로 가기 전에", sdp.gate_b_gap_notice(gaps))
-        closing = sdp.gate_b_gap_notice(gaps, closing=True)
+        self.assertIn("다음 단계로 가기 전에", plan_gaps.gate_b_gap_notice(gaps))
+        closing = plan_gaps.gate_b_gap_notice(gaps, closing=True)
         self.assertNotIn("다음 단계로 가기 전에", closing)
         self.assertIn("다음 회차는 구현하기 전에", closing)
 

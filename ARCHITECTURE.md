@@ -21,6 +21,7 @@
 ```
 session-dashboard-sync.py
   └─ imports session_dashboard_parsers.py  (parse_current_session, parse_session_index)
+  └─ imports plan_gaps.py                  (gate_b_gaps, gate_b_gap_notice)
   └─ imports session_dashboard_renderer.py (generate_html)
        └─ reads  CURRENT_SESSION.md / SESSION_INDEX.md  (target repo)
        └─ writes session-dashboard.html    (target repo)
