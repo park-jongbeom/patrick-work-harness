@@ -173,6 +173,37 @@ class TestParseSessionIndex(unittest.TestCase):
                 "## 최근 완료 세션\n\n" + self._HEAD + "| B-1 | 나 | r | ✅E |\n")
         self.assertEqual(self._ids(text), ([], ["B-1"]))
 
+    _EN = "| Session ID | Title | Repo | Status |\n|---|---|---|---|\n"
+
+    def test_english_tables_from_the_old_init_are_read(self):
+        """v1.4.0 전의 `/init` 은 영어 표를 만들었다 — 승인 대기 세션이 있는데 「활성 세션 없음」으로 나왔다(2026-12-26)."""
+        for tail in ("", " (last 7)", " (완료 세션 — 정리됨)"):
+            text = ("## Active / Planned Sessions\n\n" + self._EN + "| A-1 | 가 | r | A (승인 대기) |\n\n"
+                    f"## Recent Completed{tail}\n\n" + self._EN + "| B-1 | 나 | r | ✅E |\n")
+            self.assertEqual(self._ids(text), (["A-1"], ["B-1"]), tail)
+
+    def test_english_table_with_other_columns_is_not_read_by_position(self):
+        """칸 순서가 다른 표를 자리로 읽으면 상태가 제목으로 나온다."""
+        text = ("## Recent Completed Sessions\n\n| Session ID | Status | Completed Date | Track |\n|---|---|---|---|\n"
+                "| B-1 | ✅E | 2026-07-07 | 나 |\n")
+        self.assertEqual(self._ids(text), ([], []))
+
+    def test_finished_rows_move_to_the_front_of_completed(self):
+        text = ("## 현재 세션\n\n" + self._HEAD + "| A-1 | 가 | r | ✅E (2026-12-24) |\n| A-2 | 나 | r | C |\n"
+                "| A-3 | 다 | r | **✅** (2026-12-22) |\n\n## 최근 완료 세션\n\n" + self._HEAD + "| B-1 | 라 | r | ✅E |\n")
+        self.assertEqual(self._ids(text), (["A-2"], ["A-1", "A-3", "B-1"]))
+        self.assertEqual(sdp.parse_session_index(text)[4], "가", "배너 대체값은 첫 완료 카드와 같은 세션이다")
+
+    def test_check_mark_inside_a_running_status_stays_active(self):
+        for status in ("D ✅ (검토 카드 확인 대기)", "A ✅ · B ✅ · C 진행", "A✅ → B✅", ""):
+            text = "## 현재 세션\n\n" + self._HEAD + f"| A-1 | 가 | r | {status} |\n"
+            self.assertEqual(self._ids(text), (["A-1"], []), status)
+
+    def test_session_in_both_tables_is_shown_once(self):
+        text = ("## 현재 세션\n\n" + self._HEAD + "| A-1 | 가 | r | ✅E |\n\n"
+                "## 최근 완료 세션\n\n" + self._HEAD + "| B-1 | 나 | r | ✅E |\n| A-1 | 가 | r | ✅E |\n")
+        self.assertEqual(self._ids(text), ([], ["A-1", "B-1"]))
+
 
 class TestParsersFromReview(unittest.TestCase):
     """파서 — 코드 리뷰(2026-10-15)가 재현한 결함."""
@@ -1303,6 +1334,9 @@ class TestParsePlanProgress(unittest.TestCase):
             ("공개한다. 할 일은 다음과 같다:\n- 하나", "공개한다."),                                       # 이름표가 뒤에 붙은 문단
             ("<!-- 안내\n주석이다. -->\n\n목표다. 뒤.", "목표다."),
             ("***\n\n가로줄 뒤 문단.", ""),
+            ("**흐름**\n\n- 하나", ""),                                                                # 굵은 이름표 하나
+            ("**게시판을 공개한다.**\n\n- 하나", "게시판을 공개한다."),                                    # 굵게 쓴 문장은 목표다
+            ("**게시판**을 **공개**", "게시판을 공개"),
             ("", ""),
         ):
             self.assertEqual(self.details(body)["goal"], want, body)

@@ -159,6 +159,14 @@ class TestSessionLists(unittest.TestCase):
         html = render(sessions={"active": [], "completed": []})
         self.assertTrue(html.startswith("<!DOCTYPE html>"))
 
+    def test_completed_section_is_hidden_when_there_is_nothing_to_show(self):
+        """완료 표가 없는 프로젝트의 화면에 제목만 있는 칸이 나왔다(2026-12-26). 활성 칸은 비어도 남는다."""
+        row = {"id": "X-1", "repo": "r", "status": "✅E", "title": "가"}
+        empty = render(sessions={"active": [], "completed": []})
+        self.assertNotIn("최근 완료 세션", empty)
+        self.assertIn("활성 세션 없음", empty)
+        self.assertIn("최근 완료 세션", render(sessions={"active": [], "completed": [row]}))
+
 
 class TestMarkdownBlocksFromReview(unittest.TestCase):
     """계획 전문 패널의 마크다운 변환 — 코드 리뷰(2026-10-15)가 재현한 결함."""

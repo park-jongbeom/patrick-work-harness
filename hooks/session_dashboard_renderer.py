@@ -995,6 +995,12 @@ def generate_html(
     plan_html += render_gate_documents(gate_docs)
 
     # HTML 템플릿
+    completed_html = f"""        <div class="sessions">
+            <h2>🏆 최근 완료 세션</h2>
+{completed_cards}        </div>
+
+""" if completed_cards else ""
+
     html = f"""<!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -1089,11 +1095,7 @@ def generate_html(
             </table>
         </div>
 
-        <div class="sessions">
-            <h2>🏆 최근 완료 세션</h2>
-{completed_cards}        </div>
-
-        <div class="footer">
+{completed_html}        <div class="footer">
             <p>📂 정본 저장소: <code>{HARNESS_PLANS_DIR}/current_work/archive/session_history/</code></p>
             <p>🔗 현재 세션: <code>CURRENT_SESSION.md</code> · 세션 인덱스: <code>SESSION_INDEX.md</code> · 마스터 플랜: <code>00_MASTER_PLAN.md</code></p>
             <p style="margin-top: 10px; opacity: 0.6;">⚙️ Gate 스킬 종료 시 자동 동기화</p>

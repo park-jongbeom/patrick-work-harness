@@ -158,16 +158,21 @@ def parse_current_session(content):
     return data
 
 
-def _session_rows(content, heading):
-    """`heading` 절의 세션 표 → 데이터 행마다 칸 목록. 표가 없으면 빈 목록.
+#: 세션 표의 머리 행. 영어는 v1.4.0 전의 `/init` 이 만든 네 칸일 때만 — 칸 순서가 다른 영어 표를 자리로 읽으면 상태가 제목이 된다
+_SESSION_HEAD_KO = r"\|\s*세션 ID"
+_SESSION_HEAD_EN = r"\|\s*Session ID\s*\|\s*Title\s*\|\s*Repo\s*\|\s*Status\s*\|"
+
+
+def _session_rows(content, heading, head_row=_SESSION_HEAD_KO):
+    """`heading`(정규식) 절의 세션 표 → 데이터 행마다 칸 목록. 표가 없으면 빈 목록.
 
     제목과 표 사이의 설명 줄은 건너뛴다 — 표가 제목 바로 아래에만 있다고 보면, 설명 한 줄에 칸이
     조용히 비었다(2026-12-22). 절은 다음 제목에서 끝난다 — 글로만 적은 절이 다음 절의 표를 집지 않는다.
     """
-    section = re.search(re.escape(heading) + r"[ \t]*\n(.*?)(?=\n##|\Z)", content, re.DOTALL)
+    section = re.search(heading + r"[ \t]*\n(.*?)(?=\n##|\Z)", content, re.DOTALL)
     lines = section.group(1).split("\n") if section else []
     for k, line in enumerate(lines):
-        if re.match(r"\|\s*세션 ID", line):
+        if re.match(head_row, line):
             # 머리 행과 구분 행(`|---|...|`) 다음부터 데이터 행
             return [[p.strip() for p in row.split("|")] for row in lines[k + 2:] if "|" in row]
     return []
@@ -220,7 +225,8 @@ def parse_session_index(content):
         next_action = action_match.group(1)
 
     # 현재 세션 (활성)
-    for parts in _session_rows(content, "## 현재 세션"):
+    for parts in (_session_rows(content, "## 현재 세션")
+                  + _session_rows(content, "## Active / Planned Sessions", _SESSION_HEAD_EN)):
         if len(parts) >= 4:
             sessions["active"].append(
                 {
@@ -232,7 +238,8 @@ def parse_session_index(content):
             )
 
     # 최근 완료 세션
-    for parts in _session_rows(content, "## 최근 완료 세션"):
+    for parts in (_session_rows(content, "## 최근 완료 세션")
+                  + _session_rows(content, r"## Recent Completed[^\n]*", _SESSION_HEAD_EN)):
         if len(parts) >= 5:
             sessions["completed"].append(
                 {
@@ -243,7 +250,14 @@ def parse_session_index(content):
                 }
             )
 
-    # 「최근 완료」 표 첫 데이터 행의 제목 (활성 세션 없을 때 배너 폴백용)
+    # 끝난 세션을 「현재 세션」 표에 두는 문서가 있다 — 상태의 맨 앞이 ✅ 면 완료로 옮긴다(`D ✅ (확인 대기)` 는 진행 중).
+    # 두 표에 다 있으면 앞의 것만 남긴다.
+    done = [s for s in sessions["active"] if s["status"].lstrip("* ").startswith("✅")]
+    done_ids = {s["id"] for s in done}
+    sessions["active"] = [s for s in sessions["active"] if s not in done]
+    sessions["completed"] = done + [s for s in sessions["completed"] if s["id"] not in done_ids]
+
+    # 완료 목록 첫 행의 제목 (활성 세션 없을 때 배너 폴백용)
     last_completed_title = ""
     if sessions["completed"]:
         last_completed_title = sessions["completed"][0]["title"]
@@ -1222,7 +1236,8 @@ def _clip(text, limit):
 def _phase_goal(lines):
     """Phase 제목 바로 아래 첫 문단의 첫 문장. 표·목록이 먼저면 목표를 적지 않은 문서라 비운다.
 
-    인용(`>`) 문단과 주석은 건너뛴다 — 실제 문서에서 인용은 하네스가 적은 표 쓰는 법이었다. `:` 로 끝나면 목록의 이름표다.
+    인용(`>`) 문단과 주석은 건너뛴다 — 실제 문서에서 인용은 하네스가 적은 표 쓰는 법이었다. `:` 로 끝나거나
+    문장부호 없는 굵은 글씨 하나뿐이면(`**흐름**`) 목록의 이름표다.
     """
     prose = []
     for line in (ln.strip() for ln in _COMMENT.sub("", "\n".join(lines)).split("\n")):
@@ -1232,6 +1247,8 @@ def _phase_goal(lines):
             prose.append(line)
         elif prose:
             break
+    if re.fullmatch(r"\*\*[^*.!?]+\*\*", " ".join(prose)):
+        return ""
     whole = _strip_md(" ".join(prose))
     found = _SENTENCE.match(whole)
     first = found.group(0) if found else whole
