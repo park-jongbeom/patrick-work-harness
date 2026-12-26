@@ -16,9 +16,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -1542,6 +1544,15 @@ class TestLaneLedgers(ReportCase):
 
 
 _TEST_PROCESS = os.getpid()
+REAL_MIN_BYTES = hr.PARALLEL_MIN_BYTES
+
+
+def kill_group(proc):
+    """시험이 실패해도 띄운 프로세스를 남기지 않는다."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+    proc.stdout.close()
 
 
 def _read_or_die(path):
@@ -1630,6 +1641,42 @@ class TestParallelRead(ReportCase):
             data = hr.collect(self.root)
             hr.local_version_rows(data["sessions"], self.root, self.SEEN)
         pool.assert_not_called()
+
+    def test_segment_copies_stay_inside_the_parents_folder(self):
+        """갑자기 죽은 자식은 자기 사본을 지우지 못한다 — 부모가 폴더째 지우려면 사본이 모두 그 안에 있어야 한다."""
+        data = hr.collect(self.root)
+        with mock.patch.object(tempfile, "mkdtemp", wraps=tempfile.mkdtemp) as made:
+            hr.local_version_rows(data["sessions"], self.root, self.SEEN)
+        parents = {c.kwargs.get("dir") for c in made.call_args_list if c.kwargs["prefix"] == "harness-segment-"}
+        self.assertEqual([os.path.basename(p or "")[:17] for p in parents], ["harness-segments-"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hr.PARALLEL_WORKERS > 1, "mkfifo 가 없거나 CPU 가 적어 나눠 읽지 않는다")
+    def test_no_child_outlives_a_killed_parent(self):
+        """`timeout` 은 부모에게만 SIGTERM 을 보낸다. 자식도 부모의 표준 출력을 쥐고 있어, 그것이 닫혀야 모두 끝난 것이다."""
+        fifo = os.path.join(self.root, "-w-p0", "wait.jsonl")        # 이것을 연 자식은 시험이 놓아줄 때까지 멈춰 있다
+        os.mkfifo(fifo)
+        with open(os.path.join(self.root, "-w-p0", "big.jsonl"), "wb") as f:
+            f.truncate(REAL_MIN_BYTES)                               # 나눠 읽는 문턱을 넘긴다(빈 자리라 디스크를 쓰지 않는다)
+        env = {**os.environ, "TMPDIR": self.tmp, "HOME": self.root, "HARNESS_FEEDBACK_HOME": self.root}
+        for sig, code in ((signal.SIGTERM, 143), (signal.SIGKILL, -signal.SIGKILL)):
+            with self.subTest(sig.name):
+                proc = subprocess.Popen([sys.executable, hr.__file__, "--projects-dir", self.root, "--out", self.tmp],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                        start_new_session=True)
+                self.addCleanup(kill_group, proc)
+                with open(self.wait_for_reader(fifo), "wb"):
+                    proc.send_signal(sig)
+                    out, _ = proc.communicate(timeout=10)
+                self.assertEqual((proc.returncode, out), (code, b""))
+
+    def wait_for_reader(self, fifo):
+        """자식이 `fifo` 를 읽으려고 열 때까지 기다린다 → 쓰는 쪽 fd."""
+        until = time.monotonic() + 20
+        while time.monotonic() < until:
+            with contextlib.suppress(OSError):                       # 읽는 쪽이 아직 없다
+                return os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            time.sleep(0.01)
+        self.fail("기록을 읽는 자식이 나오지 않았다")
 
 
 class TestVersionSegments(ReportCase):
