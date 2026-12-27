@@ -17,6 +17,8 @@
 
 극성: 다른 가드와 달리 **fail-closed** 다. 승인은 있는데 레인 판정을 못 읽거나, git·설정을 확인할 수
 없으면 막는다. 해제 카운터(몇 번 뒤 통과)는 두지 않는다 — 안전 승격이 세 번 뒤 조용히 풀리면 안 된다.
+예외 하나 — 레인이 꺼진 프로젝트(LANE-OFF-PASS-1, 2026-12-27): 계획이 자율이라고 하지 않고, `HEAD` 에 커밋된 설정에서
+레인이 꺼진 것을 읽어 확인했으면 검토 레인으로 보고 알림 한 줄과 함께 지나간다. 읽지 못했거나 값이 이상하면 전처럼 막는다.
 
 새 형식 계획(레인 판정에 `멈춤 트리거` 라벨, LANE-LOOP-1-a 2026-11-23)은 자율 레인을 「목표 Phase 까지 반복」으로
 돌리는 계획이다. 이때는 멈춤 범주 경로(`STOP_PROTECTED`·설정의 `protected_paths`)와 계획 밖 파일만 막고, 기존 시험
@@ -24,7 +26,7 @@
 — 프로젝트는 옛 스킬 사본을 돈다. Gate 절차가 채우는 문서(`LAYER2_DOCS`)를 계획에 없이 고친 것은 두 형식 모두 표시만 한다.
 
 설정은 기준 커밋의 `.claude/harness-answers.yml` 에서 읽는다(`git show`). 실행 중인 세션이 작업
-트리에서 자기 정책을 풀지 못하게 하려는 것이다. 키·기본값·근거 → skills/SKILL_DETAIL.md §Lane Routing.
+트리에서 자기 정책을 풀지 못하게 하려는 것이다. 위 예외만 `HEAD` 를 본다 — 레인 블록이 없는 계획에는 기준 커밋이 없다. 키·기본값·근거 → skills/SKILL_DETAIL.md §Lane Routing.
 """
 
 import ast
@@ -99,11 +101,14 @@ def _scalar(value):
     return value.split(" #", 1)[0].strip().strip("'\"")
 
 
+LANE_KEY = re.compile(r"^autonomous_lane:[ \t]*(?:#[^\n]*)?\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)", re.M)
+
+
 def lane_settings(text):
     """`autonomous_lane:` 블록 → dict. 블록이 없으면 enabled=False. 숫자가 틀리면 Unverifiable."""
     out = dict(LIMIT_DEFAULTS, enabled=False, protected_paths=[])
     # 키 줄 뒤의 주석(`autonomous_lane:  # 설명`)도 정상 YAML 이다 — 못 읽으면 레인이 꺼진 것으로 보인다
-    m = re.search(r"^autonomous_lane:[ \t]*(?:#[^\n]*)?\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)*)", text or "", re.M)
+    m = LANE_KEY.search(text or "")
     if not m:
         return out
     key = None
@@ -232,6 +237,74 @@ def answers_at(base):
     return text if rc == 0 else ""
 
 
+def says_off(text):
+    """설정 글이 레인을 끈다고 분명히 말하는가 — 켜는 줄이 없거나 값이 모두 `false` 일 때만.
+
+    `lane_settings` 는 `true` 가 아닌 값(`ture`·`yes`)과 읽지 못한 꼴(한 줄 `{enabled: true}`)도 꺼짐으로 돌려주므로,
+    그것만으로는 켜려던 프로젝트를 꺼졌다고 읽는다. 숫자 칸이 틀리면 `lane_settings` 가 Unverifiable 을 낸다.
+    """
+    lane_settings(text)
+    live = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#")) + "\n"
+    blocks = LANE_KEY.findall(live)
+    if len(blocks) != len(re.findall(r"auto\w*_lane", live, re.I)):     # 한 줄 꼴·키 오타
+        return False
+    lines = [line for block in blocks for line in block.splitlines() if "enabled" in line.split(" #", 1)[0].lower()]
+    values = [re.match(r"^\s+enabled:\s*(.*)$", line) for line in lines]
+    return all(v and _scalar(v.group(1)).lower() == "false" for v in values)
+
+
+def committed_lane_off():
+    """`HEAD` 에 커밋된 설정에서 레인이 꺼져 있으면 까닭 한 줄, 아니면(확인하지 못한 것 포함) 빈 글.
+
+    `answers_at` 은 읽기 실패와 파일 없음을 똑같이 빈 글로 돌려주므로 여기서는 차례로 가린다.
+    """
+    if git("rev-parse", "--git-dir")[0] != 0:
+        here = os.path.realpath(BASE_DIR)
+        while not os.path.lexists(os.path.join(here, ".git")):
+            up = os.path.dirname(here)
+            if up == here:
+                return "git 저장소가 아니라 커밋된 설정이 없다"
+            here = up
+        return ""       # `.git` 은 있는데 git 이 읽지 못한다
+    if git("rev-parse", "--verify", "-q", "HEAD")[0] != 0:
+        rc, commits = git("rev-list", "--all", "-n", "1")
+        return "커밋이 없어 커밋된 설정도 없다" if rc == 0 and not commits.strip() else ""
+    rc, prefix = git("rev-parse", "--show-prefix")
+    if rc != 0:
+        return ""
+    # 저장소 하위 폴더에서 연 프로젝트는 설정을 그 폴더에 둘 수 있다 — 어느 쪽이든 켜져 있으면 꺼짐이 아니다
+    for path in {".claude/harness-answers.yml", prefix.strip() + ".claude/harness-answers.yml"}:
+        rc, listed = git("ls-tree", "--full-tree", "HEAD", path)
+        if rc != 0:
+            return ""
+        if not listed.strip():
+            continue
+        if not listed.startswith("100"):    # 심볼릭 링크는 내용 대신 가리키는 경로가 읽힌다
+            return ""
+        rc, text = git("show", f"HEAD:{path}")
+        if rc != 0 or not says_off(text):
+            return ""
+    return "커밋된 .claude/harness-answers.yml 에 autonomous_lane.enabled: true 가 없다"
+
+
+def lane_off(plan):
+    """레인이 꺼진 프로젝트의 검토 레인 작업이면 까닭 한 줄, 아니면 빈 글(전처럼 막는다). LANE-OFF-PASS-1.
+
+    왜: 2026-12-23 레인이 꺼진 프로젝트에서 사용자가 「Gate A 승인. 자율레인 승인한다」고 한 뒤, 구현과 검증을 마친 대화가
+    Gate E 앞에서 멈췄다. `plan["lane"]` 은 다른 칸이 틀린 자율 계획에도 「검토」라 쓰지 않고 이유 글을 본다.
+    """
+    review = r"레인 값이 자율이 아님: 검토(?:\s*[(（—–-].*)?"
+    if not any(r == "레인 판정 블록 없음" or re.fullmatch(review, r, re.S) for r in plan["reasons"]):
+        return ""
+    # 제목 단계나 띄어쓰기가 틀려 「블록 없음」이 된 자율 계획
+    if re.search(r"^[ \t]*(?:[-*][ \t]+)?\**레인\**[ \t]*[:：][ \t*]*자율|^#+[ \t]*레인[ \t]*판정.*자율", read_session(), re.M):
+        return ""
+    try:
+        return committed_lane_off()
+    except Exception:   # 예상 못 한 실패도 막는 쪽
+        return ""
+
+
 def scope_check(plan):
     """Gate E 진입 전 대조. 반환: (위반 목록, 표시 목록, 요약 한 줄).
 
@@ -314,8 +387,29 @@ def stop_reason(problems):
             + "\n  변경을 계획 범위로 되돌린 뒤 다시 /gate-e 를 부르거나, 새 /gate-a 로 검토 레인 계획을 세우세요.")
 
 
+def send_back(event, reason):
+    """절차 누락 — 세션을 멈추지 않고 되돌려 보낸다."""
+    if event == "UserPromptExpansion":
+        out = {"decision": "block", "reason": reason}
+    else:
+        out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                      "permissionDecisionReason": reason}}
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
 def on_gate_e(event):
     plan = read_plan()
+    d_missing = "Gate D 기록 없음 — CURRENT_SESSION.md 에 `## Gate D` 블록과 `self-debug N회`·`FIX-B N건` 표지가 없다"
+    has_d = gate_d_recorded(read_session())
+    off = lane_off(plan)
+    if off:
+        note = "이 프로젝트는 자율 레인이 꺼져 있어 검토 레인으로 봅니다"
+        if not has_d:
+            return send_back(event, f"[레인] {d_missing}. {note}. 먼저 /gate-d 로 시험을 돌리고 결과를 기록한 뒤 "
+                                    f"/gate-e 를 다시 부르세요.")
+        print(json.dumps({"systemMessage": f"[레인] {note} — {off}"}, ensure_ascii=False))
+        return 0
     flags = []
     try:
         problems, flags, summary = scope_check(plan)
@@ -323,23 +417,15 @@ def on_gate_e(event):
         problems, summary = [f"확인 불가 — {e}"], ""
     except Exception as e:  # 예상 못 한 실패도 막는 쪽
         problems, summary = [f"확인 불가 — {type(e).__name__}: {e}"], ""
-    d_missing = "Gate D 기록 없음 — CURRENT_SESSION.md 에 `## Gate D` 블록과 `self-debug N회`·`FIX-B N건` 표지가 없다"
-    has_d = gate_d_recorded(read_session())
     if not problems and has_d:
         shown = f" · 표시 {len(flags)}건: " + "; ".join(flags) if flags else ""
         print(json.dumps({"systemMessage": f"[레인] 자율 레인 범위 확인 통과 ({summary}){shown}"},
                          ensure_ascii=False))
         return 0
     if not problems:
-        # 범위는 지켰고 Gate D 만 건너뛴 경우 — 세션을 멈추지 않고 되돌려 보낸다
-        reason = (f"[레인] {d_missing}. 자율 레인도 Gate D 는 생략하지 않는다 — 먼저 /gate-d 로 시험을 돌리고 결과를 "
-                  f"기록한 뒤 /gate-e 를 다시 부르세요.")
-        if event == "UserPromptExpansion":
-            print(json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False))
-        else:
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                     "permissionDecisionReason": reason}}, ensure_ascii=False))
-        return 0
+        # 범위는 지켰고 Gate D 만 건너뛴 경우
+        return send_back(event, f"[레인] {d_missing}. 자율 레인도 Gate D 는 생략하지 않는다 — 먼저 /gate-d 로 시험을 "
+                                f"돌리고 결과를 기록한 뒤 /gate-e 를 다시 부르세요.")
     if not has_d:
         problems = problems + [d_missing]
     reason = stop_reason(problems)

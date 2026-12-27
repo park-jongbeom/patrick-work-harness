@@ -5,6 +5,9 @@
 완료다(적용 계획 S7).
 """
 
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -13,6 +16,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lane-scope-guard.py")
 
@@ -120,7 +124,8 @@ class LaneGuardCase(unittest.TestCase):
         self.write("tests/test_slug.py", "from src.slug import slug\n\ndef test_slug():\n    assert slug(' a b ') == 'a-b'\n")
 
     def run_hook(self, payload, transcript=APPROVED):
-        tpath = os.path.join(self.repo, ".git", "transcript.jsonl")   # 저장소 diff 에 안 잡히는 곳
+        # 저장소 diff 에 안 잡히는 곳 — `.git` 이 없어야 하는 시험은 바깥 자리를 준다
+        tpath = getattr(self, "tpath", None) or os.path.join(self.repo, ".git", "transcript.jsonl")
         with open(tpath, "w", encoding="utf-8") as f:
             for line in transcript:
                 f.write(json.dumps(line, ensure_ascii=False) + "\n")
@@ -365,6 +370,190 @@ class TestFailClosed(LaneGuardCase):
         shutil.rmtree(os.path.join(self.repo, ".git"))
         os.makedirs(os.path.join(self.repo, ".git"))     # 대화 기록 자리만 남긴다
         self.assertDenied(self.gate_e(), "확인 불가")
+
+
+class TestLaneOff(LaneGuardCase):
+    """레인이 꺼진 프로젝트에서 「자율 레인 승인」이라고 말한 검토 레인 작업은 세우지 않고 알린다(LANE-OFF-PASS-1).
+
+    왜: 2026-12-23 레인이 꺼진 프로젝트에서 「Gate A 승인.  자율레인 승인한다.」 뒤 구현과 검증을 마친 대화가 Gate E 앞에서
+    멈췄고, 멈춤 글에는 레인이 꺼져 있다는 말이 없었다. 「꺼짐」은 커밋된 설정을 읽어 확인한 때만이다 — 나머지는 전처럼 세운다.
+    """
+
+    SAID = [gate_a_call(), user("Gate A 승인.  자율레인 승인한다.")]
+    OFF = ANSWERS.replace("enabled: true", "enabled: false")
+
+    def setUp(self):
+        super().setUp()
+        self.implement()
+        self.no_lane_block()
+
+    def edit_plan(self, change):
+        with open(os.path.join(self.repo, "CURRENT_SESSION.md"), encoding="utf-8") as f:
+            doc = f.read()
+        changed = change(doc)
+        self.assertNotEqual(doc, changed, "계획이 바뀌지 않았다")
+        self.write("CURRENT_SESSION.md", changed)
+
+    def no_lane_block(self):
+        self.edit_plan(lambda d: d[:d.index("### 레인 판정")] + d[d.index("### 변경 파일"):])
+
+    def lane_cell(self, value):
+        self.set_plan(PLANNED)
+        self.edit_plan(lambda d: d.replace("- **레인**: 자율", f"- **레인**: {value}"))
+
+    def commit_answers(self, text, rel=".claude/harness-answers.yml"):
+        self.write(rel, text)
+        sh(self.repo, "add", "--", rel)
+        sh(self.repo, "commit", "-q", "-m", "answers")
+
+    def assertNotified(self, result, why=""):
+        self.assertPassed(result)
+        self.assertEqual(list(result[1]), ["systemMessage"])
+        self.assertIn("자율 레인이 꺼져 있어 검토 레인으로 봅니다", result[1]["systemMessage"])
+        self.assertIn(why, result[1]["systemMessage"])
+
+    # ── 지나감 ──
+    def test_no_lane_block_and_committed_false_passes_with_a_notice(self):
+        self.commit_answers(self.OFF)
+        self.assertNotified(self.gate_e(self.SAID), "enabled: true 가 없다")
+
+    def test_review_lane_plan_passes(self):
+        self.commit_answers(self.OFF)
+        for cell in ("검토", "검토 (설정이 꺼져 있음)", "검토 — 설정이 꺼져 있음"):
+            with self.subTest(cell):
+                self.lane_cell(cell)
+                self.assertNotified(self.gate_e(self.SAID))
+
+    def test_no_answers_file_passes(self):
+        sh(self.repo, "rm", "-q", ".claude/harness-answers.yml")
+        sh(self.repo, "commit", "-q", "-m", "no answers")
+        self.assertNotified(self.gate_e(self.SAID))
+
+    def test_no_lane_setting_passes(self):
+        for text in ('project: "t"\n', 'project: "t"\n# autonomous_lane:\n#   enabled: true\n',
+                     'autonomous_lane:\n  # enabled: true\n  max_files: 5\n'):
+            with self.subTest(text):
+                self.commit_answers(text)
+                self.assertNotified(self.gate_e(self.SAID))
+
+    def test_folder_without_git_passes(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.tpath = os.path.join(outside, "transcript.jsonl")
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        self.assertNotified(self.gate_e(self.SAID), "git 저장소가 아니라")
+
+    def test_repository_without_commits_passes(self):
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        sh(self.repo, "init", "-q")
+        self.assertNotified(self.gate_e(self.SAID))
+
+    def test_typed_gate_e_passes(self):
+        self.commit_answers(self.OFF)
+        self.assertNotified(self.run_hook({"hook_event_name": "UserPromptExpansion", "command_name": "gate-e",
+                                           "prompt": "/gate-e"}, self.SAID))
+
+    # ── 세우지 않고 거부 ──
+    def test_without_a_gate_d_record_it_is_sent_back_without_stopping(self):
+        self.commit_answers(self.OFF)
+        self.edit_plan(lambda d: d.split("## Gate D 검증")[0])
+        rc, out = self.gate_e(self.SAID)
+        self.assertEqual((rc, out["hookSpecificOutput"]["permissionDecision"]), (0, "deny"))
+        self.assertNotIn("continue", out)
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        for needle in ("[레인] Gate D 기록 없음", "자율 레인이 꺼져 있어 검토 레인으로 봅니다", "/gate-d"):
+            self.assertIn(needle, reason)
+        rc, typed = self.run_hook({"hook_event_name": "UserPromptExpansion", "command_name": "gate-e",
+                                   "prompt": "/gate-e"}, self.SAID)
+        self.assertEqual(typed, {"decision": "block", "reason": reason})
+
+    # ── 전처럼 세움 ──
+    def test_plan_that_says_autonomous_still_stops(self):
+        self.commit_answers(self.OFF)
+        self.base = sh(self.repo, "rev-parse", "--short", "HEAD")
+        self.set_plan(PLANNED)
+        self.assertDenied(self.gate_e(self.SAID), "enabled: true 가 없음")
+        self.edit_plan(lambda d: d.replace("`python3 -m pytest tests/test_slug.py -q`", "시험을 돌린다"))
+        self.assertDenied(self.gate_e(self.SAID), "수락 명령")       # 다른 칸이 틀려 「검토」로 떨어진 자율 계획
+
+    def test_lane_cell_that_is_not_plainly_review_still_stops(self):
+        self.commit_answers(self.OFF)
+        for cell in ("", "검토에서 자율로 바꿈"):
+            with self.subTest(cell):
+                self.lane_cell(cell)
+                self.assertDenied(self.gate_e(self.SAID), "레인 값이 자율이 아님")
+
+    def test_lane_on_still_stops(self):
+        self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_turning_the_lane_off_only_in_the_working_tree_still_stops(self):
+        self.write(".claude/harness-answers.yml", self.OFF)
+        self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_broken_git_folder_still_stops(self):
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        os.makedirs(os.path.join(self.repo, ".git"))
+        self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_setting_that_is_not_plainly_off_still_stops(self):
+        lane = "autonomous_lane:\n"
+        for text in (lane + "  enabled: ture\n", lane + "  enabled: yes\n", lane + "  enabled:\n",
+                     lane + "  enabled: false\n  max_files: 많이\n", lane + "  enabled: false\n  enabled: true\n",
+                     lane + '  "enabled": true\n', "autonomous_lane: {enabled: true}\n",
+                     lane + "  Enabled: true\n", "autonomus_lane:\n  enabled: true\n",
+                     lane + "  enabled: false\n" + lane + "  enabled: true\n"):
+            with self.subTest(text):
+                self.commit_answers(text)
+                self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_setting_committed_as_a_link_still_stops(self):
+        self.write("shared.yml", ANSWERS)
+        path = os.path.join(self.repo, ".claude", "harness-answers.yml")
+        os.remove(path)
+        try:
+            os.symlink("../shared.yml", path)
+        except OSError:
+            self.skipTest("심볼릭 링크를 만들 수 없는 환경")
+        sh(self.repo, "add", "--", "shared.yml", ".claude")
+        sh(self.repo, "commit", "-q", "-m", "link")
+        self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_autonomous_plan_under_a_misformed_heading_still_stops(self):
+        self.commit_answers(self.OFF)
+        for heading, lane in (("#### 레인 판정", "- **레인**: 자율"), ("## 레인 판정", "- **레인**: 자율"),
+                              ("### 레인판정", "- **레인**: 자율"), ("### 레인 판정: 자율", "")):
+            with self.subTest(heading):
+                self.set_plan(PLANNED)
+                self.no_lane_block()
+                self.edit_plan(lambda d: d.replace("### 변경 파일", f"{heading}\n{lane}\n\n### 변경 파일"))
+                self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_lane_on_in_a_project_below_the_repository_root_still_stops(self):
+        sub = os.path.join(self.repo, "app")
+        self.commit_answers(self.OFF)
+        self.commit_answers(ANSWERS, "app/.claude/harness-answers.yml")
+        shutil.move(os.path.join(self.repo, "CURRENT_SESSION.md"), sub)
+        self.tpath = os.path.join(self.repo, ".git", "transcript.jsonl")
+        self.repo = sub
+        self.assertDenied(self.gate_e(self.SAID), "레인 판정 블록 없음")
+
+    def test_error_while_reading_the_setting_still_stops(self):
+        spec = importlib.util.spec_from_file_location("lane_scope_guard_off", SCRIPT)
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        self.commit_answers(self.OFF)
+        guard.BASE_DIR = self.repo
+        for broken, stops in ((None, False), (OSError("git 없음"), True)):
+            with self.subTest(broken), io.StringIO() as buf, contextlib.redirect_stdout(buf):
+                patch = mock.patch.object(guard, "committed_lane_off", side_effect=broken) if broken \
+                    else contextlib.nullcontext()
+                with patch:
+                    guard.on_gate_e("PreToolUse")
+                self.assertEqual(json.loads(buf.getvalue()).get("continue") is False, stops)
+
+    def test_protected_path_edit_is_still_asked(self):
+        self.commit_answers(self.OFF)
+        self.assertAsked(self.edit("migrations/001.sql", self.SAID), "migrations/001.sql")
 
 
 class TestPreexistingUntracked(LaneGuardCase):

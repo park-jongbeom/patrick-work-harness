@@ -8,7 +8,7 @@ effort: low
 
 ---
 
-0. **Autonomous lane only — review card** (sessions approved with 「자율 레인 승인」; skip otherwise). This is the lane's one
+0. **Autonomous lane only — review card** (「자율 레인 승인」 on a plan with lane 자율; else skip). This is the lane's one
    human stop after approval. With a target Phase, follow `SKILL_DETAIL.md §Lane Loop` instead — no stop here.
    - Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane_card.py" card --run` and paste its output verbatim. The script re-runs the
      plan's acceptance commands and counts the diff itself — do not restate or soften its flags.
