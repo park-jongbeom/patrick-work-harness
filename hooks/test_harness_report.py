@@ -1459,7 +1459,9 @@ class TestLaneLedgers(ReportCase):
         self.assertEqual(hr.lane_ledger_summaries([{"cwd": self.root}]), [])          # 원장이 없는 폴더
 
     def test_lane_predictions_count_cards_and_are_uncountable_without_summaries(self):
-        log = os.path.join(os.path.dirname(HERE), "DECISION_LOG.md")
+        log = os.path.join(self.root, "DECISION_LOG.md")    # 실제 파일은 판정이 적히면 대기 목록에서 빠진다
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("### [2026-10-22] 사전 등록 — 자율 레인의 판정 지표·예측·중단 규칙 (첫 자율 과제 전에 커밋)\n- **결과**:\n")
         summary = hr.lane_ledger_summary(self.repo(), now=self.NOW)
         title = lambda progress: next(p for p in progress if p["title"].startswith("사전 등록 — 자율 레인의"))
         with_cards = title(hr.prediction_progress(log, [], ledgers=[summary, {**summary, "cards": 3, "times": summary["times"][:3]}]))
