@@ -50,9 +50,7 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
 
 ## 3-B. Gate B Rows (plan verification checks)
 
-**Escalated review (R-14)**: when R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here — do not run it again. No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). The review reads the diff; it never stands in for the rows below, which run and leave evidence.
-
-> Why at Gate C, and why escalate → `SKILL_DETAIL.md §Code-Review Escalation Rationale`.
+**Escalated review (R-14)**: when R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here — do not run it again (why → `SKILL_DETAIL.md §Code-Review Escalation Rationale`). No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). The review reads the diff; it never stands in for the rows below, which run and leave evidence.
 
 **Gate B rows** — for each row of the Gate B block's `### 검증 항목` table, run its `Gate D 검증` cell and write the result with evidence (command, test name, file·line). Results: 통과 · 실패 · 검증 못 함 · 잘못 켬.
 - **Companion skills** — for each skill the block's 「보조 스킬 —」 line marks `Gate D` with a row that is on (an area instead of rows → the first row of that area), call it with the Skill tool on this plan's changed files before running that row. One marked `Gate D 2-B` waits for a stuck loop (2-B). Start the row's evidence with `[스킬: <name>]` and what it found; the row still needs its own command or file·line. A finding outside the plan is listed, not fixed. Not callable → `[스킬 미가용: <name>]` and run the row without it. This Gate's rules win over the skill's (`SKILL_DETAIL.md §Companion Skills`).
@@ -84,10 +82,9 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
    If none apply, skip refactor and proceed to Step 6.
 
    **Refactor procedure** (when triggered):
-   - Read the Gate D verification result + Gate C code and identify refactoring targets
-   - Write a list of code duplication·complexity·naming·structure improvement points
-   - Perform the refactoring — no additional feature changes beyond the Gate A plan scope
-   - Re-verify — re-run the existing tests with the same command
+   - List the duplication·complexity·naming·structure points to improve
+   - Refactor — no feature change beyond the plan
+   - Re-run the same tests
 
 ### Layer 2 documents
 

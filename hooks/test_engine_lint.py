@@ -143,6 +143,10 @@
  59. gate-a 는 계획을 쓰기 직전에 세션 문서의 머리를 다시 읽고, 다른 창의 열린 세션이면 `SKILL_DETAIL.md` `§Another Window's Session`
      대로 `HOLD_` 파일에 쓴다. `/commit-up` 은 그런 세션 문서를 커밋에서 뺀다 (2026-12-29, TWO-WINDOWS-1 — 한 창이 9분 전에 읽은 것을
      믿고 다른 창의 계획을 셸 명령으로 덮어썼다. 시작할 때 읽는 것만으로는 그사이의 쓰기를 못 본다).
+ 60. 새 시험이 코드의 잘못을 알아채는지는 Gate C 에서 일부러 망가뜨려 본다 — gate-c 가 `SKILL_DETAIL.md`
+     `§Breaking the Code on Purpose` 를 가리키고 기록 줄을 남기며, 그 절은 사본에서만 망가뜨리고 있던 기대값은 바꾸지 않게 한다.
+     Gate 스킬이 다른 Gate 에 맡긴다고 적은 일은 맡은 쪽에도 있어야 한다 (2026-12-29, BREAK-IN-C-1 — gate-c 는 「변이는
+     Gate D 에 남는다」고 했는데 gate-d 에는 한 글자도 없었고, Gate D 는 시험을 못 고쳐 찾은 구멍 6건이 모두 뒤로 밀렸다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -856,6 +860,19 @@ class EngineLint(unittest.TestCase):
         found = hits(r"Tests and builds run only in Gate D|Gate C still runs no tests|never inside Gate C",
                      files=shipped_files() + [ROOT / "README.md"])
         self.assertEqual(found, [], "옛 「Gate C 는 시험을 돌리지 않는다」 문장:\n" + "\n".join(found))
+
+    def test_gate_c_breaks_the_code_on_purpose_while_tests_can_still_be_written(self):
+        read = lambda *p: (ROOT / "skills").joinpath(*p).read_text(encoding="utf-8")
+        gate_c = read("gate-c", "SKILL.md")
+        rule = next((l for l in gate_c.splitlines() if "runs only the tests it wrote or changed" in l), "")
+        for needle in ("§Breaking the Code on Purpose", "in a copy", "gets a new case now"):
+            self.assertIn(needle, rule, "gate-c 의 새 시험 실행 규칙")
+        self.assertIn("`일부러 망가뜨리기: 잡음 N/M", gate_c, "Gate C 블록의 기록 줄")
+        self.assertNotRegex(gate_c, r"(?i)mutations?[^.\n]*stay in Gate D", "Gate D 에 없는 일을 맡긴다고 적음")
+        section = re.search(r"^## §Breaking the Code on Purpose[^\n]*\n(.*?)^## ", read("SKILL_DETAIL.md"), re.M | re.S)
+        self.assertTrue(section, "SKILL_DETAIL 의 `§Breaking the Code on Purpose` 절을 못 찾음")
+        for needle in ("Never break the working tree", "unbroken first", "Do not change\n   an existing expectation", "Delete the copy"):
+            self.assertIn(needle, section[1])
 
     def test_another_windows_session_is_not_overwritten_or_committed(self):
         read = lambda *p: (ROOT / "skills").joinpath(*p).read_text(encoding="utf-8")

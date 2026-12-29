@@ -236,6 +236,33 @@ Resuming takes a new 「자율 레인 승인: Phase N 까지」.
 
 Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test files as read-only (R-2-G; the test-write guard asks first, the autonomous lane forbids it), so a fix made after a Gate D review rarely brought its test. Across 19 sessions on one machine that delegated the review, 14 changed code because of it: 6 pushed the tests for those fixes to a later session, 4 checked them only with a throwaway script, and 4 wrote them in the same session — one of them had moved the review to the end of Gate C. In the autonomous lane, 2 of 2 Gate D reviews that changed code pushed their tests on. Two projects recorded the same cause in three lessons. The review reads the diff; the tests for its fixes join Gate C's run of new and changed tests, and the full suite runs in Gate D.
 
+## §Breaking the Code on Purpose (Gate C — after the new tests pass)
+
+A passing test shows the code works; it does not show the test would notice if the code stopped working. Check that while tests can still be written.
+
+1. **Copy the working tree** (uncommitted changes included, without `.git` and dependency folders where the tests allow it) to a folder
+   outside the repository. Run the new tests there unbroken first — a copy that fails by itself proves nothing (some tests refuse `/tmp`;
+   use another folder). Never break the working tree: a forgotten break ships.
+2. **One break at a time, one per behavior the new tests promise** — usually 3 to 10. Run only the new and changed tests, restore the file, go on.
+   Start with the breaks that tests miss most:
+   - a caller stops passing the new optional argument (the default hides it)
+   - an argument is ignored, and the test passes because its value equals the default (a fixed date that happens to be today)
+   - a safety flag or guard is dropped, or always on (`--force`, dry-run, a permission check)
+   - the place where something must be absent does not exist at all, so 「없음」 passes for the wrong reason
+   - the same rule in a second place (another table, another screen) is wrong
+   - a failure comes in the middle of a step, not between steps
+   - a fake accepts what the real side would refuse, or refuses for the code
+3. **A break no test notices** → add a case to the plan's test files, see it fail on the broken copy and pass on the real code. Do not change
+   an existing expectation. If the new case fails on the real code, the code is wrong: fix it when the plan sets the value, else 「명세·시험
+   충돌」. Another guard already covers it, or no test can reach it → no new case; write which guard or why on the record line.
+4. **Skip** with a reason when there is no new or changed test, or one run of them takes minutes (then break only the riskiest behavior).
+
+Delete the copy afterwards. In the autonomous lane the same holds; adding a case is not editing a test to make it pass.
+
+> Why in Gate C (2026-12-29, BREAK-IN-C-1): in one project 12 cycles broke the code in Gate D, on their own initiative, and 6 of them found
+> a break the new tests missed. The product was right in all 6, but Gate D's test files are read-only: 3 stopped for the user's
+> approval to add the test and 3 left it to the next session.
+
 ## §Companion Skills (Gate C·D — outside skills the user installed)
 
 `gate_areas.py` prints 「보조 스킬 — <name>(<when>)」 for installed skills that fit the plan's areas, and the Gate B block carries the line

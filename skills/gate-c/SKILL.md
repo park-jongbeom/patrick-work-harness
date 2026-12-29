@@ -11,13 +11,14 @@ description: "Code implementation after the Gate A approval. Use on '계획대�
    - Follow the approved file list, direction and execution order
    - No additional changes·refactoring·comment cleanup beyond the plan
    - **Companion skills**: for each skill the Gate B block's 「보조 스킬 —」 line marks `Gate C`, call it with the Skill tool before writing the code it covers — skip one that does not fit this code and say so. Its advice outside the plan is listed, not applied (`SKILL_DETAIL.md §Companion Skills`)
-   - **Escalated review (R-14)**: when the dashboard's `R/V/D 분해` row has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now — they run in Gate D with the rest; Gate D's test files are read-only, so a fix made there leaves its test to a next-session FIX-B. A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
+   - **Escalated review (R-14)**: when the dashboard's `R/V/D 분해` row has R ≥ 6 **or** the plan changes more than 7 files, end this step with the `/code-review` Skill on the diff (effort `medium`, `high` when both hold). Fix its findings and write the tests for those fixes now (Gate D cannot). A finding that needs a file outside the plan is listed, not fixed. Write `코드 리뷰: 지적 N · 고침 M · 시험 K` in the Gate C block. Skill unavailable → Gate D still runs the Gate B rows (`gate-d` 3-B).
 
 2. After implementation, write the result into the Gate C block:
    - The actual changed-file list (state the reason if it differs from the Gate A plan)
    - Per-file key implementation summary (design decisions·core before→after difference)
    - Differences from the Gate A plan and their reasons (if none, "계획 그대로 구현")
    - `새 시험 확인: 실행 N · 시험 오류 고침 M · 값 어긋남 K` — one line (no new or changed test → `새 시험 확인: 해당 없음`)
+   - `일부러 망가뜨리기: 잡음 N/M · 시험 더함 K` — one line, or `해당 없음 — 이유`
 ### Layer 2 documents
 
 If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
@@ -36,7 +37,7 @@ If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `SKILL_DET
 
    In the autonomous lane only a 막힘 stops here: 발동 goes on the review card and open choices follow §Autonomous lane.
 
-> **Gate C runs only the tests it wrote or changed** — once, after Step 1, one file or case at a time (`python3 -m unittest tests.test_x`, `pytest tests/test_x.py`, `npx vitest run src/x.test.ts`, etc.). An error inside the test code itself (a `TypeError`, a bad fixture or import) is fixed here. A new test the planned code fails → fix the code, when the plan sets the value the test expects. **Changing what a test expects is not settled here**: write 「명세·시험 충돌」 with the assertion and the plan line, and STOP — the user decides which side is wrong. The full suite, the build, the run on the code before the change and mutations stay in Gate D. In the autonomous lane do not edit the test either: a failing new test that a plan-settled code fix does not clear is a 막힘.
+> **Gate C runs only the tests it wrote or changed** — once, after Step 1, one file or case at a time (`python3 -m unittest tests.test_x`, `pytest tests/test_x.py`, `npx vitest run src/x.test.ts`, etc.). An error inside the test code itself (a `TypeError`, a bad fixture or import) is fixed here. A new test the planned code fails → fix the code, when the plan sets the value the test expects. **Changing what a test expects is not settled here**: write 「명세·시험 충돌」 with the assertion and the plan line, and STOP — the user decides which side is wrong. **Once they pass, break the code on purpose** (`SKILL_DETAIL.md §Breaking the Code on Purpose`): in a copy, one break per behavior the new tests promise. A break no test notices gets a new case now — Gate D cannot write tests. The full suite, the build and the run on the code before the change stay in Gate D. In the autonomous lane do not edit the test either: a failing new test that a plan-settled code fix does not clear is a 막힘.
 
 ## Scope of 「구현해라」-like instructions
 
