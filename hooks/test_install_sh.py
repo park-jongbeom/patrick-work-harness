@@ -658,6 +658,44 @@ class TestKeepsPerProjectWiring(unittest.TestCase):
         self.install()
         self.assertIn(("Stop", ".*", "gate-a-sync-guard.py"), self.wired())
 
+    def test_going_back_to_a_version_without_a_hook_removes_its_wiring(self):
+        """그 판에 없는 훅 파일은 지워지는데 등록이 남으면, 없는 파일을 부른 python 이 2 로 끝나 모든 입력이 막힌다 (INSTALL-LOST-FILE-1)."""
+        name = "fresh-cycle-notice.py"
+        old = os.path.join(self.home, "old")
+        shutil.copytree(os.path.join(ROOT, "hooks"), os.path.join(old, "hooks"), ignore=shutil.ignore_patterns("__pycache__", "test_*", name))
+        os.makedirs(os.path.join(old, "skills"))
+        shutil.copy(os.path.join(ROOT, "plugin.json"), old)
+        self.install()
+        clean = self.read_bytes()
+        cfg = json.loads(clean)
+        script = f"{self.hooks_dir}/{name}"
+        hook = lambda command: {"type": "command", "command": command}
+        # 사용자가 이어 붙인 명령 · 파일이 있는지 먼저 보는 명령 · 다른 사본의 등록은 파일이 없어도 사용자 것이다
+        mine = [hook(c) for c in ("python3 /w/mine.py", f"python3 {script}; python3 /w/mine.py", f"[ ! -f {script} ] || python3 {script}",
+                                  f"python3 /w/plans/hooks/{name}")]
+        cfg["hooks"]["UserPromptSubmit"][0]["hooks"] += mine
+        cfg["hooks"]["Stop"].append({"hooks": [hook(f'python "{script}"')]})     # 따옴표 · 다른 인터프리터로 적힌 등록
+        self.write(cfg)
+        before = self.read_bytes()
+        self.install("--source", old, "--dry-run")
+        self.assertEqual(self.read_bytes(), before, "미리 보기가 설정을 고쳤다")
+        out = self.install("--source", old)
+        self.assertFalse(os.path.exists(script))
+        for event in ("SessionStart", "UserPromptSubmit", "Stop"):
+            self.assertIn(f"파일 없는 훅 배선 제거: {event} {name}", out)
+        want = json.loads(clean)
+        want["hooks"]["SessionStart"] = [e for e in want["hooks"]["SessionStart"] if name not in e["hooks"][0]["command"]]
+        want["hooks"]["UserPromptSubmit"] = [{"hooks": mine}]
+        self.assertEqual(json.loads(self.read_bytes()), want, "다른 등록이 바뀌었다")
+        first = self.read_bytes()
+        self.assertNotIn("배선 제거", self.install("--source", old))
+        self.assertEqual(self.read_bytes(), first)
+        self.write(clean.decode("utf-8"))                  # 손대지 않은 설정이면 되돌렸다 다시 올려도 처음과 같은 훅이 걸린다
+        wired = sorted(self.wired(), key=str)
+        self.install("--source", old)
+        self.install()
+        self.assertEqual(sorted(self.wired(), key=str), wired)
+
     def test_settings_that_cannot_be_encoded_stay_as_they_were(self):
         self.write('{"env": {"NOTE": "\\ud83d"}}')         # 짝 없는 글자 — UTF-8 로 쓸 수 없다
         before = self.read_bytes()

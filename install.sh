@@ -563,7 +563,7 @@ NEW_HOOKS = {
     ],
     # 「내일 오전 10시까지 계속 진행해라」가 들어온 순간 연속 작업 규칙을 건넨다 (2026-12-24)
     # 🔴 이 이벤트에는 옛 판에도 있는 훅만 건다. 등록된 파일이 없으면 python 이 2 로 끝나고, 여기서 2 는 모든 입력을 막는다.
-    #    옛 판을 다시 깔면 새 파일은 지워지고 등록은 남는다.
+    #    옛 판에 딸린 install.sh 로 되돌리면 새 파일은 지워지고 등록은 남는다(이 파일로 되돌리면 아래 lost_script 가 지운다).
     "UserPromptSubmit": [
         {
             "hooks": [{"type": "command", "command": f"{hook_py} {hooks_dir}/fresh-cycle-notice.py"}]
@@ -686,6 +686,14 @@ def is_retired(event, hook):
     parts = str(hook.get("command", "")).split()
     return bool(parts) and parts[-1].strip('"') in retired_scripts
 
+def lost_script(hook):
+    # 옛 판을 다시 깔면 그 판에 없는 훅 파일은 위 복사가 지우는데 등록은 남았다 (INSTALL-LOST-FILE-1, 2026-12-29). 없는 파일을 부른
+    # python 은 2 로 끝나고 UserPromptSubmit 에서 2 는 모든 입력을 막는다. 새로 생긴 훅의 이름은 옛 판이 모르므로 파일로 가린다.
+    command = hook.get("command")
+    script = our_script(command)
+    gone = script and ALONE.fullmatch(plain(command)) and not os.path.exists(f"{hooks_dir}/{script}")
+    return script if gone else None
+
 # matcher 를 넓힌 훅의 옛 항목 (2026-11-06). cmd_exists 는 matcher 까지 같아야 중복으로 보므로, 옛 항목이 남으면
 # 새 항목이 더해져 Bash 커밋을 두 번 검사한다. 이 설치 폴더를 가리키는 것만 지운다.
 REMATCHED = {"commit-msg-guard.py": "Bash"}
@@ -703,6 +711,12 @@ for event in list(hooks):
         if removed:
             changed = True
             print(f"      은퇴한 훅 배선 제거: {event} {removed}건")
+        lost = [h for h in left if lost_script(h)]
+        if lost:
+            changed = True
+            print(f"      파일 없는 훅 배선 제거: {event} {', '.join(map(lost_script, lost))}")
+            left = [h for h in left if h not in lost]
+            removed += len(lost)
         moved = [h for h in left if is_rematched(entry, h)]
         if moved:
             changed = True
