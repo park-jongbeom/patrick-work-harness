@@ -243,6 +243,12 @@ A passing test shows the code works; it does not show the test would notice if t
 1. **Copy the working tree** (uncommitted changes included, without `.git` and dependency folders where the tests allow it) to a folder
    outside the repository. Run the new tests there unbroken first — a copy that fails by itself proves nothing (some tests refuse `/tmp`;
    use another folder). Never break the working tree: a forgotten break ships.
+   **Then run them 16 at once, twice** (`T` = a new temp folder for the logs):
+   `for r in 1 2; do for i in $(seq 16); do (<test command> > "$T/$r.$i.log" 2>&1 || echo "실패 $r.$i") & done; wait; done`
+   A test that passes alone and fails here leans on timing: it checks something the server does after it answers, or sends the next request
+   before a lock is free. Fix the side that is wrong — the code's order, or a bounded wait for the event in the test (not a longer `sleep`).
+   Failing at every run is a fixed port or a shared file, not timing. Skip it when one run takes over ~5 seconds or starts a browser, a
+   container or a database.
 2. **One break at a time, one per behavior the new tests promise** — usually 3 to 10. Run only the new and changed tests, restore the file, go on.
    Start with the breaks that tests miss most:
    - a caller stops passing the new optional argument (the default hides it)
@@ -262,6 +268,8 @@ Delete the copy afterwards. In the autonomous lane the same holds; adding a case
 > Why in Gate C (2026-12-29, BREAK-IN-C-1): in one project 12 cycles broke the code in Gate D, on their own initiative, and 6 of them found
 > a break the new tests missed. The product was right in all 6, but Gate D's test files are read-only: 3 stopped for the user's
 > approval to add the test and 3 left it to the next session.
+> Why 16 at once (2026-12-29, RUN-AT-ONCE-1): two timing defects of one project passed Gate C and failed sessions later. Rebuilt, both passed
+> 40 of 40 runs one at a time; in 16 at once they showed in 6 and 5 of 8 rounds, about 1.4 seconds each.
 
 ## §Companion Skills (Gate C·D — outside skills the user installed)
 

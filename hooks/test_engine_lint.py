@@ -145,6 +145,7 @@
      믿고 다른 창의 계획을 셸 명령으로 덮어썼다. 시작할 때 읽는 것만으로는 그사이의 쓰기를 못 본다).
  60. 새 시험이 코드의 잘못을 알아채는지는 Gate C 에서 일부러 망가뜨려 본다 — gate-c 가 `SKILL_DETAIL.md`
      `§Breaking the Code on Purpose` 를 가리키고 기록 줄을 남기며, 그 절은 사본에서만 망가뜨리고 있던 기대값은 바꾸지 않게 한다.
+     새 시험을 한꺼번에 여러 번 돌리는 명령도 그 절에 있고, 적힌 그대로 돌려 실패한 시험의 기록이 남는다(같은 날, RUN-AT-ONCE-1).
      Gate 스킬이 다른 Gate 에 맡긴다고 적은 일은 맡은 쪽에도 있어야 한다 (2026-12-29, BREAK-IN-C-1 — gate-c 는 「변이는
      Gate D 에 남는다」고 했는데 gate-d 에는 한 글자도 없었고, Gate D 는 시험을 못 고쳐 찾은 구멍 6건이 모두 뒤로 밀렸다).
  61. 스킬이 가리키는 참고 글은 스킬 폴더에서 바로 열린다 — `skills/<이름>/SKILL.md` 는 공용 상세를 `../SKILL_DETAIL.md` 로 적고, 뒤에
@@ -163,7 +164,10 @@ import json
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("ENGINE_LINT_ROOT") or pathlib.Path(__file__).resolve().parent.parent)
@@ -880,6 +884,20 @@ class EngineLint(unittest.TestCase):
         self.assertTrue(section, "SKILL_DETAIL 의 `§Breaking the Code on Purpose` 절을 못 찾음")
         for needle in ("Never break the working tree", "unbroken first", "Do not change\n   an existing expectation", "Delete the copy"):
             self.assertIn(needle, section[1])
+        # 시각에 기대는 시험은 하나씩 돌리면 통과한다(RUN-AT-ONCE-1). 적힌 명령을 그대로 돌려 실패한 시험의 기록이 남는지 본다
+        self.assertIn("동시 실패 F/N", gate_c)
+        command = re.search(r"`(for r in 1 2; do for i in \$\(seq 16\); do .*?; done)`", section[1])
+        self.assertTrue(command, "동시에 돌리는 명령을 못 찾음")
+        if shutil.which("bash"):
+            with tempfile.TemporaryDirectory() as tmp:
+                # 첫 묶음의 한 번만 실패하는 시험 — 폴더 만들기는 한 번만 성공한다
+                once = """bash -c 'if mkdir "$T/first" 2>/dev/null; then echo FAILED-HERE; exit 1; fi'"""
+                out = subprocess.run(["bash", "-c", command[1].replace("<test command>", once)], env={**os.environ, "T": tmp},
+                                     stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=60).stdout
+                self.assertRegex(out, r"^실패 1\.\d+\n$")
+                logs = sorted(pathlib.Path(tmp).glob("*.log"))
+                self.assertEqual(len(logs), 32, "뒤 묶음이 앞 묶음의 기록을 덮어씀")
+                self.assertEqual(sum("FAILED-HERE" in p.read_text(encoding="utf-8") for p in logs), 1)
 
     def test_another_windows_session_is_not_overwritten_or_committed(self):
         read = lambda *p: (ROOT / "skills").joinpath(*p).read_text(encoding="utf-8")

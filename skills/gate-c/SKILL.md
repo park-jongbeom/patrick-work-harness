@@ -18,7 +18,7 @@ description: "Code implementation after the Gate A approval. Use on '계획대�
    - Per-file key implementation summary (design decisions·core before→after difference)
    - Differences from the Gate A plan and their reasons (if none, "계획 그대로 구현")
    - `새 시험 확인: 실행 N · 시험 오류 고침 M · 값 어긋남 K` — one line (no new or changed test → `새 시험 확인: 해당 없음`)
-   - `일부러 망가뜨리기: 잡음 N/M · 시험 더함 K` — one line, or `해당 없음 — 이유`
+   - `일부러 망가뜨리기: 잡음 N/M · 시험 더함 K · 동시 실패 F/N` — one line, or `해당 없음 — 이유`
 ### Layer 2 documents
 
 If `TEST_PLAN.md` or `API_SPEC.md` exists at the target repo root → `../SKILL_DETAIL.md §Layer 2 Documents`.
