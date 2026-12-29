@@ -128,5 +128,5 @@ End the response with this block. In an authorized C~E·D~E batch run that passe
 
 ```
 ---
-**다음 단계**: Gate D 확인 후 「Gate E 진행」또는 「세션 정리」로 응답하면 `/gate-e` 가 기록(WORKLOG·아카이브)·문서 정리·로컬 커밋까지 한 번에 마칩니다(push 는 하지 않음). 커밋을 따로 하려면 「Gate E 만」.
+**다음 단계**: Gate D 확인 후 「Gate E 진행」또는 「세션 정리」로 응답하면 `/gate-e` 가 기록(WORKLOG·아카이브)·문서 정리·로컬 커밋까지 한 번에 마칩니다(push 는 하지 않음 — 올리기까지면 「Gate E 진행하고 올려라」). 커밋을 따로 하려면 「Gate E 만」.
 ```

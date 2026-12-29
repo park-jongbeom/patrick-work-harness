@@ -831,8 +831,8 @@ class EngineLint(unittest.TestCase):
                   "연속 작업": "`[연속]`"}
         self.assertEqual([k for k, v in needed.items() if v not in step6], [], "gate-e Step 6 에서 빠진 것")
         closing = skill["gate-d"][skill["gate-d"].index("## Final output"):]
-        self.assertEqual([w for w in ("로컬 커밋까지", "push 는 하지 않음", "「Gate E 만」") if w not in closing], [],
-                         "gate-d 의 끝 안내가 「Gate E 진행」이 커밋까지라는 것을 미리 알리지 않음")
+        self.assertEqual([w for w in ("로컬 커밋까지", "push 는 하지 않음", "「Gate E 만」", "「Gate E 진행하고 올려라」")
+                          if w not in closing], [], "gate-d 의 끝 안내가 「Gate E 진행」이 커밋까지라는 것과 올리기까지 시키는 말을 미리 알리지 않음")
         batch = skill["gate-c"][skill["gate-c"].index("## Batch runs"):skill["gate-c"].index("## Autonomous lane")]
         self.assertIn("**Ends before the commit**", batch, "gate-c 의 일괄 실행 절이 커밋 앞에서 끝난다고 적지 않음")
         lane = skill["gate-c"][skill["gate-c"].index("## Autonomous lane"):]

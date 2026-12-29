@@ -267,7 +267,8 @@ or
 
 「Gate E 진행」 closes the cycle in one go: Gate E records it and calls `/commit-up`, which slims the session documents
 when they are over threshold, runs `/audit` only when it is due (and says so when it skips it), commits work and records
-separately by explicit path, and reports what it left out. It does not push — you say when.
+separately by explicit path, and reports what it left out. It does not push — you say when;
+「Gate E 진행하고 올려라」 asks for both at once.
 
 Gate E stops before the commit at the end of a C~E or D~E batch (you have not seen Gate D's result yet), when you answered
 the review card with 「지적」 or the Gate D record is missing, when a due `/audit` ends in a FAIL, when you say 「Gate E 만」 or 「커밋은 하지 마라」, and when your
@@ -632,7 +633,7 @@ Gate A 승인
 
 「Gate E 진행」 한 마디로 회차를 마무리합니다. Gate E 가 기록한 뒤 `/commit-up` 을 부릅니다. 세션 문서가 임계값을 넘었으면 정리하고,
 `/audit` 은 차례가 됐을 때만 돌리며(건너뛰면 건너뛰었다고 적습니다), 작업과 기록을 경로를 지정해 따로 커밋하고, 담지 않은
-파일을 보고합니다. 푸시는 하지 않습니다 — 올릴 때는 따로 말합니다.
+파일을 보고합니다. 푸시는 하지 않습니다 — 올리기까지 한 번에 시키려면 「Gate E 진행하고 올려라」라고 합니다.
 
 이런 때에는 커밋 앞에서 멈춥니다: 「C~E 일괄」·「D~E 일괄」의 끝(Gate D 결과를 아직 보지 않았습니다), 검토 카드에 「지적」으로 답했거나
 Gate D 기록이 없을 때, 차례가 된 `/audit` 이 FAIL 로 끝났을 때, 「Gate E 만」·「커밋은 하지 마라」라고 했을 때, 프로젝트의 `CLAUDE.md` 가 커밋은 시킬 때만 하라고 할 때. 그때는

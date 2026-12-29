@@ -169,7 +169,7 @@ End the response with these blocks:
 ────────────────────────────────────────────
 ```
 
-**② Document status summary** — Right after Gate E completion, measure the applicable plan-doc line counts (row set per `harness-answers.yml → plan_tier`, see `doc-cleanup/SKILL.md §Step 0-B`). Output in the format below:
+**② Document status summary** — Measure the plan-doc line counts (rows per `plan_tier`, see `doc-cleanup/SKILL.md §Step 0-B`):
 
 ```
 ── 문서 상태 ──────────────────────────────
