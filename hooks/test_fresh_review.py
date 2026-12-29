@@ -199,6 +199,24 @@ class TestReviewerInput(unittest.TestCase):
         self.assertIn(fr.INPUT_NAME, out)
         self.assertNotIn("=====", out)
 
+    @unittest.skipUnless(HAS_GIT, "git 이 없다")
+    def test_a_held_plan_has_its_own_copy(self):
+        """다른 창의 세션이 열려 있어 `HOLD_` 파일에 둔 계획의 검토가 그 창의 사본을 덮지 않는다 (TWO-WINDOWS-1)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            git("init", "-q", tmp)
+            env = {**os.environ, "CLAUDE_PROJECT_DIR": tmp, "PYTHONIOENCODING": "utf-8"}
+            names = {"CURRENT_SESSION.md": "창 하나의 계획", "HOLD_2026-12-29_DEMO-2.md": "다른 창의 계획"}
+            for name, mark in names.items():
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                    f.write(doc(r=6).replace("\n\n## Gate B", f"\n\n### 표시\n{mark}\n\n## Gate B"))
+            outs = [subprocess.run([sys.executable, SCRIPT, os.path.join(tmp, name)], capture_output=True, text=True,
+                                   encoding="utf-8", env=env).stdout for name in names]
+            for out, mark in zip(outs, names.values()):
+                copy = out.split("`")[1]
+                self.assertTrue(copy.endswith(".md"), out)
+                with open(copy, encoding="utf-8") as f:
+                    self.assertIn(mark, f.read())
+
     def test_prompt_names_the_repository_instead_of_relying_on_the_agents_folder(self):
         """실제 계획으로 돌려 본 재현: 하위 에이전트가 다른 폴더에서 시작해 계획의 상대 경로를 하나도 찾지 못했다."""
         out = run(doc(r=6))[1]

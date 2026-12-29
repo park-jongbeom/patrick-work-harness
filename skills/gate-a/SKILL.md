@@ -32,10 +32,9 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
 2. Confirm `${CURRENT_SESSION_FILE}` (root) exists
    - YES → load (only the current-session section's dashboard + active Gate block)
    - NO → create new (record this session's info)
-   - ※ The same-named file under `plans/current_work/` is a redirect-guidance file — do not edit
 
 3. Confirm the plan document for new work (tier-aware — see `SKILL_DETAIL.md §Plan-Doc Update Pattern`)
-   - `plan_tier: "2"` (or field absent) → new feature → can it be added to `<detail_plan_file>` §7? Independent work → no creating a separate new detail plan. Partial work → integrate into the relevant detail plan. **The index (`<master_plan_file>`) is not a per-session refresh target** — update only on priority change·§5 handoff incorporation/migration. **Exception: the L7 `status:` field and the §4 「현재」 line name the active session — update both at this Gate A's start** (the `master-plan-stale-guard.py` Stop hook blocks the response otherwise). **When the session reaches ✅E, flip both back to the completed state in the same Gate E turn** — the hook does not guard this reverse transition, so a session left unflipped hardens into a false "awaiting approval" state (HARNESS-AUDIT62-FIX-1).
+   - `plan_tier: "2"` (or field absent) → new feature → can it be added to `<detail_plan_file>` §7? Independent work → no creating a separate new detail plan. Partial work → integrate into the relevant detail plan. **The index (`<master_plan_file>`) is not a per-session refresh target** — update only on priority change·§5 handoff incorporation/migration. **Exception: the L7 `status:` field and the §4 「현재」 line name the active session — update both at this Gate A's start** (the `master-plan-stale-guard.py` Stop hook blocks the response otherwise). **When the session reaches ✅E, flip both back to the completed state in the same Gate E turn** — the hook does not guard this way back.
    - `plan_tier: "1"` → new feature → which existing `## Phase N` does it belong to (opening a new Phase requires this Gate A's user approval)? `<single_plan_file>` itself carries both index and session-table roles — no separate index doc to distinguish "refresh target" from.
 
 ## Plan
@@ -130,6 +129,7 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
      One reason is one session, up to about 20 files. With two or more independent reasons, or more files than that, still write the whole plan, add where you would cut it (`-a: …` / `-b: …`, each buildable on its own), and let the user pick at the approval (「-a 만 승인」) — a proposal, not a stop. In a loop, plan only the first part and leave the rest to the next cycle.
 
 2. Update the plan document(s) (status: `A (승인 대기)`, write the Gate A block). The full plan goes in the file; in chat give the briefing's four points in a sentence each and anything the user has to decide.
+   - **Right before the first write**, run `head -6 "${CURRENT_SESSION_FILE}"` again — another window may have written since you loaded it. It names an open session that is not this conversation's → do not overwrite it; follow `SKILL_DETAIL.md §Another Window's Session`.
    - Plan document(s) — tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + the full Gate A block
@@ -173,4 +173,4 @@ Update at every Gate transition:
 
 ## Final output
 
-Gate A prints no closing block of its own — Gate B runs in the same response and its final output (`gate-b/SKILL.md`) ends it with the approval request, the hard-to-undo line and the lane line. A response that ends without Gate B's block leaves the plan unverified and nothing for the user to approve.
+Gate A prints no closing block of its own — Gate B's final output (`gate-b/SKILL.md`) ends the same response with the approval request. Ending without it leaves the plan unverified and nothing to approve.

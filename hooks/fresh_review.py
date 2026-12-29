@@ -214,7 +214,10 @@ def locate(session_path):
     except (OSError, subprocess.SubprocessError):
         pass
     root = os.environ.get("CLAUDE_PROJECT_DIR") or top or here
-    target = os.path.join(git_dir, INPUT_NAME) if git_dir and _inside(git_dir, root) else None
+    # 다른 창의 세션이 열려 있어 따로 둔 계획(`HOLD_…`)은 사본도 따로 둔다 — 이름이 하나면 두 창의 검토가 서로의 계획을 읽는다 (TWO-WINDOWS-1)
+    stem = os.path.splitext(os.path.basename(session_path))[0]
+    name = INPUT_NAME.replace(".md", f"-{stem}.md") if stem.startswith("HOLD_") else INPUT_NAME
+    target = os.path.join(git_dir, name) if git_dir and _inside(git_dir, root) else None
     return root, target
 
 

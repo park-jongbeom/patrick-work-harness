@@ -33,6 +33,7 @@ One request closes the work: documents → audit check → commits → report.
 - Split the changes into **work** (code, tests, deliverables) and **records** (session documents, archive, WORKLOG, session ledger, dashboard, lessons).
 - Read the diff of what you are about to add for secrets (keys, tokens, passwords, `.env` files). In a file that is not this work's → leave that file out and name it in the final block. Inside a file this work must commit → stop and ask before any commit; do not commit around it.
 - Stage by explicit path. Never `git add -A`, `git add .` or `git commit -a` — they sweep in files this work did not make. A file you leave out goes in the final block with the reason.
+- **Another window may be using the session documents.** Right before you edit or stage them, read `> **세션 ID**` in `${CURRENT_SESSION_FILE}` again. It names an open session that is not this work's → leave `${CURRENT_SESSION_FILE}`, `${SESSION_INDEX_FILE}` and the dashboard unedited and unstaged, and list them in the final block with that session's ID; that session commits them. A plan document whose diff also holds that session's lines stays out too.
 - If the project's rules require a check before a commit, run it only when code changed after Gate D passed. Do not repeat a check that already passed on the same files.
 
 ## Step 4. Work commit

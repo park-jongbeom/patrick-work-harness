@@ -27,6 +27,24 @@ Do not assert a fixed document count ("3 documents", "4 documents") in prose —
 
 ---
 
+## §Another Window's Session
+
+> **Why** (2026-12-26, one project): two windows started Gate A two minutes apart and both read a closed session. One wrote its plan; two minutes later the other, trusting what it had read nine minutes before, wrote its own over it from the shell — the editing tool refuses a file that changed since it was read, a shell command does not. The session documents are one set per repository, so only one session can be open in them.
+
+Use this when Gate A finds an open session in `${CURRENT_SESSION_FILE}` that this conversation did not write.
+
+1. Leave `${CURRENT_SESSION_FILE}`, `${SESSION_INDEX_FILE}` and the plan document(s) as they are.
+2. Write the plan to `<archive_path>/HOLD_{YYYY-MM-DD}_{세션ID}.md` — the same header, dashboard and Gate A block. Run Gate B on that path: write its block there and pass that path to its scripts.
+3. End with Gate B's approval request, and before it name the other session (ID, state, topic) and what the user can choose:
+   - **wait** (default) — 「Gate A 승인, {다른 세션} 닫힌 뒤 구현」. Do not start Gate C while the other session is open, even when the files do not overlap: Gate C~E write the same documents, and Gate D's facts count both windows' changes.
+   - **the other plan was dropped** — copy the current file to its own `HOLD_…` first, then take the documents over.
+   - **both at once** — a separate `git worktree` for one of them, with its own set of documents.
+4. When the other session is ✅E and committed: read again the files your plan names, correct the plan where they changed, move the `HOLD_` text into `${CURRENT_SESSION_FILE}`, bring the index and the plan document(s) up to date, then start Gate C.
+
+In the autonomous lane or a loop this is a 막힘 — write the `HOLD_` file and stop.
+
+---
+
 ## §Model and Effort
 
 The Gates do not pick a model, and none of them stops because of the model in use. The user picks one model and effort level when the session starts:

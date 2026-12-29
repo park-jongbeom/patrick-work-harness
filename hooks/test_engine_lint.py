@@ -140,6 +140,9 @@
  58. Gate E 는 로컬 커밋까지 이어 가고, 커밋하면 안 되는 경우를 모두 적어 둔다. Gate D 의 끝 안내가 그것을 먼저 알리고, 일괄 실행은
      커밋 앞에서 끝나며, `/commit-up` 이 부른 `doc-cleanup` 은 끝 블록을 내지 않는다 (2026-12-25, CLOSE-COMMIT-1 — Gate E 뒤에
      멈춘 271번 중 261번의 답이 커밋 지시였다. 막는 장치가 아니라 글이라, 한 스킬만 고치면 조용히 어긋난다).
+ 59. gate-a 는 계획을 쓰기 직전에 세션 문서의 머리를 다시 읽고, 다른 창의 열린 세션이면 `SKILL_DETAIL.md` `§Another Window's Session`
+     대로 `HOLD_` 파일에 쓴다. `/commit-up` 은 그런 세션 문서를 커밋에서 뺀다 (2026-12-29, TWO-WINDOWS-1 — 한 창이 9분 전에 읽은 것을
+     믿고 다른 창의 계획을 셸 명령으로 덮어썼다. 시작할 때 읽는 것만으로는 그사이의 쓰기를 못 본다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -853,6 +856,22 @@ class EngineLint(unittest.TestCase):
         found = hits(r"Tests and builds run only in Gate D|Gate C still runs no tests|never inside Gate C",
                      files=shipped_files() + [ROOT / "README.md"])
         self.assertEqual(found, [], "옛 「Gate C 는 시험을 돌리지 않는다」 문장:\n" + "\n".join(found))
+
+    def test_another_windows_session_is_not_overwritten_or_committed(self):
+        read = lambda *p: (ROOT / "skills").joinpath(*p).read_text(encoding="utf-8")
+        gate_a = read("gate-a", "SKILL.md")
+        step2 = gate_a[gate_a.index("2. Update the plan document"):]
+        check, first_write = step2.find('`head -6 "${CURRENT_SESSION_FILE}"`'), step2.find("- Plan document(s)")
+        self.assertTrue(0 < check < first_write, "gate-a 가 문서를 쓰기 전에 세션 문서를 다시 읽지 않음")
+        self.assertIn("§Another Window's Session", step2[check:first_write])
+        section = re.search(r"^## §Another Window's Session\n(.*?)^## ", read("SKILL_DETAIL.md"), re.M | re.S)
+        self.assertTrue(section, "SKILL_DETAIL 의 `§Another Window's Session` 절을 못 찾음")
+        for needle in ("<archive_path>/HOLD_", "Do not start Gate C while the other session is open", "막힘"):
+            self.assertIn(needle, section[1])
+        commit_up = read("commit-up", "SKILL.md")
+        stage = commit_up[commit_up.index("## Step 3"):commit_up.index("## Step 4")]
+        self.assertRegex(stage, r"another window|Another window")
+        self.assertIn("unedited and unstaged", stage)
 
     def test_minimalism_ladder_stays_retired(self):
         found = hits(r"(?i)ponytail|미니멀리즘 래더|0-Ladder|R-4-6", files=skills_and_readme() + [ROOT / "skills" / "SKILL_DETAIL.md"])
