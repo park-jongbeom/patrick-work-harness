@@ -9,7 +9,7 @@ effort: low
 ---
 
 0. **Autonomous lane only — review card** (「자율 레인 승인」 on a plan with lane 자율; else skip). This is the lane's one
-   human stop after approval. With a target Phase, follow `SKILL_DETAIL.md §Lane Loop` instead — no stop here.
+   human stop after approval. With a target Phase, follow `../SKILL_DETAIL.md §Lane Loop` instead — no stop here.
    - Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/lane_card.py" card --run` and paste its output verbatim. The script re-runs the
      plan's acceptance commands and counts the diff itself — do not restate or soften its flags.
    - If the script exits non-zero (no `archive_path` to hold the ledger), stop and tell the user; do not continue without a card.
@@ -31,13 +31,13 @@ effort: low
 2. **Long-form archive** — **newly create (copy)** the session Gate A~E body to `<archive_path>/ARCHIVE_날짜_세션ID.md` (`archive_path` from `.claude/harness-answers.yml` — the archive files go directly in it). Make the first line `final_status: ✅E (YYYY-MM-DD)`: gate-a and doc-cleanup read it, and it is the last record of completion once doc-cleanup removes the session's ✅E row from the index.
 
    > **Separation of responsibility (SRP)**:
-   > - **Gate E's responsibility**: create the new archive file + update the plan document(s) (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) + SESSION_INDEX + CURRENT_SESSION dashboard.
+   > - **Gate E's responsibility**: create the new archive file + update the plan document(s) (tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) + SESSION_INDEX + CURRENT_SESSION dashboard.
    > - **Gate E's non-responsibility**: **do not delete** the ${CURRENT_SESSION_FILE} body (completed Gate A~D blocks) in Steps 1~5. Over the threshold (100 lines), `/doc-cleanup` slims it down after the archive exists — `/commit-up` calls it in Step 6.
    > - **Reason**: a body that vanished without a word read as 「Gate E가 안 됐나?」 (2026-04-27 user feedback), so the final output always names the archive and WORKLOG paths.
 
 ### 2-B. Layer 2 documents
 
-If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
+If `DOC_INDEX.md` exists at the target repo root → `../SKILL_DETAIL.md §Layer 2 Documents`.
 
 3. **Error-case storage** (conditional) — perform the procedure below directly in this turn.
 
@@ -104,7 +104,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    > No creating a new document per session — always append to an existing topic file.
 
 4. **FIX-B / DEP handoff** — process Gate D's FIX-B·DEP items at the source in the same turn:
-   - FIX-B item → register in the plan document (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) or as a next-session Gate A candidate
+   - FIX-B item → register in the plan document (tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) or as a next-session Gate A candidate
    - Next-session decision → record in the `${SESSION_INDEX_FILE}` YAML `next_action` field. Replace the whole value with what comes next (≤ 2 sentences) — drop finished items; history lives in the WORKLOG and archive
    - `${SESSION_INDEX_FILE}` YAML `sessions_since_audit += 1`
    - ※ **The session-status ✅E flip is performed in bulk at Step 5, not this step** — preventing Step 4/5 duplication (GATE-E-ENFORCE-1)
@@ -126,7 +126,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    - The script reads everything else itself (lane, Gate 진행, markers, diff counts, engine version). If it exits non-zero
      (no `archive_path`), continue Gate E and say so; it never blocks the session.
 
-5. **Plan-doc ✅E status flip** (same response turn) — update all applicable plan document(s) below to ✅E (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`). **The status flip is this step's single responsibility** (no duplication with Step 4):
+5. **Plan-doc ✅E status flip** (same response turn) — update all applicable plan document(s) below to ✅E (tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`). **The status flip is this step's single responsibility** (no duplication with Step 4):
 
    **(a) Plan document(s)** — `plan_tier: "2"` (or field absent) → `<detail_plan_file>` §7, that session's row status → `✅E (날짜, 핵심지표)`; `plan_tier: "1"` → `<single_plan_file>`'s matching `## Phase N` session entry → `✅E (날짜, 핵심지표)`.
 
@@ -146,7 +146,7 @@ If `DOC_INDEX.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 
    - the end of a C~E·D~E batch — the user has not seen Gate D's result (`gate-c/SKILL.md` §Batch runs);
    - the review card was answered 「지적: …」, or Step 4-b's line carries 「Gate D 표지 없음」 (record it, then wait: the user has not seen it);
    - the user said 「Gate E 만」 or 「커밋은 하지 마라」, or the project's `CLAUDE.md` makes commits wait for a request;
-   - a target-Phase loop — it commits in its own order (`SKILL_DETAIL.md §Lane Loop`).
+   - a target-Phase loop — it commits in its own order (`../SKILL_DETAIL.md §Lane Loop`).
 
    A continuous run (the `[연속]` rules) commits even where `CLAUDE.md` waits for a request: the hand-over covers local commits.
 

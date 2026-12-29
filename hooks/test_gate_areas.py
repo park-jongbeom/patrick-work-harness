@@ -118,6 +118,50 @@ class TestNotDeclared(ProjectCase):
         self.assertTrue(out[-1].startswith("선언 없음"), out)
 
 
+class TestChecksPrint(unittest.TestCase):
+    """점검표에서 켜진 영역만 찍는다 (CHECKS-PRINT-1)."""
+
+    TEXT = ("# 점검표\n\n- 쓰는 법\n\n## common — 공통\n\n| ID | 항목 | 근거 |\n|---|---|---|\n| C1 | 사실 | 가 |\n\n"
+            "## web — 웹\n\n웹 안내\n\n| ID | 항목 | 근거 |\n|---|---|---|\n| W1 | 실제 화면 | 나 |\n| W2 | 접근성 | 다 |\n\n"
+            "## cli — 명령줄\n\n| ID | 항목 | 근거 |\n|---|---|---|\n| K1 | 호출 계약 | 라 |\n")
+
+    def printed(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(g.main(["--checks", *argv]), 0)
+        return out.getvalue()
+
+    def test_only_named_areas_are_printed_whole_and_the_rest_by_title(self):
+        out = g.checks(self.TEXT, ["common", "cli"])
+        for kept in ("- 쓰는 법", "| C1 | 사실 | 가 |", "| K1 | 호출 계약 | 라 |", "- web: W1 실제 화면 · W2 접근성"):
+            self.assertIn(kept, out)
+        self.assertNotIn("웹 안내", out)
+        self.assertNotIn("| W1 |", out)
+        self.assertNotIn("- cli:", out)
+
+    def test_an_area_added_later_comes_alone(self):
+        self.assertEqual(g.checks(self.TEXT, ["web"]), self.TEXT[self.TEXT.index("## web"):self.TEXT.index("## cli")].strip())
+
+    def test_unknown_area_is_named_with_the_ones_that_exist(self):
+        self.assertIn("모르는 영역 이름 — 웹 (쓸 수 있는 이름: common, web, cli)", g.checks(self.TEXT, ["common", "웹"]))
+
+    def test_main_takes_names_with_spaces_or_commas_and_defaults_to_common(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "점검 표.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(self.TEXT)
+            self.assertEqual(self.printed(path, "common", "web"), self.printed(path, "common,web"))
+            self.assertIn("| W1 |", self.printed(path, "common,web"))
+            self.assertEqual(self.printed(path), self.printed(path, "common"))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# 절이 없는 글\n")
+            self.assertIn("점검표를 찍지 못함 — ValueError", self.printed(path, "common"))
+
+    def test_a_missing_file_says_to_read_it_directly(self):
+        self.assertRegex(self.printed("/없는/자리.md", "common"), r"점검표를 찍지 못함 — FileNotFoundError.*파일을 직접 읽는다")
+        self.assertIn("점검표를 찍지 못함", self.printed())
+
+
 class TestUnreadable(ProjectCase):
 
     def test_missing_file_section_says_write_the_plan_first(self):

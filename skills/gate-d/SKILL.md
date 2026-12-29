@@ -23,7 +23,7 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
    - **Past lessons** — after writing the plan, before running it: `python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<2~4 words: what this run starts·stops·drives — server, browser, DB, test runner>"`. One line per entry in the Gate D block: `- 교훈 조회 (질의: …): [날짜] 세션ID — 적용: … / 해당 없음: …`, or `일치 없음` / `조회 실패`. Same rules as `gate-a` 0-C
 
 2. **Run the tests·build with that command**
-   - Markdown-only repositories (planning or docs-only repositories) need no Docker — verify with Bash commands such as `grep`/`ls`. A document a reader outside this session will get → `SKILL_DETAIL.md §Deliverable Document Checks`
+   - Markdown-only repositories (planning or docs-only repositories) need no Docker — verify with Bash commands such as `grep`/`ls`. A document a reader outside this session will get → `../SKILL_DETAIL.md §Deliverable Document Checks`
    - Long output → send it to a file and read the summary and the failures (`… > /tmp/test.log 2>&1; tail -40 /tmp/test.log`)
 
 **2-B. Verification loop** — a test·build failure goes through this loop before it is classified. Only an external signal closes it, because self-correction without one lowers accuracy (Huang et al., ICLR 2024):
@@ -50,10 +50,10 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
 
 ## 3-B. Gate B Rows (plan verification checks)
 
-**Escalated review (R-14)**: when R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here — do not run it again (why → `SKILL_DETAIL.md §Code-Review Escalation Rationale`). No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). The review reads the diff; it never stands in for the rows below, which run and leave evidence.
+**Escalated review (R-14)**: when R ≥ 6 or the plan changes more than 7 files, `/code-review` runs at the end of Gate C (`gate-c/SKILL.md` Step 1) so its fixes come with tests. Cite that Gate C block's `코드 리뷰:` line here — do not run it again (why → `../SKILL_DETAIL.md §Code-Review Escalation Rationale`). No such line (an older Gate C) → run it here (effort `medium`, `high` when both hold). The review reads the diff; it never stands in for the rows below, which run and leave evidence.
 
 **Gate B rows** — for each row of the Gate B block's `### 검증 항목` table, run its `Gate D 검증` cell and write the result with evidence (command, test name, file·line). Results: 통과 · 실패 · 검증 못 함 · 잘못 켬.
-- **Companion skills** — for each skill the block's 「보조 스킬 —」 line marks `Gate D` with a row that is on (an area instead of rows → the first row of that area), call it with the Skill tool on this plan's changed files before running that row. One marked `Gate D 2-B` waits for a stuck loop (2-B). Start the row's evidence with `[스킬: <name>]` and what it found; the row still needs its own command or file·line. A finding outside the plan is listed, not fixed. Not callable → `[스킬 미가용: <name>]` and run the row without it. This Gate's rules win over the skill's (`SKILL_DETAIL.md §Companion Skills`).
+- **Companion skills** — for each skill the block's 「보조 스킬 —」 line marks `Gate D` with a row that is on (an area instead of rows → the first row of that area), call it with the Skill tool on this plan's changed files before running that row. One marked `Gate D 2-B` waits for a stuck loop (2-B). Start the row's evidence with `[스킬: <name>]` and what it found; the row still needs its own command or file·line. A finding outside the plan is listed, not fixed. Not callable → `[스킬 미가용: <name>]` and run the row without it. This Gate's rules win over the skill's (`../SKILL_DETAIL.md §Companion Skills`).
 - **검증 못 함** — `검증 못 함 — 이유 · 대신 한 것 · 사용자가 할 확인`. It never counts as passed. A ● row that is 검증 못 함 goes to the top of the summary.
 - **잘못 켬** — `잘못 켬 — 이유`: the row was on but its condition did not hold in the real change (the GATE-B-VERIFY-1 prediction counts these).
 - A failing row is a failure like a failing test — 2-B loop, then FIX-B/DEP. After a 2-B loop changed code, re-check the ● rows.
@@ -88,10 +88,10 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
 
 ### Layer 2 documents
 
-If `TEST_PLAN.md`, `ERROR_HANDLING.md` or `DECISION_LOG.md` exists at the target repo root → `SKILL_DETAIL.md §Layer 2 Documents`.
+If `TEST_PLAN.md`, `ERROR_HANDLING.md` or `DECISION_LOG.md` exists at the target repo root → `../SKILL_DETAIL.md §Layer 2 Documents`.
 
 6. Update the plan document(s) (status: `D (확인 대기)`, write the Gate D block)
-   - Plan document(s) — tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`
+   - Plan document(s) — tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` — record the full test plan + execution result + FIX-B·DEP items
 

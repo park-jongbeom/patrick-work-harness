@@ -8,7 +8,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
 
 ## Session initialization (before any code change)
 
-0-A. **Load the plan document** (tier-aware — see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) — `plan_tier: "2"` (or field absent) → `<master_plan_file>`; `plan_tier: "1"` → `<single_plan_file>`
+0-A. **Load the plan document** (tier-aware — see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) — `plan_tier: "2"` (or field absent) → `<master_plan_file>`; `plan_tier: "1"` → `<single_plan_file>`
    - Check §2 priority · §3 active tracks · §4 next action (or the equivalent priority/active-track/next-action sections under `plan_tier: "1"`)
    - Check **§5 handoff notes**: if 「즉시 처리 대상」·「의존 대기」·「조건부」 has items, review whether they can be reflected when forming this Gate A plan
    - If such an item is incorporated into this session's scope, delete it from §5 at Gate E
@@ -33,7 +33,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
    - YES → load (only the current-session section's dashboard + active Gate block)
    - NO → create new (record this session's info)
 
-3. Confirm the plan document for new work (tier-aware — see `SKILL_DETAIL.md §Plan-Doc Update Pattern`)
+3. Confirm the plan document for new work (tier-aware — see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`)
    - `plan_tier: "2"` (or field absent) → new feature → can it be added to `<detail_plan_file>` §7? Independent work → no creating a separate new detail plan. Partial work → integrate into the relevant detail plan. **The index (`<master_plan_file>`) is not a per-session refresh target** — update only on priority change·§5 handoff incorporation/migration. **Exception: the L7 `status:` field and the §4 「현재」 line name the active session — update both at this Gate A's start** (the `master-plan-stale-guard.py` Stop hook blocks the response otherwise). **When the session reaches ✅E, flip both back to the completed state in the same Gate E turn** — the hook does not guard this way back.
    - `plan_tier: "1"` → new feature → which existing `## Phase N` does it belong to (opening a new Phase requires this Gate A's user approval)? `<single_plan_file>` itself carries both index and session-table roles — no separate index doc to distinguish "refresh target" from.
 
@@ -63,7 +63,7 @@ After reading all related files, check that the change does not conflict with th
 #### 0-Claim. Claim↔evidence cross-check
 
 > **When**: after the plan's sentences exist, before Step 2 writes them to the document.
-> **Why · where it pays off · known limit** → `SKILL_DETAIL.md §Claim↔Evidence Cross-Check Background`
+> **Why · where it pays off · known limit** → `../SKILL_DETAIL.md §Claim↔Evidence Cross-Check Background`
 > (not auto-loaded — `Read` it only if the rationale is in question).
 
 For **each factual claim** in the plan — file/line counts, existing behavior, blast radius, "N occurrences of X", "already handled by Y", cited insertion points — tag it:
@@ -94,9 +94,9 @@ Write it in the dashboard row `| R/V/D 분해 | R=3: R5 새 토큰 만료 규칙
 
 #### 0-Lane. Lane decision (review · autonomous)
 
-> **Off unless enabled.** Skip this check and omit the section unless **both** hold: (1) `git show HEAD:.claude/harness-answers.yml` sets `autonomous_lane:` → `enabled: true` — read at the commit, not the working tree, so a session cannot switch its own lane on; (2) `lane-scope-guard` is wired (how to check → `SKILL_DETAIL.md §Lane Routing`). Otherwise every plan takes the review lane (A→B→C→D→E).
+> **Off unless enabled.** Skip this check and omit the section unless **both** hold: (1) `git show HEAD:.claude/harness-answers.yml` sets `autonomous_lane:` → `enabled: true` — read at the commit, not the working tree, so a session cannot switch its own lane on; (2) `lane-scope-guard` is wired (how to check → `../SKILL_DETAIL.md §Lane Routing`). Otherwise every plan takes the review lane (A→B→C→D→E).
 
-When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and apply its trigger table and block format. Write `### 레인 판정` right after `### 이해 브리핑`. A missing or malformed block reads as review. In a loop (`§Lane Loop`) a 자율 plan continues without step 4's STOP.
+When (1) holds, `Read` `../SKILL_DETAIL.md §Lane Routing`, check (2) there and apply its trigger table and block format. Write `### 레인 판정` right after `### 이해 브리핑`. A missing or malformed block reads as review. In a loop (`§Lane Loop`) a 자율 plan continues without step 4's STOP.
 
 1. **After reading all related files**, work out the plan. It holds:
    - **이해 브리핑** — the first `###` section of the Gate A block, heading exactly `### 이해 브리핑`, with these 4 bold-label bullets in this order:
@@ -129,8 +129,8 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
      One reason is one session, up to about 20 files. With two or more independent reasons, or more files than that, still write the whole plan, add where you would cut it (`-a: …` / `-b: …`, each buildable on its own), and let the user pick at the approval (「-a 만 승인」) — a proposal, not a stop. In a loop, plan only the first part and leave the rest to the next cycle.
 
 2. Update the plan document(s) (status: `A (승인 대기)`, write the Gate A block). The full plan goes in the file; in chat give the briefing's four points in a sentence each and anything the user has to decide.
-   - **Right before the first write**, run `head -6 "${CURRENT_SESSION_FILE}"` again — another window may have written since you loaded it. It names an open session that is not this conversation's → do not overwrite it; follow `SKILL_DETAIL.md §Another Window's Session`.
-   - Plan document(s) — tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`
+   - **Right before the first write**, run `head -6 "${CURRENT_SESSION_FILE}"` again — another window may have written since you loaded it. It names an open session that is not this conversation's → do not overwrite it; follow `../SKILL_DETAIL.md §Another Window's Session`.
+   - Plan document(s) — tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + the full Gate A block
      - In the header, write 2 lines in plain Korean — `> **세션 주제**: <평이 한 줄>` (banner title)·`> **작업 의도**: <무엇을 왜, 1~2문장>` (banner body). No jargon·filename dumps — the banner 「🎯 지금 하는 작업」 displays these 2 lines as-is (falls back to work_topic·priority_note if absent).
@@ -155,13 +155,13 @@ When (1) holds, `Read` `SKILL_DETAIL.md §Lane Routing`, check (2) there and app
 
 ### Layer 2 documents
 
-Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.md DOC_INDEX.md 2>/dev/null` at the target repo root — a condition passed over from memory left six such docs stale through Gate D. Any found → a `### Layer 2` section in the plan, separate from the changed-file list: one line per file, the Gate that updates it or 「해당 없음 — 이유」. Then `SKILL_DETAIL.md §Layer 2 Documents`.
+Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.md DOC_INDEX.md 2>/dev/null` at the target repo root — a condition passed over from memory left six such docs stale through Gate D. Any found → a `### Layer 2` section in the plan, separate from the changed-file list: one line per file, the Gate that updates it or 「해당 없음 — 이유」. Then `../SKILL_DETAIL.md §Layer 2 Documents`.
 
 ## Gate A Approval Interpretation
 
 - 「진행」「다음 작업」 alone are not interpreted as Gate A approval
 - Explicit phrases recognized as approval: 「Gate A 승인」「계획대로 구현」「위 Gate A대로 구현해」 etc. 「-a 만 승인」 approves that part of a proposed split (`gate-c/SKILL.md` Step 0 cuts the plan to it)
-- 「자율 레인 승인」 approves an autonomous-lane plan; continue in the autonomous-lane procedure (`gate-c/SKILL.md`); with 「…: Phase N 까지」 it loops to that Phase (`SKILL_DETAIL.md §Lane Loop`). 「Gate A 승인」 on the same plan means the review lane. 「자율 레인 승인」 on a review-lane plan is **not** approval — say which trigger keeps it in review and wait.
+- 「자율 레인 승인」 approves an autonomous-lane plan; continue in the autonomous-lane procedure (`gate-c/SKILL.md`); with 「…: Phase N 까지」 it loops to that Phase (`../SKILL_DETAIL.md §Lane Loop`). 「Gate A 승인」 on the same plan means the review lane. 「자율 레인 승인」 on a review-lane plan is **not** approval — say which trigger keeps it in review and wait.
 
 ## Dashboard fields
 

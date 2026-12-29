@@ -1,6 +1,6 @@
 # Gate B checklist — common axes and area checks
 
-Read by `gate-b/SKILL.md` Step 1. Not loaded with the skill, so it does not count against the Gate skill budget.
+Printed by area in `gate-b/SKILL.md` Step 1 (`hooks/gate_areas.py --checks`). Not loaded with the skill, so it does not count against the Gate skill budget.
 
 - **Turn on only what applies.** Common axes C1–C4 and C8 are always on; every other row is on only when its 적용 조건 holds for this plan.
   Do not list rows that are off — write one line 「조건 불충족으로 제외 n개」.

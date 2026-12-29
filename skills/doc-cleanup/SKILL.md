@@ -8,7 +8,7 @@ effort: low
 
 ## Overview
 
-Run when, after Gate E completion, the line count of any applicable plan document (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern` and Step 0-B below) exceeds its threshold.
+Run when, after Gate E completion, the line count of any applicable plan document (tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern` and Step 0-B below) exceeds its threshold.
 Migrate completed-session details to the archive and restore active documents to the progressive-disclosure principle.
 
 ---

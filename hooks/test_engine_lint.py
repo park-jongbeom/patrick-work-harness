@@ -147,6 +147,9 @@
      `§Breaking the Code on Purpose` 를 가리키고 기록 줄을 남기며, 그 절은 사본에서만 망가뜨리고 있던 기대값은 바꾸지 않게 한다.
      Gate 스킬이 다른 Gate 에 맡긴다고 적은 일은 맡은 쪽에도 있어야 한다 (2026-12-29, BREAK-IN-C-1 — gate-c 는 「변이는
      Gate D 에 남는다」고 했는데 gate-d 에는 한 글자도 없었고, Gate D 는 시험을 못 고쳐 찾은 구멍 6건이 모두 뒤로 밀렸다).
+ 61. 스킬이 가리키는 참고 글은 스킬 폴더에서 바로 열린다 — `skills/<이름>/SKILL.md` 는 공용 상세를 `../SKILL_DETAIL.md` 로 적고, 뒤에
+     적은 `§절` 은 그 파일에 있다. gate-b 는 점검표를 통째로 읽지 않고 `gate_areas.py --checks` 로 켜진 영역만 찍는다
+     (2026-12-29, CHECKS-PRINT-1 — 이름만 적혀 있어 읽기 133번 중 39번이 없는 자리를 보았고, 점검표는 50번 중 22번을 통째로 읽었다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -905,6 +908,27 @@ class EngineLint(unittest.TestCase):
         self.assertGreater(len(ids), 40, "항목 ID 를 못 읽음 — 이 단언의 기준을 고친다")
         dup = sorted(i for i, n in collections.Counter(ids).items() if n > 1)
         self.assertEqual(dup, [], "같은 ID 가 두 번 — Gate D 결과가 어느 행인지 갈리지 않는다")
+
+    def test_references_open_from_the_skill_folder_and_the_checklist_is_printed_by_area(self):
+        detail = (ROOT / "skills" / "SKILL_DETAIL.md").read_text(encoding="utf-8")
+        titles = [ln[3:].strip() for ln in detail.splitlines() if ln.startswith("## §")]
+        wrong, count = [], 0
+        for path in sorted((ROOT / "skills").glob("*/SKILL.md")):
+            for i, line in enumerate(lines_of(path), 1):
+                if line.startswith("# "):       # 프로젝트 설정 파일에 넣는 주석 — 스킬 폴더에서 여는 글이 아니다
+                    continue
+                for before, section in re.findall(r"(\S*?)SKILL_DETAIL\.md(?:`? (§[^`)·.;,]+))?", line):
+                    count += 1
+                    if not before.endswith("../") or (section and not any(t.startswith(section.strip()) for t in titles)):
+                        wrong.append(f"{path.relative_to(ROOT)}:{i}: {before}SKILL_DETAIL.md {section}")
+        self.assertGreater(count, 20, "참조를 못 읽음 — 이 단언의 기준을 고친다")
+        self.assertEqual(wrong, [], "스킬 폴더에서 열리지 않는 자리이거나 없는 절:\n" + "\n".join(wrong))
+        step1 = GATE_B.read_text(encoding="utf-8")
+        step1 = step1[step1.index("## Step 1."):step1.index("## Step 2.")]
+        self.assertIn('gate_areas.py" --checks "${CLAUDE_SKILL_DIR}/CHECKLIST.md" common', step1)
+        self.assertIn("No table printed → `Read` the file", step1)
+        # 「not the whole file」라고만 적었을 때 비교 대화 3개 중 2개가 계획을 쓰기 전에 통째로 열었다
+        self.assertIn("Do not open `CHECKLIST.md`, also not while planning", step1)
 
     def test_companion_skills_reach_the_gate_that_calls_them(self):
         sys.path.insert(0, str(ROOT / "hooks"))

@@ -25,8 +25,12 @@ Gate B 가 손으로 더한 영역은 `--add` 로 넘겨야 그 영역의 스킬
 
 출력은 몇 줄이고 항상 exit 0 이다 — 판정기가 고장 나서 Gate 를 멈추면 안 된다.
 
+점검표(27KB)에서 켜진 영역만 찍는 것은 `--checks` 다(CHECKS-PRINT-1, 2026-12-29). 통째로 읽으면 절반 넘게 이 계획과 상관없는 표가 대화가
+끝날 때까지 문맥에 남는다. 찍지 않은 영역은 항목 제목만 알린다 — 경로가 보여 주지 못한 항목을 놓치지 않게.
+
 사용:
   python3 gate_areas.py [CURRENT_SESSION.md 경로] [--add 영역,영역]
+  python3 gate_areas.py --checks <CHECKLIST.md 경로> common [영역 ...]
 """
 
 import fnmatch
@@ -256,6 +260,40 @@ def fill_companions(path, project):
     return added
 
 
+CHECK_SECTION = re.compile(r"^## (\w+) —", re.MULTILINE)
+CHECK_ROW = re.compile(r"^\| *([A-Z]+\d+) *\| *([^|\n]+?) *\|", re.MULTILINE)
+
+
+def checks(text, names):
+    """점검표 글과 영역 이름들 → 찍을 글. `common` 이 있으면 쓰는 법(머리글)과 찍지 않은 영역의 항목 제목도 함께 낸다 — 뒤에 영역 하나만
+    더 찍을 때 되풀이하지 않게."""
+    starts = [(m.group(1), m.start()) for m in CHECK_SECTION.finditer(text)]
+    if not starts:
+        raise ValueError("영역 절(`## 이름 —`)이 없음")
+    ends = [at for _, at in starts[1:]] + [len(text)]
+    sections = {name: text[at:end].strip() for (name, at), end in zip(starts, ends)}
+    out = [text[:starts[0][1]].strip()] if "common" in names else []
+    out += [body for name, body in sections.items() if name in names]
+    unknown = [n for n in names if n not in sections]
+    if unknown:
+        out.append("모르는 영역 이름 — " + ", ".join(unknown) + " (쓸 수 있는 이름: " + ", ".join(sections) + ")")
+    left = [f"- {name}: " + " · ".join(f"{i} {title}" for i, title in CHECK_ROW.findall(body))
+            for name, body in sections.items() if name not in names]
+    if left and "common" in names:
+        out.append("찍지 않은 영역의 항목 — 이 계획에 맞는 것이 있으면 그 영역을 더하고 `--checks <점검표> <영역>` 으로 찍는다\n" + "\n".join(left))
+    return "\n\n".join(out)
+
+
+def print_checks(argv):
+    path = argv[0] if argv else ""
+    try:
+        with open(path, encoding="utf-8") as f:
+            print(checks(f.read(), [n for n in re.split(r"[\s,]+", " ".join(argv[1:])) if n] or ["common"]))
+    except (OSError, ValueError) as e:
+        print(f"점검표를 찍지 못함 — {type(e).__name__}: {e} — 파일을 직접 읽는다")
+    return 0
+
+
 def _args(argv):
     """→ (세션 문서 경로, 더한 영역들). `--add` 뒤에 온 것은 모두 영역 이름이다."""
     at = next((i for i, a in enumerate(argv) if a.split("=")[0] == "--add"), len(argv))
@@ -266,7 +304,10 @@ def main(argv=None):
     if {"-h", "--help"} & set(sys.argv[1:] if argv is None else argv):      # 사용법을 물은 것은 고장이 아니다
         print(__doc__[__doc__.index("사용:"):].strip())
         return 0
-    given, added = _args(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["--checks"]:
+        return print_checks(argv[1:])
+    given, added = _args(argv)
     project = os.environ.get("CLAUDE_PROJECT_DIR") or "."
     path = given or os.path.join(project, "CURRENT_SESSION.md")
     try:

@@ -17,7 +17,7 @@ description: "Periodic work-direction review. Verifies priority consistency, Pha
 
 ## Step 1. Status collection (tool calls)
 
-Read the applicable plan document(s) (tier-aware, see `SKILL_DETAIL.md §Plan-Doc Update Pattern`) plus:
+Read the applicable plan document(s) (tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) plus:
 
 1. Plan document — `plan_tier: "2"` (or field absent) → `<master_plan_file>`: §2 priority, §3 active tracks, §4 next action, §5 handoff notes; `plan_tier: "1"` → `<single_plan_file>`: equivalent priority/active-track/next-action/handoff sections
 2. `${SESSION_INDEX_FILE}` — YAML header + session table

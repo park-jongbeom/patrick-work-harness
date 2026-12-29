@@ -5,7 +5,7 @@ description: "Plan verification before the Gate A approval — picks the plan's 
 
 # Gate B Procedure — Plan verification
 
-> **Purpose**: check the plan before the user approves it — against the checks that fit **this** work (a mobile change gets lifecycle checks, not web ones), with answers a command or a file line backs. Gate D later runs the same rows. Why: the comprehension Gate B ran about 500 times and changed a plan 2~3 times, while a reviewer that reads only the plan text changed 131 of 134; Gate D's fixed backend checklist was 「N/A」 for 76% of SQL rows (GATE-B-VERIFY-1).
+> **Purpose**: check the plan before the user approves it — against the checks that fit **this** work (a mobile change gets lifecycle checks, not web ones), with answers a command or a file line backs. Gate D later runs the same rows.
 > **Location**: gate-a writes the plan → **this gate, in the same response** → the user approves once → gate-c.
 
 ## Step 0. Areas
@@ -19,7 +19,11 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" "${CURRENT_SESSION_FILE
 
 ## Step 1. Turn on checks
 
-`Read` `${CLAUDE_SKILL_DIR}/CHECKLIST.md`. Turn on C1~C4 and C8, then every row of the common axes and the chosen areas whose 적용 조건 holds. Do not list rows that are off.
+Do not open `CHECKLIST.md`, also not while planning — print the areas that are on:
+
+`python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" --checks "${CLAUDE_SKILL_DIR}/CHECKLIST.md" common <area> <area>`
+
+It ends with the row titles of the areas left out: one fits this plan → add that area (Step 0) and print it too. No table printed → `Read` the file. Turn on C1~C4 and C8, then every row of the common axes and the chosen areas whose 적용 조건 holds. Do not list rows that are off.
 
 ## Step 2. Answer, and write the block
 
@@ -57,8 +61,6 @@ A block without the 「보조 스킬 —」 line gets it here: the script writes
 | `미발동 — …` | Git can revert it. Add 발동 yourself only for something hard to undo the script cannot see, and say what. |
 | `판정 불가 — …` | Apply the same rule yourself. |
 
-> Why a script: on 2026-10-20 a production migration was judged 「일반」 although migration was listed as the top risk class.
-
 ## Step 4. Fresh-context review (conditional)
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/fresh_review.py" "${CURRENT_SESSION_FILE}"` and follow its output. It fires when a ● row is on, the hard-to-undo line is 발동, or the plan's R ≥ 6; it passes the reviewer the plan and the checks that are on, not your answers. It writes nothing when it does not fire.
@@ -67,7 +69,7 @@ Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/fresh_review.py" "${CURRENT_SESSION_FI
 
 Under `### 되돌리기 판정` add `- **계획 변경**: 있음 — <what the verification changed> / 없음`. The usage report counts this line.
 
-Then update the plan document(s) (tier-aware, `SKILL_DETAIL.md §Plan-Doc Update Pattern`) and `${SESSION_INDEX_FILE}` if the plan changed, and **STOP for the Gate A approval** — the only stop between the plan and the implementation.
+Then update the plan document(s) (tier-aware, `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) and `${SESSION_INDEX_FILE}` if the plan changed, and **STOP for the Gate A approval** — the only stop between the plan and the implementation.
 
 - **Autonomous lane** (`§Lane Loop` included): Gate B runs on every plan. A 올림, or a changed file list after review, is 막힘 — stop. Otherwise continue as the lane allows.
 - A plan approved under the old order (no `## Gate B` block) runs this gate first — `gate-c/SKILL.md` Step 0.
