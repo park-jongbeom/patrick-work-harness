@@ -107,6 +107,19 @@ class TestCard(CardCase):
         self.assertIn("검토 카드", out)
         self.assertIn("「카드 승인」", out)
 
+    def test_new_files_the_diff_command_leaves_out_are_named(self):
+        """DIFF-NEWFILE-1: 「볼 곳: git diff <기준>」은 추적 안 된 새 파일을 보여 주지 않는다 — 카드가 말하지 않으면 다 본 줄 안다."""
+        self.write("src/한글 이름.py", "x = 1\n")
+        out = self.run_card("card", "--run")[1]
+        line = next(ln for ln in out.splitlines() if ln.startswith("새 파일은 위 명령에"))
+        self.assertIn("`tests/test_slug.py`", line)
+        self.assertIn("`src/한글 이름.py`", line)
+        self.assertNotIn("`src/slug.py`", line)              # 고친 파일은 git diff 에 나온다
+        self.assertNotIn("CURRENT_SESSION.md", line)         # 세션 문서는 카드의 파일이 아니다
+        self.assertNotIn("test_slug", sh(self.repo, "diff", "--name-only", self.base))
+        sh(self.repo, "add", "-A")                           # 추가하면 `git diff <기준>` 에 나온다
+        self.assertNotIn("새 파일은 위 명령에", self.run_card("card", "--run")[1])
+
     def test_files_older_than_the_base_commit_are_not_on_the_card(self):
         """작업 전부터 있던 추적 안 된 파일은 가드처럼 카드에서도 뺀다 (LANE-UNTRACKED-1)."""
         self.write("docs-a.zip", "zip a\n")

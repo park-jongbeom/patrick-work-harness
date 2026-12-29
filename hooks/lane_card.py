@@ -225,8 +225,10 @@ def build_card(repo, run, timeout, target=None):
         files = [p for s, p in changes]
         lines = changed_lines(repo, base)
         added_tests = [p for s, p in changes if s == "A" and category(p) == "tests"]
+        others = guard.git("-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard")[1].splitlines()
+        untracked = sorted(set(files) & {p.strip() for p in others})
     except Exception as e:
-        files, lines, added_tests = [], {}, []
+        files, lines, added_tests, untracked = [], {}, [], []
         flags.append(f"변경 목록을 못 읽음 — {e}")
     total_lines = sum(lines.get(p, 0) for p in files)
 
@@ -270,6 +272,7 @@ def build_card(repo, run, timeout, target=None):
     return {
         "kind": "card", "card_id": f"{session_id}@{now}", "ts": now, "session_id": session_id,
         "lane": plan["lane"], "base": base, "head": head, "files": sorted(files), "lines": total_lines,
+        "untracked": untracked,
         "planned": sorted(plan["files"]),      # 반복 판정이 카드 뒤 변경과 맞댄다 — `files` 에는 이름 바꾼 파일의 옛 경로가 없다
         "acceptance": [{"cmd": a["cmd"], "rc": a["rc"]} for a in acceptance],
         "scope_problems": scope_problems, "self_debug": mk["self_debug"], "fix_b": mk["fix_b"],
@@ -323,6 +326,8 @@ def card_markdown(card, acceptance, earlier_pending, loop=()):
     if loop:
         lines.append(f"- 이 반복의 앞 카드 {len(loop)}장: " + ", ".join(e["session_id"] for e in loop))
     lines += ["", f"볼 곳: `git diff {card['base']}`"]
+    if card.get("untracked"):       # 추적 안 된 파일은 git diff 에 안 나온다 — 말하지 않으면 다 본 줄 알고 판정한다(DIFF-NEWFILE-1)
+        lines.append("새 파일은 위 명령에 안 나온다 — 따로 열어 본다: " + ", ".join(f"`{p}`" for p in card["untracked"]))
     if target is None:
         lines.append("판정: 「카드 승인」 또는 「지적: 심각|경미 — 내용」으로 답해 주세요.")
     else:

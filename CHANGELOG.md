@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **자율 레인 검토 카드가 새 파일을 말하지 않던 것** (`hooks/lane_card.py`) — 카드의 「볼 곳: `git diff <기준>`」에는 아직 커밋하지 않은 새 파일이 나오지 않는다. 이제 그런 파일을 카드에 따로 적는다.
+- **접은 작업을 치우는 명령이 아무것도 치우지 않을 수 있던 것** (`skills/gate-c/SKILL.md`, `skills/gate-d/SKILL.md`) — `git stash push` 에 아직 만들지 않은 파일이 하나라도 끼면 오류로 끝나고 작업 폴더는 그대로였다. 이제 `git status` 에 나온 파일만 준다. 되돌리기 전의 확인도 새 파일이 보이는 `git status --short` 로 한다.
+
 ## [2.16.7] - 2026-12-29
 
 프로젝트에 둔 스킬 사본은 `/harness-update` 뒤부터 바뀐다.

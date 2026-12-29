@@ -150,6 +150,9 @@
  61. 스킬이 가리키는 참고 글은 스킬 폴더에서 바로 열린다 — `skills/<이름>/SKILL.md` 는 공용 상세를 `../SKILL_DETAIL.md` 로 적고, 뒤에
      적은 `§절` 은 그 파일에 있다. gate-b 는 점검표를 통째로 읽지 않고 `gate_areas.py --checks` 로 켜진 영역만 찍는다
      (2026-12-29, CHECKS-PRINT-1 — 이름만 적혀 있어 읽기 133번 중 39번이 없는 자리를 보았고, 점검표는 50번 중 22번을 통째로 읽었다).
+ 62. 스킬이 `git diff` 로 확인하라고 하면 같은 줄에서 새 파일을 어떻게 보는지도 말한다 — `git diff` 는 추적 안 된 새 파일을 빼놓는다. 계획을
+     치우는 `git stash push` 는 `git status` 에 나온 파일만 준다(2026-12-29, DIFF-NEWFILE-1 — 비밀값 검사 · 되돌리기 확인 · 검토 카드가
+     같은 까닭으로 새 파일을 못 봤고, 아직 안 만든 파일이 끼면 stash 가 아무것도 치우지 않았다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -929,6 +932,22 @@ class EngineLint(unittest.TestCase):
         self.assertIn("No table printed → `Read` the file", step1)
         # 「not the whole file」라고만 적었을 때 비교 대화 3개 중 2개가 계획을 쓰기 전에 통째로 열었다
         self.assertIn("Do not open `CHECKLIST.md`, also not while planning", step1)
+
+    def test_git_diff_instructions_say_how_new_files_are_seen(self):
+        """규칙 62. `git diff` 는 추적 안 된 새 파일을 빼놓는다 — 비밀값 검사 · 되돌리기 확인 · 검토 카드가 같은 까닭으로 새 파일을 못 봤다."""
+        silent, count = [], 0
+        for path in sorted((ROOT / "skills").rglob("*.md")):
+            for i, line in enumerate(lines_of(path), 1):
+                if re.search(r"`[^`]*\bgit diff\b[^`]*`", line):
+                    count += 1
+                    if not re.search(r"새 파일|new file|ls-files", line):
+                        silent.append(f"{path.relative_to(ROOT)}:{i}: {line.strip()[:120]}")
+        self.assertGreater(count, 1, "`git diff` 를 적은 줄을 못 읽음 — 이 단언의 기준을 고친다")
+        self.assertEqual(silent, [], "새 파일을 어떻게 보는지 말하지 않은 `git diff`:\n" + "\n".join(silent))
+        # 아직 만들지 않은 파일이 하나라도 끼면 `git stash push -- <파일들>` 은 오류로 끝나고 아무것도 치우지 않는다
+        for name in ("gate-c", "gate-d"):
+            text = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertRegex(text, r"git stash push -u -m \"" + name + r" rollback\" -- <plan files git status lists>", name)
 
     def test_companion_skills_reach_the_gate_that_calls_them(self):
         sys.path.insert(0, str(ROOT / "hooks"))

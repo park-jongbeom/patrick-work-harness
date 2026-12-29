@@ -80,7 +80,7 @@ holds the scope; this section holds the procedure. It runs like a C~E batch (abo
 
 ## Open design choices
 
-The plan left a choice open, or the code contradicts it: decide it yourself when the user would not notice the difference, and write the choice in the Gate C block. When it changes what the user gets, stop and ask (the autonomous lane decides by its own rule above). To give up on an approach, set this plan's work aside with `git stash push -u -m "gate-c rollback" -- <this plan's changed files>` — never discard it — and report the stash name.
+The plan left a choice open, or the code contradicts it: decide it yourself when the user would not notice the difference, and write the choice in the Gate C block. When it changes what the user gets, stop and ask (the autonomous lane decides by its own rule above). To give up on an approach, set this plan's work aside with `git stash push -u -m "gate-c rollback" -- <plan files git status lists>` — never discard it — and report the stash name.
 
 ---
 
