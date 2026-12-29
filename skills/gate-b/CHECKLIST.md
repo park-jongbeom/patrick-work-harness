@@ -6,6 +6,8 @@ Printed by area in `gate-b/SKILL.md` Step 1 (`hooks/gate_areas.py --checks`). No
   Do not list rows that are off — write one line 「조건 불충족으로 제외 n개」.
 - **Answer with evidence.** 계획의 답 is a plan sentence, a `file:line`, or the output of a command run in this session. 「확인했다」 alone
   is not an answer — self-correction without an outside signal makes models worse, not better.
+- **Write the Gate D 검증 cell so it can be run on its own**: name which flows, states and inputs, and what counts as a pass (a count, a size, a
+  text on screen). 「세 상태 캡처」 or 「버튼 크기 측정」 alone cannot fail. The fresh-context reviewer gets this cell but not 계획의 답.
 - **Gate D runs the same row.** Its result is 통과 · 실패 · 검증 못 함 · 잘못 켬. A row that cannot be run is
   `검증 못 함 — <이유> · 대신 한 것 <…> · 사용자가 할 확인 <한 줄>` and never counts as passed.
 - **검토자** column: **●** = when this row is on, the fresh-context reviewer runs (`fresh_review.py`). A conditional cell
