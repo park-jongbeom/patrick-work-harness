@@ -408,14 +408,26 @@ class TestFillCompanions(ProjectCase):
 
 
 @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "bash · git 필요")
-class TestSecretCheckCommand(unittest.TestCase):
-    """SECRET-NEWFILE-1: 점검표 C8 이 `git diff | grep` 이라, 아직 추가하지 않은 새 파일에 든 키가 0건으로 통과했다. 적힌 명령을 그대로 돌린다."""
+class TestChecklistSearchCommands(unittest.TestCase):
+    """점검표에 적힌 찾기 명령을 그대로 돌린다.
 
-    def test_the_command_in_the_checklist_sees_changed_staged_and_new_files(self):
+    SECRET-NEWFILE-1: C8 이 `git diff | grep` 이라, 아직 추가하지 않은 새 파일에 든 키가 0건으로 통과했다.
+    XSS-NEWFILE-1: W4 도 diff 만 보라고 했고, 적힌 식은 괄호가 닫히지 않아 `grep -E` 에서 오류로 끝나 늘 0건이었다."""
+
+    def test_the_secret_command_sees_changed_staged_and_new_files(self):
+        self.check("C8", r"PRIVATE KEY'", 'API_KEY = "x"')
+
+    def test_the_raw_html_command_sees_changed_staged_and_new_files(self):
+        for line in ("el.innerHTML = name", "<p dangerouslySetInnerHTML={{__html: name}} />", '<p v-html="name"></p>',
+                     "this.s.bypassSecurityTrustHtml(name)", "localStorage.setItem('accessToken', t)"):
+            with self.subTest(line):
+                self.check("W4", r"oken'", line)
+
+    def check(self, item, end, secret):
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "skills", "gate-b", "CHECKLIST.md")
         with open(path, encoding="utf-8") as f:
-            row = next(ln for ln in f if ln.startswith("| C8 |"))
-        command = re.search(r"`(\{ git diff HEAD.*?PRIVATE KEY')`", row).group(1)
+            row = next(ln for ln in f if ln.startswith(f"| {item} |"))
+        command = re.search(r"`(\{ git diff HEAD.*?" + end + ")`", row).group(1)
         for name, staged, ignored, found in (("추가 전 새 파일", False, False, 1), ("추가한 새 파일", True, False, 1),
                                              ("빈칸이 든 이름.py", False, False, 1), ("무시하는 파일", False, True, 0)):
             with self.subTest(name), tempfile.TemporaryDirectory() as root:
@@ -424,13 +436,13 @@ class TestSecretCheckCommand(unittest.TestCase):
                 sh("git init -q && echo a > a.py && git add -A && git -c user.name=t -c user.email=t@example.com commit -qm x")
                 self.assertEqual(sh(command).stdout, "", "바뀐 것이 없으면 0건")
                 with open(os.path.join(root, name), "w", encoding="utf-8") as f:
-                    f.write('API_KEY = "x"\n')
+                    f.write(secret + "\n")
                 if ignored:
                     with open(os.path.join(root, ".git", "info", "exclude"), "a", encoding="utf-8") as f:
                         f.write(name + "\n")
                 if staged:
                     sh("git add -A")
-                self.assertEqual(sh(command).stdout.count("API_KEY"), found)
+                self.assertEqual(sh(command).stdout.count(secret), found)
 
 
 if __name__ == "__main__":

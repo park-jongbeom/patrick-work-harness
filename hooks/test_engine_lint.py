@@ -152,7 +152,8 @@
      (2026-12-29, CHECKS-PRINT-1 — 이름만 적혀 있어 읽기 133번 중 39번이 없는 자리를 보았고, 점검표는 50번 중 22번을 통째로 읽었다).
  62. 스킬이 `git diff` 로 확인하라고 하면 같은 줄에서 새 파일을 어떻게 보는지도 말한다 — `git diff` 는 추적 안 된 새 파일을 빼놓는다. 계획을
      치우는 `git stash push` 는 `git status` 에 나온 파일만 준다(2026-12-29, DIFF-NEWFILE-1 — 비밀값 검사 · 되돌리기 확인 · 검토 카드가
-     같은 까닭으로 새 파일을 못 봤고, 아직 안 만든 파일이 끼면 stash 가 아무것도 치우지 않았다).
+     같은 까닭으로 새 파일을 못 봤고, 아직 안 만든 파일이 끼면 stash 가 아무것도 치우지 않았다). 「diff 에서 … grep」처럼
+     명령 없이 적은 줄도 본다(같은 날, XSS-NEWFILE-1).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -938,7 +939,8 @@ class EngineLint(unittest.TestCase):
         silent, count = [], 0
         for path in sorted((ROOT / "skills").rglob("*.md")):
             for i, line in enumerate(lines_of(path), 1):
-                if re.search(r"`[^`]*\bgit diff\b[^`]*`", line):
+                # 명령 없이 「diff 에서 … grep」이라고만 적어도 `git diff | grep` 으로 돌린다(점검표 W4)
+                if re.search(r"`[^`]*\bgit diff\b[^`]*`", line) or re.search(r"\bdiff 에서.*\bgrep\b", line):
                     count += 1
                     if not re.search(r"새 파일|new file|ls-files", line):
                         silent.append(f"{path.relative_to(ROOT)}:{i}: {line.strip()[:120]}")
