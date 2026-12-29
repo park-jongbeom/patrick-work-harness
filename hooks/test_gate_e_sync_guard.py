@@ -2,6 +2,7 @@
 """gate-e-sync-guard.py 단위 테스트."""
 
 import atexit
+import datetime
 import json
 import os
 import re
@@ -404,6 +405,42 @@ def test_doc_cleanup_in_this_conversation_allows():
                        session_id="t-clean", transcript=[wrote_e(), skill])
     assert code == 0, f"expected 0, got {code}"
     print("  PASS: 이 대화가 doc-cleanup 을 부름(본문이 옮겨짐) → 허용")
+
+
+def _started(minutes):
+    """대화의 첫 줄 — 지금부터 `minutes` 분 앞뒤에 시작했다."""
+    at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+    return {"type": "user", "timestamp": at.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "message": {"content": "시작"}}
+
+
+#: 다른 폴더에 임시 저장소를 만드는 명령 — 이 프로젝트의 문서는 건드리지 않는다
+ELSEWHERE = wrote("Bash", command="cat > /tmp/mk.sh <<'E'\nprintf '✅E 완료' > CURRENT_SESSION.md\nprintf '✅E' > SESSION_INDEX.md\nE")
+
+
+def test_e_written_for_another_folder_allows():
+    """시험용 저장소를 만드는 스크립트의 ✅E 를 이 프로젝트의 것으로 읽어, 열린 세션이 없는 대화를 막았다 (GATE-E-FOREIGN-E-1)."""
+    clear_counter("t-else")
+    stub = "# 현재 세션 상태\n\n> **세션 ID**: (미정 — /gate-a로 시작)\n> **현재 상태**: 세션 없음\n"
+    code, err = run_hook(index_yaml("SESS-1", "⏸ 예정"), stub, session_id="t-else", transcript=[_started(-30), ELSEWHERE])
+    assert code == 0, f"문서에 ✅E 가 없다 — expected 0, got {code}: {err}"
+    closed = (index_yaml("SESS-1", "✅E"), current_md("SESS-1", "✅E 완료", "✅E 완료"))
+    code, err = run_hook(*closed, session_id="t-else", transcript=[_started(+30), ELSEWHERE])
+    assert code == 0, f"✅E 는 대화가 시작되기 전에 쓰였다 — expected 0, got {code}: {err}"
+    clear_counter("t-else")
+    print("  PASS: 다른 폴더에 쓴 ✅E → 허용")
+
+
+def test_e_written_after_the_conversation_began_still_blocks():
+    """문서 확인이 진짜 누락까지 놓아주지 않는다 — 두 문서 중 어느 쪽에 쓴 것이든, 시작 시각을 모를 때도 막는다."""
+    row = wrote("Edit", file_path="/w/SESSION_INDEX.md", old_string="| X |", new_string="| SESS-1 | t | repo | ✅E |")
+    stub = "# 현재 세션 상태\n\n> **현재 상태**: 세션 없음\n"
+    done = current_md("SESS-1", "✅E 완료", "✅E 완료")
+    for i, (cur, lines) in enumerate(((done, [_started(-30), wrote_e()]), (stub, [_started(-30), row]), (done, [wrote_e()]))):
+        clear_counter(f"t-since{i}")
+        code, err = run_hook(index_yaml("SESS-1", "✅E"), cur, session_id=f"t-since{i}", transcript=lines)
+        assert code == 2 and "Gate D" in err, f"{i}: expected 2, got {code}: {err}"
+        clear_counter(f"t-since{i}")
+    print("  PASS: 이 대화가 닫은 세션은 계속 막는다")
 
 
 def test_mention_of_previous_e_in_new_session_allows():
@@ -871,6 +908,8 @@ if __name__ == "__main__":
         test_e_in_index_only_without_session_doc_blocks,
         test_gate_d_markers_moved_to_archive_allows,
         test_doc_cleanup_in_this_conversation_allows,
+        test_e_written_for_another_folder_allows,
+        test_e_written_after_the_conversation_began_still_blocks,
         test_mention_of_previous_e_in_new_session_allows,
         # 아카이브의 Gate D 표지 (GATE-E-ARCHIVE-D-1)
         test_archive_with_gate_d_markers_allows,

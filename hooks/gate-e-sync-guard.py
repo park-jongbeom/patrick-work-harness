@@ -230,6 +230,18 @@ def archive_recorded(session_id):
     return False
 
 
+def closed_here(payload, path):
+    """그 문서에 지금 ✅E 가 있고, 이 대화가 시작된 뒤에 바뀌었는가 (GATE-E-FOREIGN-E-1, 2026-12-29).
+
+    `wrote_to` 는 명령 글자만 본다 — 시험용 임시 저장소의 세션 문서를 만든 스크립트도 이 프로젝트의 문서에 ✅E 를 쓴 것으로 읽어,
+    열린 세션이 없는 저장소의 대화를 막았다. 글자를 더 풀어 읽지 않고 문서로 확인한다. 시작 시각을 모르면 바뀐 것으로 본다(막는 쪽).
+    1분은 시각을 다르게 적는 파일 시스템의 여유다."""
+    if not re.search(r"✅\s*E", read_text(path) or ""):
+        return False
+    since = conversation_start(payload)
+    return since is None or os.path.getmtime(path) >= since - 60
+
+
 def check_gate_d(payload, cur_text, cur_id):
     """✅E 인데 Gate D 기록이 없으면 Gate D 로 되돌려 보낸다 (2026-10-28).
 
@@ -252,7 +264,8 @@ def check_gate_d(payload, cur_text, cur_id):
 
         transcript = payload.get("transcript_path")
         dpath = counter_path(f"{payload.get('session_id', '')}-gate-d")
-        wrote_e = any(wrote_to(transcript, name, r"✅\s*E") for name in ("CURRENT_SESSION.md", "SESSION_INDEX.md"))
+        wrote_e = any(wrote_to(transcript, os.path.basename(path), r"✅\s*E") and closed_here(payload, path)
+                      for path in (CURRENT_SESSION, SESSION_INDEX))
         recorded = gate_d_recorded(cur_text) or (wrote_to(transcript, ".md", r"self-debug\s*\d+")
                                                  and wrote_to(transcript, ".md", r"FIX-B\s*\d+\s*건"))
         if not wrote_e or recorded or invoked(transcript, "doc-cleanup") is not False or archive_recorded(cur_id):
