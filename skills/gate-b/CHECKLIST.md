@@ -26,7 +26,7 @@ Printed by area in `gate-b/SKILL.md` Step 1 (`hooks/gate_areas.py --checks`). No
 | C5 | 신뢰 경계 | 새로 들어오는 신뢰할 수 없는 입력과 닿는 곳(쿼리·HTML·셸·로그·프롬프트). 새로 나가는 정보(오류 원문, 헤더, 응답 시간 차이, 로그). 무한히 커질 수 있는 기억·큐·한도 | 영역 보안 행의 시험. 오류 응답에 내부 정보가 없는지 | 외부 입력·권한·출력 형식·로그를 바꿀 때 | ● | Veracode 2025 · Perry 2023 · 자체: 보안 지적 15 중 약 10 이 옛 인라인 표 밖 |
 | C6 | 재실행·중복·동시 | 두 번 실행되거나(재시도, 중복 전달, 재실행) 동시에 실행될 수 있는 경로와 결과를 같게 하는 수단 | 2회 실행 비교, 동시 실행 시험(영역 행) | 상태를 바꾸는 작업, 예약 작업, 스크립트 | ● | AWS REL04-BP04 · Kubernetes CronJob · Jepsen |
 | C7 | 새 의존성 | 새 패키지·액션·이미지의 이름, 레지스트리 실재 확인, 버전·해시 고정 | 잠금 파일 diff, 레지스트리 조회, 알려진 취약점 검사 | 의존성 추가·변경 | 기계 | 패키지 환각 5.2%·21.7% · tj-actions(CVE-2025-30066) |
-| C8 | 비밀값 | 새로 쓰는 키·토큰·비밀번호·인증서를 어디서 읽는지(비밀 저장소·환경 파일·CI 비밀). 코드·설정·시험·로그에 값이 없다는 확인 | diff 에 비밀 꼴 검사(`gitleaks` 또는 `git diff | grep -nEi 'api[_-]?key|secret|token|passw|BEGIN .*PRIVATE KEY'`) — 찾으면 실패 | 항상(문서만 바꾸면 한 줄) | 기계 | OWASP ASVS V13.3 · 옛 Gate D 인라인 표의 상시 항목 |
+| C8 | 비밀값 | 새로 쓰는 키·토큰·비밀번호·인증서를 어디서 읽는지(비밀 저장소·환경 파일·CI 비밀). 코드·설정·시험·로그에 값이 없다는 확인 | diff 와 새 파일에 비밀 꼴 검사(`gitleaks` 또는 `{ git diff HEAD; git ls-files -o --exclude-standard -z | xargs -0 cat; } | grep -nEi 'api[_-]?key|secret|token|passw|BEGIN .*PRIVATE KEY'`) — 찾으면 실패. `git diff` 만으로는 새 파일이 안 보인다 | 항상(문서만 바꾸면 한 줄) | 기계 | OWASP ASVS V13.3 · 옛 Gate D 인라인 표의 상시 항목 |
 
 ## backend — 백엔드/API
 
