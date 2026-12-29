@@ -125,6 +125,16 @@ class TestWhenToReview(unittest.TestCase):
         self.assertTrue(ok.endswith("· 방향 D(고침 R · 올림 U)"), ok)   # 올림은 사용자가 「진행」만 해도 생긴다 — 고침과 나눈다
         self.assertNotIn("왜 바꾸나**:", fr.PROMPT)                          # 검토자 지시문에 목표를 싣지 않는다
 
+    def test_a_finding_about_the_left_out_summary_is_not_counted_or_written_twice(self):
+        """FRESH-SKIPPED-1: 이해 브리핑을 빼고 넘겨서 나온 「풀려는 문제가 없다」를 고치느라 계획이 같은 글을 두 번 적었다.
+        검토자에게 말하지 말라고 하면 다른 지적도 줄어(비교 15쌍), 처리하는 쪽에만 알린다."""
+        out = run(doc(r=6))[1]
+        prompt, handling = out.split("\n-----\n")[1:3]
+        self.assertIn("뺀 절 탓:", handling)
+        self.assertIn("지적 수에 넣지 않고, 계획 본문에 다시 적지도 않는다", handling)
+        self.assertIn("브리핑에도 없으면 브리핑을 고친다", handling)
+        self.assertNotIn("일부러", prompt)
+
 
 def gate_b(rows, record=""):
     """Gate B 계획 검증 블록 — `### 검증 항목` 표(ID·항목·계획의 답·Gate D 검증·검토자)."""
