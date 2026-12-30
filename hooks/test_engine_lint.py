@@ -164,6 +164,8 @@
      돌게 한다 (2026-12-30, SCREEN-TASK-1)
  66. audit 은 앞 audit 뒤의 변경 전부를 diff 로 보고 판정하며, 보지 않은 항목은 ✅ 가 아니라 「확인 못 함」으로 적고, 결과를 적은 뒤에만 횟수를
      0으로 내린다 (2026-12-30, AUDIT-EVIDENCE-1 — 4번이 「이번 세션에 쓴 코드」만 보라고 해서 앞 세션이 넣은 금지 주소를 통과시켰다)
+ 67. `/harness-update` 의 점검표 줄마다 고치는 절(`### Axis X`)이 있고, 프로젝트의 스킬 사본을 새 판으로 바꾸는 항목(K)이 먼저 돈다 —
+     사본을 두고 판 번호만 올리지 않는다 (2026-12-30, SKILL-COPY-STALE-1 — 점검표에 스킬 사본이 없었는데 CHANGELOG 는 바뀐다고 적었다)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -309,6 +311,19 @@ class EngineLint(unittest.TestCase):
             self.assertFalse((ROOT / "skills" / name).exists(), name)
             self.assertIn(f"`{name}`", axis_j.group(0), name)
         self.assertRegex(update, r"\| J \| \*\*Retired skills", "점검표에 줄이 없으면 Step 5 가 이 축을 실행하지 않는다")
+
+    def test_update_brings_the_project_skill_copies_first(self):
+        text = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+        rows = re.findall(r"^\| ([A-Z]) \| \*\*", text, re.M)
+        sections = re.findall(r"^### Axis ([A-Z]) ", text, re.M)
+        self.assertEqual(sorted(rows), sorted(sections), "점검표의 항목과 고치는 절이 어긋남")
+        self.assertEqual(sections[:1], ["K"], "스킬 사본을 바꾸는 절이 맨 앞이 아님")
+        axis_k = text[text.index("### Axis K"):text.index("### Axis A")]
+        for needle in ("--version v{latest}", "--no-hooks", "git status --short .claude/skills"):
+            self.assertIn(needle, axis_k, "스킬만 그 판으로 바꾸는 명령이나 고친 것을 지키는 확인이 빠짐")
+        self.assertIn("**Keep the field**", text, "훅의 판을 보고 스킬의 판 번호를 먼저 올림")
+        step6 = text[text.index("## Step 6"):text.index("## Verification Checklist")]
+        self.assertIn("only when Axis K is ✅ or was applied", step6, "사본을 바꾸지 않고 판 번호를 올릴 수 있음")
 
     def test_update_axis_count_matches_the_checklist(self):
         update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")

@@ -278,9 +278,11 @@ class TestSessionDashboardSplit(unittest.TestCase):
 class TestSyncedPageNamesTheEngineVersion(unittest.TestCase):
     """동기화 스크립트를 실제로 돌려 만든 화면에 하네스 버전이 있다 (2026-11-11)."""
 
-    def sync(self, hooks_dir):
+    def sync(self, hooks_dir, lay=None):
         base = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, base, True)
+        if lay:
+            lay(Path(base))
         (Path(base) / "CURRENT_SESSION.md").write_text(FIXTURE_CURRENT_SESSION_MD, encoding="utf-8")
         (Path(base) / "SESSION_INDEX.md").write_text(FIXTURE_SESSION_INDEX_MD, encoding="utf-8")
         env = dict(os.environ, DASHBOARD_SYNC_BASE=base)
@@ -296,6 +298,15 @@ class TestSyncedPageNamesTheEngineVersion(unittest.TestCase):
         html = self.sync(HOOKS_DIR)
         top = re.search(r'<div class="last-updated">(.*?)</div>', html, re.S).group(1)
         self.assertIn(f"하네스 v{version}", top)
+
+    def test_page_says_the_project_skills_are_older_than_the_hooks(self):
+        def lay(base):
+            (base / ".claude" / "skills" / "gate-a").mkdir(parents=True)
+            (base / ".claude" / "skills" / "gate-a" / "SKILL.md").write_text("", encoding="utf-8")
+            (base / ".claude" / "harness-answers.yml").write_text('_engine_version: "0.0.1"\n', encoding="utf-8")
+
+        self.assertIn("이 프로젝트의 스킬은 옛 판 v0.0.1", self.sync(HOOKS_DIR, lay))
+        self.assertNotIn("옛 판", self.sync(HOOKS_DIR))
 
     def test_page_still_renders_when_the_version_cannot_be_read(self):
         """일부 파일만 복사한 설치(버전 읽는 모듈 없음)에서도 화면은 뜨고, 버전은 모른다고 적는다."""

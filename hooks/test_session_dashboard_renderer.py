@@ -508,6 +508,15 @@ class TestEngineVersionLabel(unittest.TestCase):
         html = sdr.generate_html(*self.ARGS, engine_version={"value": "1.18.0", "source": "harness-answers.yml"})
         self.assertIn("하네스 v1.18.0 (프로젝트 설정 기준)", self.top_line(html))
 
+    def test_older_skill_copies_are_said_next_to_the_hook_version(self):
+        """훅은 PC 에 한 벌, 스킬은 프로젝트마다 사본 — 훅의 판만 보이면 옛 스킬로 도는 것을 모른다 (SKILL-COPY-STALE-1)."""
+        top = self.top_line(sdr.generate_html(*self.ARGS, engine_version={"value": "2.16.5", "source": "plugin.json", "skills": "2.9.4<b>"}))
+        self.assertIn("하네스 v2.16.5", top)
+        self.assertIn("이 프로젝트의 스킬은 옛 판 v2.9.4&lt;b&gt;", top)
+        self.assertIn("/harness-update", top)
+        for version in ({"value": "2.16.5", "source": "plugin.json"}, {"value": "2.9.4", "source": "harness-answers.yml", "skills": "2.9.4"}):
+            self.assertNotIn("옛 판", self.top_line(sdr.generate_html(*self.ARGS, engine_version=version)))
+
     def test_unknown_version_is_said_not_hidden(self):
         html = sdr.generate_html(*self.ARGS, engine_version={"value": None, "source": "모름"})
         self.assertIn("하네스 버전 모름", self.top_line(html))

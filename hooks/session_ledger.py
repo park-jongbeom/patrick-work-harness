@@ -55,13 +55,35 @@ def engine_version(repo, manifest_dirs=None):
             with open(os.path.join(d, "plugin.json"), encoding="utf-8") as f:
                 version = json.load(f).get("version")
             if version:
-                return {"value": version, "source": "plugin.json"}
+                old = older_skill_copies(repo, version)
+                return {"value": version, "source": "plugin.json", **({"skills": old} if old else {})}
         except (OSError, ValueError):
             continue
+    recorded = recorded_version(repo)
+    return {"value": recorded, "source": "harness-answers.yml"} if recorded else {"value": None, "source": "모름"}
+
+
+def recorded_version(repo):
+    """프로젝트 설정에 적힌 판 — `install.sh --target` 과 `/harness-update` 가 적는다. 없으면 빈 문자열."""
     from lane_card import read
 
     m = re.search(r'^_engine_version:\s*"?([^"\n]+)"?', read(os.path.join(repo, ".claude", "harness-answers.yml")), re.M)
-    return {"value": m.group(1).strip(), "source": "harness-answers.yml"} if m else {"value": None, "source": "모름"}
+    return m.group(1).strip() if m else ""
+
+
+def older_skill_copies(repo, installed):
+    """프로젝트가 스킬 사본을 쓰고 그 판이 설치된 훅보다 옛것이면 그 판, 아니면 "" (SKILL-COPY-STALE-1).
+
+    훅은 PC 에 한 벌이라 한 번 깔면 모든 프로젝트가 새 판이 되지만 스킬은 프로젝트마다 사본이다. 훅의 판만 적으면 옛 스킬로 도는
+    회차가 새 판의 것으로 보인다. 판을 읽지 못하면 말하지 않는다 — 플러그인으로 깔아 사본이 없는 프로젝트도 여기서 빠진다."""
+    if not os.path.isfile(os.path.join(repo, ".claude", "skills", "gate-a", "SKILL.md")):
+        return ""
+    recorded = recorded_version(repo).lstrip("vV")
+    pair = [re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(v).strip().lstrip("vV")) for v in (recorded, installed)]
+    if not all(pair):
+        return ""
+    mine, theirs = (tuple(map(int, m.groups())) for m in pair)
+    return recorded if mine < theirs else ""
 
 
 def lane_card_link(path, session_id):

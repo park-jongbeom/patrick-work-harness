@@ -836,7 +836,8 @@ def _engine_version_label(engine_version):
     """맨 윗줄에 붙는 하네스 버전(2026-11-11). 사용자는 맨 위로 판단한다 — 이 화면을 어느 판이 그렸는지 거기서 보인다.
 
     안 넘기면 빈 문자열이라 화면이 예전과 같다. 값이 없으면 숨기지 않고 모른다고 적는다. 매니페스트가 아니라
-    프로젝트 설정에서 읽은 값은 돌고 있는 판과 다를 수 있어 그렇게 표시한다.
+    프로젝트 설정에서 읽은 값은 돌고 있는 판과 다를 수 있어 그렇게 표시한다. `skills` 는 이 프로젝트의 스킬 사본이
+    훅보다 옛 판일 때만 온다 — 훅의 판만 보이면 다 새 판인 줄 안다(SKILL-COPY-STALE-1).
     """
     if engine_version is None:
         return ""
@@ -844,7 +845,13 @@ def _engine_version_label(engine_version):
     if not value:
         return " · 하네스 버전 모름"
     label = f" · 하네스 v{_esc(value.lstrip('vV'))}"
-    return label if engine_version.get("source") == "plugin.json" else label + " (프로젝트 설정 기준)"
+    if engine_version.get("source") != "plugin.json":
+        return label + " (프로젝트 설정 기준)"
+    old = str(engine_version.get("skills") or "").strip()
+    if old:
+        label += (f' · <strong>이 프로젝트의 스킬은 옛 판 v{_esc(old)}'
+                  " — 대화에서 /harness-update</strong>")
+    return label
 
 
 def generate_html(

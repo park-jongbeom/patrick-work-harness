@@ -56,7 +56,8 @@ grep '^version:' ~/.claude/hooks/patrick-work-harness/.harness-owned | cut -d' '
 |---|---|
 | Marker **absent** (pre-v1.4.2 install, or hooks not installed) | Proceed with the field alone, and say so in the output: 「설치 표식이 없어 provenance 필드만으로 판정합니다」 |
 | Marker **== field** | Field is trustworthy → proceed to the table below |
-| Marker **!= field** | 🔴 **Report both and treat the marker as authoritative for what is on disk**: 「설치본은 {marker} 인데 provenance 필드는 {field} 입니다 — 필드를 {marker} 로 맞춘 뒤 진행합니다」. Fix the field first, then re-evaluate |
+| Marker **above the field**, and the project holds skill copies (`.claude/skills/gate-a/SKILL.md`) | The project is behind: hooks are one set per PC, skills are copied into each project, and someone updated the PC from another one. **Keep the field** (raising it first would call old skills current), take the marker as `latest`, go to Step 2 — Axis K brings the copies up |
+| Marker **!= field**, any other case | 🔴 **Report both and treat the marker as authoritative for what is on disk**: 「설치본은 {marker} 인데 provenance 필드는 {field} 입니다 — 필드를 {marker} 로 맞춘 뒤 진행합니다」. Fix the field first, then re-evaluate |
 
 > **Why the marker wins**: the field records *what a skill last claimed*; the marker records *what the
 > installer actually wrote*. When they disagree, the files on disk are the ground truth.
@@ -90,7 +91,7 @@ If `CHANGELOG.md` is absent or the section is empty, output "변경 내역 없�
 
 ## Step 3 — Checklist: what needs applying
 
-Inspect the current repo state across 10 axes (A–J). Mark each ✅ (ok) or ❌ (needs update):
+Inspect the current repo state across 11 axes (A–K). Mark each ✅ (ok) or ❌ (needs update):
 
 | # | Axis | Check | Needs update condition |
 |---|------|-------|------------------------|
@@ -104,6 +105,7 @@ Inspect the current repo state across 10 axes (A–J). Mark each ✅ (ok) or ❌
 | H | **Vault reference setting** | `harness-answers.yml` has a `vault_ref:` block, and neither `.claude/settings.json` nor `.claude/settings.local.json` has a `SessionStart` entry running a `vault-context.py` outside the harness hooks folder | Block absent, or such an entry exists — an earlier per-project copy of the excerpt hook; next to the harness hook it puts the excerpt in twice — or the block lacks a key from the Axis H added-keys list (neither the key nor its `# key:` comment line) |
 | I | **Verify areas setting** | `harness-answers.yml` has a `verify_areas:` block | Block absent — Gate B then recognises only docs·db·deploy·native mobile folders and lists the rest as 미분류 |
 | J | **Retired skills** | Neither `.claude/skills/` nor `~/.claude/skills/` holds a harness copy of a retired skill (Axis J list) | One is there — `install.sh` never deletes a skill, so the old copy keeps loading and answers requests meant for the current ones |
+| K | **Project skill copies** (apply first) | No `.claude/skills/gate-a/SKILL.md` (a plugin install), or `_engine_version` as first read in Step 1 equals `latest` | The copies are from an older release — every Gate in this project still follows it, whatever version the hooks are |
 
 Then count where each harness hook is registered, from the repo root:
 
@@ -139,7 +141,19 @@ On any other response, abort with "갱신을 취소했습니다."
 
 ## Step 5 — Apply updates (checklist-driven, conditional per axis)
 
-Execute only the axes marked ❌ in Step 3. Axes already ✅ are skipped silently.
+Execute only the axes marked ❌ in Step 3. Axes already ✅ are skipped silently. K goes first: the other axes use the templates it brings.
+
+### Axis K — Project skill copies
+
+1. `git status --short .claude/skills` shows a change → stop and ask; the next step overwrites the harness skills. A committed local
+   edit to a harness skill is overwritten too: list it in the Step 4 approval (`git log --oneline -- .claude/skills`), git keeps the old text.
+2. Run the installer of that release, skills only. Hooks are shared by every project on this PC, so leave them out:
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/v{latest}/install.sh | bash -s -- --version v{latest} --target "$PWD" --no-hooks
+   ```
+   No network → a local clone checked out at that tag: `<clone>/install.sh --source <clone> --target "$PWD" --no-hooks`.
+   A release newer than `latest` exists → say so. Moving to it means running the installer without `--no-hooks`, which changes the hooks of every project; the user decides.
+3. `git diff --stat -- .claude/skills` must list files (`git status --short` shows the new files a release added). Then `Read` the new `.claude/skills/harness-update/SKILL.md` and go on with its axes.
 
 ### Axis A — HARNESS zone reconcile
 
@@ -294,7 +308,7 @@ descriptions still match everyday requests — `doc-update` answers 「하네스
 
 ## Step 6 — Update `_engine_version`
 
-Write `_engine_version: "{latest}"` back to `.claude/harness-answers.yml`.
+Write `_engine_version: "{latest}"` back to `.claude/harness-answers.yml` — only when Axis K is ✅ or was applied. The field says which release this project's skills are; the user left K out → leave it.
 All other fields remain unchanged.
 
 ---
@@ -311,6 +325,7 @@ All other fields remain unchanged.
 - [ ] C8: `harness-answers.yml` has a `vault_ref:` block with every Axis H added key (set or commented), and no project settings file wires a `vault-context.py` outside the harness hooks folder
 - [ ] C9: `harness-answers.yml` has a `verify_areas:` block whose area names are all in the `/init` Step 2 list
 - [ ] C10: no harness copy of an Axis J skill is left in `.claude/skills/` or `~/.claude/skills/`, and no project rule file sends the reader to one
+- [ ] C11: with skill copies in the project, `git log -1 -- .claude/skills` or the working tree shows them changed by this run when Axis K was ❌
 
 ---
 
@@ -318,5 +333,5 @@ All other fields remain unchanged.
 
 - `/harness-update` is **explicit-invoke only** (D-4 decision). The SessionStart hook may detect version mismatch and *notify*, but reconciliation requires explicit invocation.
 - Idempotent: re-running when already up to date exits cleanly at Step 1 or reports all-✅ at Step 3.
-- **Scope**: `/harness-update` is the full upgrade path — HARNESS zone + hooks + dashboard + stubs + retired skills in one run (HARNESS-zone reconcile is Axis A).
+- **Scope**: `/harness-update` is the full upgrade path — skill copies + HARNESS zone + hooks + dashboard + stubs + retired skills in one run (HARNESS-zone reconcile is Axis A).
 - **Relation to `/init`**: `/init` is for new repos. `/harness-update` is for existing init'd repos. Never run `/init` on an existing repo to apply updates — use `/harness-update`.

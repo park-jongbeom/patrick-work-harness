@@ -361,6 +361,32 @@ class TestEngineVersion(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(json.loads(p.stdout), {"value": "9.9.9", "source": "plugin.json"})
 
+    def test_says_when_the_project_still_uses_older_skill_copies(self):
+        """훅은 PC 에 한 벌, 스킬은 프로젝트마다 사본이다. 제품 프로젝트 셋이 2.9.4 · 2.8.1 · 1.28.0 스킬로 돌면서 화면과 원장에는
+        훅의 판만 적혔다 (2026-12-30, SKILL-COPY-STALE-1)."""
+        base = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, base, True)
+        with open(os.path.join(base, "plugin.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": "2.16.5"}, f)
+
+        def version(recorded, copies=True):
+            repo = tempfile.mkdtemp(dir=base)
+            os.makedirs(os.path.join(repo, ".claude"))
+            if copies:
+                os.makedirs(os.path.join(repo, ".claude", "skills", "gate-a"))
+                open(os.path.join(repo, ".claude", "skills", "gate-a", "SKILL.md"), "w").close()
+            if recorded is not None:
+                with open(os.path.join(repo, ".claude", "harness-answers.yml"), "w", encoding="utf-8") as f:
+                    f.write(f'_engine_version: "{recorded}"\n')
+            return sl.engine_version(repo, manifest_dirs=[base])
+
+        installed = {"value": "2.16.5", "source": "plugin.json"}
+        self.assertEqual(version("2.9.4"), dict(installed, skills="2.9.4"), "글자로 견주면 2.9.4 가 더 새것이 된다")
+        self.assertEqual(version("v2.16.4"), dict(installed, skills="2.16.4"))
+        for recorded in ("2.16.5", "2.17.0", "모름", "", None):
+            self.assertEqual(version(recorded), installed, recorded)
+        self.assertEqual(version("2.9.4", copies=False), installed, "플러그인으로 깔면 스킬 사본이 없다")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
