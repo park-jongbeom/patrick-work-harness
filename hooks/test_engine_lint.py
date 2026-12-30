@@ -156,6 +156,8 @@
      치우는 `git stash push` 는 `git status` 에 나온 파일만 준다(2026-12-29, DIFF-NEWFILE-1 — 비밀값 검사 · 되돌리기 확인 · 검토 카드가
      같은 까닭으로 새 파일을 못 봤고, 아직 안 만든 파일이 끼면 stash 가 아무것도 치우지 않았다). 「diff 에서 … grep」처럼
      명령 없이 적은 줄도 본다(같은 날, XSS-NEWFILE-1).
+ 63. audit 은 인수인계 절에 자기 항목을 하나만 두고 남은 조치를 옮긴다 — Step 4-b · 정리 후보(9번) · 허용 범위 목록이 같은 말을 한다
+     (2026-12-30, AUDIT-ONE-ENTRY-1 — 회차마다 줄을 더하기만 해 한 프로젝트에 13개가 쌓였고, 9번 경고 21번 중 16번이 그 줄이었다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -643,6 +645,17 @@ class EngineLint(unittest.TestCase):
                 if not ok:
                     missing.append(f"PROJECT_MAP.md:{i}: {token}")
         self.assertEqual(missing, [], "PROJECT_MAP 이 없는 경로를 가리킨다:\n" + "\n".join(missing))
+
+    def test_audit_keeps_one_handoff_entry(self):
+        text = (ROOT / "skills" / "audit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("### Step 4-b. Keep one audit entry in §5", text, "audit 이 인수인계에 항목 하나만 둔다는 단계가 없음")
+        step = text[text.index("### Step 4-b."):].split("\n---\n")[0]
+        for needle in ("in place of all the old ones", "Unsure → carry it", "뺀 audit 조치", "(M회차부터)"):
+            self.assertIn(needle, step, "옛 조치를 옮기거나 뺀 것을 알리는 말이 빠짐")
+        item9 = next(ln for ln in text.splitlines() if ln.startswith("| 9 |"))
+        self.assertIn("not the audit's own §5 entry", item9, "정리 후보가 audit 자신의 항목을 다시 짚음")
+        adds = [ln.strip()[:100] for ln in text.splitlines() if re.search(r"\badd 1 \S* ?line\b|add 1 recommended-action line", ln)]
+        self.assertEqual(adds, [], "회차마다 한 줄을 더하라는 옛 말이 남음:\n" + "\n".join(adds))
 
     def test_commit_up_stays_narrow_and_agrees_with_its_neighbours(self):
         text = (ROOT / "skills" / "commit-up" / "SKILL.md").read_text(encoding="utf-8")

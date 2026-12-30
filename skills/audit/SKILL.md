@@ -43,7 +43,7 @@ Check each item in the table below in order and record the verdict (✅ PASS / �
 | 6 | **Missing handoffs** | Is there an unprocessed FIX-B/DEP in §5 that is being ignored by the current session | Omission = WARN |
 | 7 | **Permanent DEP Ledger mandatory re-verification** | (N/A if your project has no `CLAUDE_DETAIL.md`) Among `CLAUDE_DETAIL.md §Permanent DEP Ledger` items, was one re-verified at the first Gate D after its dependent session reached ✅E | Mandatory re-verification not done = FAIL |
 | 8 | **Graduation-candidate identification** | List rules·items with 0 firings over the past 6 months and propose them as graduation candidates (do not delete directly — user decides) | ≥1 graduation candidate → WARN (deletion recommended), none → ✅ |
-| 9 | **Consolidation-candidate identification** | (a) Stale/duplicate completed items in the plan document's index sections (`<master_plan_file>` under `plan_tier: "2"`, or `<single_plan_file>` under `plan_tier: "1"`) that are retire·merge candidates (b) duplicate·merge candidates in the per-repo error_topics 5-topic ledger (c) `DECISION_LOG.md` entries whose 「예측」 check date has passed but that still have no 「결과」 line (a check point set as a count, e.g. 「차단 10회」: if the usage report has a `## DECISION_LOG 대기 예측의 진행` table, read its 「지금」 column — counted only after the release that shipped the decision — never a total from the report's guard table, which sums every session of any version) — identify·list the 3 kinds (do not clean up directly — user / separate doc-cleanup·PLAN-SYNC session decides) | ≥1 candidate → WARN (cleanup recommended), none → ✅ |
+| 9 | **Consolidation-candidate identification** | (a) Stale/duplicate completed items in the plan document's index sections (`<master_plan_file>` under `plan_tier: "2"`, or `<single_plan_file>` under `plan_tier: "1"`) that are retire·merge candidates — not the audit's own §5 entry, which Step 4-b keeps (b) duplicate·merge candidates in the per-repo error_topics 5-topic ledger (c) `DECISION_LOG.md` entries whose 「예측」 check date has passed but that still have no 「결과」 line (a check point set as a count, e.g. 「차단 10회」: if the usage report has a `## DECISION_LOG 대기 예측의 진행` table, read its 「지금」 column — counted only after the release that shipped the decision — never a total from the report's guard table, which sums every session of any version) — identify·list the 3 kinds (do not clean up directly — user / separate doc-cleanup·PLAN-SYNC session decides) | ≥1 candidate → WARN (cleanup recommended), none → ✅ |
 | 10 | **Maintainability delta** | Did the files **changed** by ✅E sessions since the previous audit (a) duplicate·copy-paste logic (b) code churn (rewrite of code written within ~2 weeks) (c) *increase* coupling·cognitive complexity — qualitatively judge the **delta direction**, not a single-score gate. Do not pass/fail by absolute values (MI·cyclomatic complexity) (van Deursen/Shepperd). If a tool is **installed**, use Docker auxiliary measurement (see "tool-conditional commands" below); if not installed, qualitative judgment only. | Duplicate/churn/complexity *increase* found → WARN (refactor·consolidation recommended), no increase/decrease → ✅. Do not refactor directly — a follow-up Gate D·separate session decides |
 
 > **Scope of check item #2**: Includes the MVP demo guardrail Phase 1~4 (CLAUDE.md §MVP) + active-chain order (items marked "order forced" in the plan document's priority section — `<master_plan_file> §2` under `plan_tier: "2"`, or `<single_plan_file>`'s equivalent section under `plan_tier: "1"` — e.g. P0-NEW-1 → ... → P0-NEW-5 no-parallel) + sub-session (`-a`,`-b`,…) order.
@@ -115,9 +115,23 @@ Add if absent, overwrite if present. WARN/FAIL details are not accumulated into 
 
 > **Stale-counter recommendation correction (AUDIT-COUNTER-STALE-FIX-1)**: On reset (`sessions_since_audit: 0`), if a **stale recommendation phrase** like `sessions_since_audit=N → /audit 권장` remains in the current head prose (`priority_note`/`next_action`/`${CURRENT_SESSION_FILE}` 「다음 행동」), **remove it too** (the canonical just became 0 → the recommendation is unnecessary). Preserve the past `(이전)` chain (fact at that time). This is a legitimate sync of this Step, **not** a violation of the "do not change the body" rule below. Fundamentally, if Gate E does not copy the counter number into prose (gate-e §Step 4 "do not write the counter value in prose"), the target of this correction never arises.
 
-### Step 4-b. On WARN/FAIL, add a §5 recommended action (optional)
+### Step 4-b. Keep one audit entry in §5
 
-If a WARN·FAIL occurred and the next session needs action, add 1 line to the plan document's §5 handoff section (`<master_plan_file> §5 즉시 처리 대상` under `plan_tier: "2"`, or `<single_plan_file>`'s equivalent handoff section under `plan_tier: "1"`) (format: `[YYYY-MM-DD / audit N회차] PROC: 조치 1줄`). Register the recommended action only; do not change the canonical·plan body.
+The plan document's §5 handoff section (`<master_plan_file> §5 즉시 처리 대상` under `plan_tier: "2"`, or `<single_plan_file>`'s equivalent handoff section under `plan_tier: "1"`) holds at most one audit entry, and it says only what someone still has to do.
+
+1. Read every audit entry there now (`[YYYY-MM-DD / audit N회차] …`), in full. Drop an action only when you can point to where it was done or where the user decided it. Carry every other one — also 「next time X is touched, consider Y」 and anything waiting for the user — in a few words, with the round that first raised it. Unsure → carry it.
+2. Add the actions this audit's WARN·FAIL call for. Skip one that another §5 item already holds.
+3. Write the result as one entry in place of all the old ones, one action per sub-line, so that a session that takes one action on can delete just that sub-line. Nothing left to do → remove the old entries and write none.
+   ```
+   - [YYYY-MM-DD / audit N회차] PROC:
+     - <조치> (M회차부터)
+     - <조치>
+   ```
+4. Dropped something → list it under the Step 3 block with where it was settled: 「뺀 audit 조치: …」.
+
+The verdicts, WARN counts, the sessions reviewed and what passed stay in the Step 3 output — not in this entry. Leave the other §5 items and the plan body as they are.
+
+> **Why** (2026-12-30 — 26 audits in two projects): rounds kept adding lines and none merged them. One project reached 13 audit lines, 38% of its handoff section, and 16 of the 21 WARNs on item #9 pointed at the audit's own lines.
 
 ---
 
@@ -128,5 +142,5 @@ If a WARN·FAIL occurred and the next session needs action, add 1 line to the pl
 - **ALL PASS**: work direction confirmed normal. No additional action needed.
 - What audit records is **check metadata only** — allowed scope:
   - Update SESSION_INDEX YAML 2 fields (`last_audit_date`·`sessions_since_audit`)
-  - On WARN/FAIL, add 1 recommended-action line to §5 즉시 처리 대상 (Step 4-b)
+  - Keep the one audit entry in §5 (Step 4-b)
 - Beyond these 2 kinds, **do not change the canonical·plan body·code**.
