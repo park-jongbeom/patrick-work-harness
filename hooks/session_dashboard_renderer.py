@@ -693,6 +693,7 @@ META_HEAD_CHARS = 140
 #: 지금 Phase 를 세션 ID 로 찾지 못했을 때의 이유 — 추정을 사실처럼 보이지 않는다(DASH-PLAN-PROGRESS-1-b)
 _PROGRESS_GUESS = {
     "latest_row": "지금 세션이 계획 표에 아직 없어 마지막 기록 Phase 로 추정",
+    "outside_row": "지금 세션이 계획 표에 아직 없어 가장 최근에 기록된 절로 추정",
     "criteria": "완료 기준이 남은 첫 Phase 로 추정",
 }
 
@@ -720,7 +721,8 @@ def _progress_phase(phase, mark, is_current, show_goal):
     if phase["rows_total"]:
         done, total = phase["rows_done"], phase["rows_total"]
         counts.append(f"세션 {total}" + (f"(끝 {done})" if done != total else ""))
-    head = f'{mark} <strong>{phase["num"]}{(" " + _esc(title)) if title else ""}</strong>'
+    num = "Phase 밖" if phase["num"] is None else phase["num"]
+    head = f'{mark} <strong>{num}{(" " + _esc(title)) if title else ""}</strong>'
     if counts:
         head += f' <span class="progress-count">{" · ".join(counts)}</span>'
     goal = f'<span class="progress-goal">{_esc(phase["goal"])}</span>' if phase["goal"] else ""
@@ -764,6 +766,7 @@ def render_plan_progress(progress):
     phases = progress["phases"]
     cur = progress.get("current")
     now = phases[cur] if cur is not None and 0 <= cur < len(phases) else None
+    outside = progress.get("outside") if now is None else None
     html = '        <div class="progress-panel">\n'
     html += '            <div class="progress-label">🧭 전체 계획 중 지금</div>\n'
     ratios = []
@@ -781,9 +784,15 @@ def render_plan_progress(progress):
             html += f'            <div class="progress-guess">추정 — {_esc(guess)}</div>\n'
         if not now["criteria_total"]:
             html += '            <div class="progress-note">이 Phase 는 완료 기준 체크박스(- [ ])가 없어 비율을 내지 않는다</div>\n'
+    elif outside:
+        html += f'            <div class="progress-head">Phase 밖 · {_esc(outside["title"])}{ratio}</div>\n'
+        if progress.get("current_by") == "latest_row":
+            html += f'            <div class="progress-guess">추정 — {_esc(_PROGRESS_GUESS["outside_row"])}</div>\n'
     else:
         html += f'            <div class="progress-head">Phase {len(phases)}개 — 지금 Phase 를 찾지 못함{ratio}</div>\n'
     html += '            <div class="progress-phases">\n'
+    if outside:
+        html += _progress_phase(outside, "⏳", True, True)
     for i, p in enumerate(phases):
         complete = p["criteria_total"] and p["criteria_done"] == p["criteria_total"]
         mark = "⏳" if i == cur else ("✅" if complete else "☐")
@@ -874,8 +883,11 @@ def generate_html(
         or current_title
         or current_session.get("work_topic", "")
         or last_completed_title
-        or "(작업 주제 미기재)"
+        or ("(작업 주제 미기재)" if current_session.get("session_id") else "열린 작업 없음")
     )
+    # 끝났거나 연 세션이 없으면 「지금」이 아니다 — 끝난 작업의 제목이 하는 중인 일로 보였다(DASH-OUTSIDE-PHASE-1)
+    closed = current_session["status"].startswith("✅") or not current_session.get("session_id")
+    purpose_label = "🏁 마지막으로 끝낸 작업" if closed and purpose_text != "열린 작업 없음" else "🎯 지금 하는 작업"
     # 배너 본문: 평이 「작업 의도」 우선 → priority_note 폴백(강등, 과거 세션 무회귀)
     purpose_note = current_session.get("intent_note", "") or priority_note
     purpose_note_html = ""
@@ -1017,7 +1029,7 @@ def generate_html(
         </div>
 
         <div class="purpose-banner">
-            <div class="purpose-label">🎯 지금 하는 작업</div>
+            <div class="purpose-label">{purpose_label}</div>
             <div class="purpose-title">{_esc(purpose_text)}</div>{purpose_note_html}
         </div>
 {progress_html}{comp_html}

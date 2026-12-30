@@ -1083,6 +1083,8 @@ _ANY_H2 = re.compile(r"^##[ \t]+\S", re.M)
 _CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\][ \t]*(.*?)[ \t]*$", re.M)
 #: 표의 첫 칸이 세션 이름인가 — 앞에 날짜가 붙은 이름(`2026-12-24_TURN-2`)도 받는다. 날짜만 있는 칸·「합계」는 세지 않는다
 _SESSION_ID_CELL = re.compile(r"(?:\d{4}-\d{2}-\d{2}_)?[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+")
+#: 계획 문서의 세션 표 머리 행
+_SESSION_TABLE_HEAD = re.compile(r"[ \t]*\|[ \t]*(?:세션 ID|Session ID)[ \t]*\|", re.I)
 _DONE_MARK = re.compile(r"✅\s?E")
 _CHAIN = re.compile(r"(\d+)\s*/\s*(\d+)")
 _ROW_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -1100,7 +1102,8 @@ def parse_plan_progress(plan_text, session_id="", work_topic=""):
 
     지금 Phase 는 ① 지금 세션 ID 가 든 절 ② 없으면 세션 행의 가장 최근 날짜가 가장 늦은 Phase(같으면 뒤 자리, 날짜가
     하나도 없으면 마지막 자리 — 세션 행은 끝날 때 붙는다, 추정)
-    ③ 그것도 없으면 완료 기준이 남은 첫 Phase 순으로 찾고, 찾은 방법을 `current_by` 로 돌려준다. Phase 머리가 없거나
+    ③ 그것도 없으면 완료 기준이 남은 첫 Phase 순으로 찾고, 찾은 방법을 `current_by` 로 돌려준다. ①·② 로 찾은 절이
+    Phase 가 아니면(「운영 보완」처럼 세션 표만 있는 `##` 절) `current` 는 None 이고 그 절을 `outside` 로 준다. Phase 머리가 없거나
     읽다가 실패하면 `{"present": False}` — 대시보드의 다른 패널처럼 틀린 값보다 빈칸이 낫다.
     """
     try:
@@ -1169,13 +1172,52 @@ def _phase_details(lines, boxes, rows):
         return {"goal": "", "criteria": [], "recent": []}
 
 
+def _table_session_rows(live):
+    """표에서 첫 칸이 세션 이름인 행들."""
+    rows = []
+    for ln in live:
+        if ln.strip().startswith("|"):
+            cells = split_table_cells(ln)
+            if cells and _SESSION_ID_CELL.fullmatch(_strip_md(cells[0])):
+                rows.append(cells)
+    return rows
+
+
+def _outside_sections(text, h2, phase_starts, spans):
+    """Phase 가 아닌 `##` 절 가운데 세션 표가 있는 것 — 표 머리의 첫 칸이 「세션 ID」여야 한다(다른 표의 이름 칸을 세션으로 읽지 않는다)."""
+    out = []
+    for i, start in enumerate(h2):
+        if start in phase_starts:
+            continue
+        end = h2[i + 1] if i + 1 < len(h2) else len(text)
+        live = [ln for ln, at in _lines_with_offset(text[start:end], start) if not any(a <= at < b for a, b in spans)]
+        rows = _table_session_rows(live[1:]) if any(_SESSION_TABLE_HEAD.match(ln) for ln in live) else []
+        if rows:
+            boxes = [c for ln in live for c in _CHECKBOX.findall(ln)]
+            out.append({
+                "start": start,
+                "ids": {_strip_md(r[0]) for r in rows},
+                "newest": max((d for r in rows for d in _ROW_DATE.findall(" ".join(r))), default=""),
+                "section": {
+                    "num": None,
+                    "title": _strip_md(live[0].lstrip("# \t")),
+                    "criteria_done": sum(1 for state, _ in boxes if state in "xX"),
+                    "criteria_total": len(boxes),
+                    "rows_done": sum(1 for r in rows if any(_DONE_MARK.search(c) for c in r[1:])),
+                    "rows_total": len(rows),
+                    **_phase_details(live[1:], boxes, rows),
+                },
+            })
+    return out
+
+
 def _parse_plan_progress(text, session_id, work_topic):
     heads = _outside_fences(list(_PHASE_HEAD.finditer(text)), text)
     if not heads:
         return {"present": False}
     h2 = [m.start() for m in _outside_fences(list(_ANY_H2.finditer(text)), text)]
     spans = _fence_spans(text)
-    phases, newest = [], []                             # newest: Phase 마다 세션 행의 가장 늦은 날짜("" = 날짜 없음)
+    phases, newest, in_table = [], [], []               # in_table: 지금 세션의 행이 이 Phase 의 표에 있나. newest: Phase 마다 세션 행의 가장 늦은 날짜("" = 날짜 없음)
     for m in heads:
         end = next((p for p in h2 if p > m.start()), len(text))
         body = text[m.end():end]
@@ -1183,15 +1225,10 @@ def _parse_plan_progress(text, session_id, work_topic):
         base = m.end()
         live = [ln for ln, at in _lines_with_offset(body, base) if not any(a <= at < b for a, b in spans)]
         boxes = [c for ln in live for c in _CHECKBOX.findall(ln)]
-        rows = []
-        for ln in live:
-            if not ln.strip().startswith("|"):
-                continue
-            cells = split_table_cells(ln)
-            if cells and _SESSION_ID_CELL.fullmatch(_strip_md(cells[0])):
-                rows.append(cells)
+        rows = _table_session_rows(live)
         ids = {_strip_md(r[0]) for r in rows}
         newest.append(max((d for r in rows for d in _ROW_DATE.findall(" ".join(r))), default=""))
+        in_table.append(session_id in ids)
         phases.append({
             "num": int(m.group(1)),
             "title": _strip_md(m.group(2)),
@@ -1203,18 +1240,28 @@ def _parse_plan_progress(text, session_id, work_topic):
                                                  or re.search(rf"(?<![\w-]){re.escape(session_id)}(?![\w-])", body) is not None),
             **_phase_details(live, boxes, rows),
         })
-    current, how = None, None
-    for i, p in enumerate(phases):
-        if p["has_current"]:
-            current, how = i, "session"
-            break
-    if current is None:
+    current, how, outside = None, None, None
+    others = _outside_sections(text, h2, {m.start() for m in heads}, spans)
+    if session_id and not any(in_table):
+        # Phase 글이 세션 이름을 부르기만 하고 행은 Phase 밖 절에 있으면 행이 있는 쪽이다
+        outside = next((o["section"] for o in others if session_id in o["ids"]), None)
+        how = "session" if outside else None
+    if outside is None:
+        for i, p in enumerate(phases):
+            if p["has_current"]:
+                current, how = i, "session"
+                break
+    if current is None and outside is None:
         # 자리 순서가 아니라 가장 최근에 기록된 Phase — 새 세션을 앞 Phase 에 계속 쌓는 실제 문서에서 옛 행만 있는
         # 뒤 Phase(미착수)를 「지금」으로 보였다(DASH-PHASE-GUESS-1). 날짜가 없으면 ""라 자리 순서와 같다.
         with_rows = [i for i, p in enumerate(phases) if p["rows_total"]]
         if with_rows:
             current, how = max(with_rows, key=lambda i: (newest[i], i)), "latest_row"
-    if current is None:
+        # 가장 늦은 행이 Phase 밖 절에 있으면 그 절이다 — 끝난 Phase 를 「지금」으로 짚었다(DASH-OUTSIDE-PHASE-1)
+        late = max((o for o in others if o["newest"]), key=lambda o: (o["newest"], o["start"]), default=None)
+        if late and (current is None or (late["newest"], late["start"]) > (newest[current], heads[current].start())):
+            current, how, outside = None, "latest_row", late["section"]
+    if current is None and outside is None:
         open_ = [i for i, p in enumerate(phases) if p["criteria_done"] < p["criteria_total"]]
         if open_:
             current, how = open_[0], "criteria"
@@ -1229,6 +1276,7 @@ def _parse_plan_progress(text, session_id, work_topic):
         "phases": phases,
         "current": current,
         "current_by": how,
+        "outside": outside,
         "criteria_done": sum(p["criteria_done"] for p in phases),
         "criteria_total": sum(p["criteria_total"] for p in phases),
         "chain": chain,

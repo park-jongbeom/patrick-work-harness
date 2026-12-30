@@ -128,8 +128,18 @@ class TestTitleFallbackChain(unittest.TestCase):
         self.assertIn("D_LAST", html)
 
     def test_placeholder_when_everything_empty(self):
-        html = render(cs())
-        self.assertIn("작업 주제 미기재", html)
+        self.assertIn("작업 주제 미기재", render(cs(session_id="X-1", status="A")))
+
+    def test_label_says_whether_the_work_is_still_going(self):
+        """끝났거나 연 세션이 없는데 「지금 하는 작업」이라고 적었다(2026-12-30)."""
+        label = lambda html: re.search(r'<div class="purpose-label">(.*?)</div>', html).group(1)
+        for status in ("C (구현 중)", "D ✅ (확인 대기)"):
+            self.assertEqual(label(render(cs(session_id="X-1", status=status, intent_title="T"))), "🎯 지금 하는 작업", status)
+        self.assertEqual(label(render(cs(session_id="X-1", status="✅E 완료", intent_title="T"))), "🏁 마지막으로 끝낸 작업")
+        self.assertEqual(label(render(cs(status="세션 없음"), last_completed_title="D_LAST")), "🏁 마지막으로 끝낸 작업")
+        empty = render(cs(status="세션 없음"))
+        self.assertIn("열린 작업 없음", empty)
+        self.assertNotIn("작업 주제 미기재", empty)
 
 
 class TestSessionLists(unittest.TestCase):

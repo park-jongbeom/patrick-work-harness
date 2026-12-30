@@ -1283,6 +1283,33 @@ class TestParsePlanProgress(unittest.TestCase):
         self.assertEqual((p["current"], p["current_by"]), (0, "latest_row"))
         self.assertFalse(any(x["has_current"] for x in p["phases"]))
 
+    #: 끝난 Phase 뒤에 「운영 보완」 표로 작업을 잇는 계획 문서 — 실제 문서의 꼴(DASH-OUTSIDE-PHASE-1)
+    PLAN_OUTSIDE = (
+        "## Phase 1 — 가\n\nOPS-2 가 여기서 나왔다.\n\n- [x] 끝\n\n| 세션 ID | 제목 | 상태 |\n|---|---|---|\n"
+        "| APP-1 | 첫째 | ✅E (2026-12-20) |\n\n"
+        "## 운영 보완 (MVP 뒤)\n\n드러난 결함을 고친다.\n\n| 세션 ID | 제목 | 상태 |\n|---|---|---|\n"
+        "| OPS-1 | 디스크 알림 | ✅E (2026-12-28) |\n| OPS-2 | 꺼진 기기 | C (2026-12-29) |\n\n"
+        "## 기기 표\n\n| 이름 | 확인 |\n|---|---|\n| LAP-1 | 2026-12-30 |\n")
+
+    def test_session_row_outside_the_phases_is_named_as_that_section(self):
+        """Phase 밖 절의 작업을 끝난 Phase 로 보였다 — 한 프로젝트의 화면 103개 중 36개(2026-12-30)."""
+        p = sdp.parse_plan_progress(self.PLAN_OUTSIDE, "OPS-2")
+        self.assertEqual((p["current"], p["current_by"]), (None, "session"))   # Phase 1 글이 이름을 불러도 행이 있는 쪽이다
+        o = p["outside"]
+        self.assertEqual((o["title"], o["rows_done"], o["rows_total"], o["goal"]),
+                         ("운영 보완 (MVP 뒤)", 1, 2, "드러난 결함을 고친다."))
+        self.assertEqual([r["id"] for r in o["recent"]], ["OPS-2", "OPS-1"])
+        self.assertEqual([x["num"] for x in p["phases"]], [1])                  # Phase 목록에는 넣지 않는다 — 레인의 목표 판정이 읽는다
+        inside = sdp.parse_plan_progress(self.PLAN_OUTSIDE, "APP-1")
+        self.assertEqual((inside["current"], inside["current_by"], inside["outside"]), (0, "session", None))
+
+    def test_guess_counts_rows_outside_the_phases_but_not_other_tables(self):
+        p = sdp.parse_plan_progress(self.PLAN_OUTSIDE, "OPS-3")
+        self.assertEqual((p["current"], p["current_by"], p["outside"]["title"]), (None, "latest_row", "운영 보완 (MVP 뒤)"))
+        newer = self.PLAN_OUTSIDE.replace("2026-12-20", "2026-12-30")
+        p = sdp.parse_plan_progress(newer, "OPS-3")
+        self.assertEqual((p["current"], p["current_by"], p["outside"]), (0, "latest_row", None))
+
     #: 세션 이름을 날짜로 시작하는 계획 문서 — 같은 날의 회차가 두 Phase 에 나뉘어 적혀 있다
     PLAN_DATE_FIRST = (
         "## Phase 1 — 가\n\n| Session ID | 제목 | Gate |\n|---|---|---|\n"

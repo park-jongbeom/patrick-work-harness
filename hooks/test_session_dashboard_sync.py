@@ -477,6 +477,17 @@ class TestSyncedPageShowsPlanProgress(unittest.TestCase):
         body = self.panel(self.sync(self.TIER1, _PLAN_DOC.format(sid="S-261101-03")))
         self.assertIn("추정 — 지금 세션이 계획 표에 아직 없어 마지막 기록 Phase 로 추정", body)
 
+    def test_work_outside_the_phases_is_shown_as_its_own_section(self):
+        plan = ("## Phase 1 — 기반\n\n- [x] 끝\n\n| 세션 ID | 제목 | 상태 |\n|---|---|---|\n| APP-1 | 첫째 | ✅E (2026-12-20) |\n\n"
+                "## 운영 <보완>\n\n| 세션 ID | 제목 | 상태 |\n|---|---|---|\n| {sid} | 꺼진 기기 | C (2026-12-29) |\n")
+        body = self.panel(self.sync(self.TIER1, plan.format(sid="HSA-FIXTURE-1")))
+        self.assertIn('<div class="progress-head">Phase 밖 · 운영 &lt;보완&gt;', body)
+        self.assertNotIn("추정", body)
+        self.assertIn("⏳ <strong>Phase 밖 운영 &lt;보완&gt;</strong>", body)
+        self.assertIn("✅ <strong>1 기반</strong>", body)                 # 끝난 Phase 는 끝난 것으로 보인다
+        guess = self.panel(self.sync(self.TIER1, plan.format(sid="OPS-9")))
+        self.assertIn("추정 — 지금 세션이 계획 표에 아직 없어 가장 최근에 기록된 절로 추정", guess)
+
     def test_numbered_criteria_show_no_bar(self):
         plan = ("## Phase 1 — 착수\n\n1. 신청\n2. 공문\n\n| Session ID | Title | Gate |\n|---|---|---|\n"
                 "| HSA-FIXTURE-1 | 지금 작업 | A (승인 대기) |\n\n## Phase 2 — 생산\n")
