@@ -263,6 +263,8 @@ On a PC that wires hooks per project `install.sh` leaves the wiring alone: copy 
   |---|---|---|
   | `archive_note` | v1.35.0 | the vault-relative note (with `.md`) where old open items moved out of the dailies are kept — not under `90 Private` |
   | `daily_tag` | asked since v2.16.0 | skip a block without a `daily_head:` line: the tag that marks this project's lines in the dailies — used when a daily lacks the heading |
+- `tools_note` is not asked: `/project-tools` finds the tool table by itself. In the report say once that `/project-tools` connects the user's recorded
+  tools to this project's Gates, unless `companion_skills:` or a 「이 프로젝트의 도구」 section is already there.
 - When the block ends up on, follow `/init` 6-c steps 1 and 3 (read access for the vault folder, check the header).
 
 ### Axis I — Verify areas setting

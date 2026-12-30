@@ -21,6 +21,7 @@ patrick-work-harness/
 │   ├── harness-update/
 │   ├── init/
 │   ├── vault-ref/
+│   ├── project-tools/
 │   └── SKILL_DETAIL.md       # Shared detail (plan-doc update, model and effort, lanes, companion skills)
 ├── CHANGELOG.md
 ├── README.md
@@ -56,6 +57,7 @@ patrick-work-harness/
 | harness-update | `skills/harness-update/SKILL.md` |
 | init | `skills/init/SKILL.md` |
 | vault-ref | `skills/vault-ref/SKILL.md` |
+| project-tools | `skills/project-tools/SKILL.md` |
 
 ### Hooks (`hooks/hooks.json` 에 배선)
 
@@ -82,6 +84,7 @@ patrick-work-harness/
 | `gate_b_trigger.py` | 되돌리기 어려운 변경 판정(Gate B Step 3). Gate B 블록에 「보조 스킬 —」 줄이 없으면 세션 문서에 넣는다 |
 | `gate_areas.py` | 계획의 변경 파일 → 검증 영역(`verify_areas` 선언·기본 경로, Gate B Step 0) |
 | `companion_skills.py` | 설치된 외부 스킬 가운데 맞은 영역의 것 → 「보조 스킬 —」 줄(`gate_areas.py` 가 찍는다) |
+| `project_tools.py` | 볼트의 도구 대장 · 하네스 목록 → 이 프로젝트에 설치 · 연결할 수 있는 도구 목록(project-tools 스킬이 읽는다) |
 | `continuous_run.py` | 시각을 정해 맡긴 연속 작업의 규칙 글과, 지금 그 안에 있는지의 판정. 등록하지 않는다 |
 | `fresh_review.py` | Gate B 새 문맥 검토 준비(되돌리기 어려움·● 항목·R) |
 | `gate_transcript.py` | 대화 기록에서 Gate 호출·쓰기 판정 |

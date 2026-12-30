@@ -33,13 +33,13 @@ from gate_transcript import AUTONOMOUS_APPROVAL, _TAGGED, _queued_human_texts, _
 # 사용자가 친 「자율 레인 승인」의 표식 — 스킬 호출과 같은 통로로 오지만 스킬 수·시퀀스에는 넣지 않는다(AGG-LANE-AC-1).
 LANE_APPROVAL = "(자율 레인 승인)"
 
-# 배포본이 싣는 스킬 (2026-09-24 실측으로 맞춤, 2026-11-10 harness-feedback·2026-11-11 commit-up·2026-11-20 vault-ref 추가 — 시험이 skills/ 폴더와 대조한다).
+# 배포본이 싣는 스킬 (2026-09-24 실측으로 맞춤, 2026-11-10 harness-feedback·2026-11-11 commit-up·2026-11-20 vault-ref·2026-12-30 project-tools 추가 — 시험이 skills/ 폴더와 대조한다).
 # 원본 목록에 있던 error-log·export-roles 는 이 배포본에 없고,
 # 대신 harness-update·init 이 있다.
 SHIPPED_SKILLS = [
     "gate-a", "gate-b", "gate-c", "gate-d", "gate-e",
     "audit", "doc-cleanup", "harness-update", "init", "harness-feedback", "commit-up",
-    "vault-ref",
+    "vault-ref", "project-tools",
 ]
 
 # 배포본 일반화 (2026-09-24, HARNESS-ANALYTICS-PORT-1): 원본은 사설 절대경로였다.

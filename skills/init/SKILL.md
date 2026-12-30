@@ -145,6 +145,7 @@ vault_ref:
   # daily_tag: "#<tag>"             # lines with this tag in the latest daily — quote a value that starts with #
   # daily_head: "### <sub-heading>" # or a sub-heading; with both set, a daily without the heading falls back to the tag
   # archive_note: "20 Notes/<archive>.md" # old open items moved out of the dailies — the excerpt adds its latest matching section
+  # tools_note: "20 Notes/<tools>.md" # /project-tools reads this tool table; unset = the note with that table is searched for
 ```
 
 > Write the `autonomous_lane:` block even when it is `false`, so the setting is visible. Turning it on takes effect only once this file
@@ -355,6 +356,7 @@ These live in the user's `~/.claude/settings.json`, outside the target repo, so 
    `install.sh` that registered the hooks in `~/.claude/settings.json` already wire it.
 3. Check: run `CLAUDE_PROJECT_DIR="$PWD" python3 "${CLAUDE_PLUGIN_ROOT}/hooks/vault-context.py" </dev/null | head -3` (a source copy:
    its own `hooks/` path) and show the header — vault path and last commit. 「볼트 폴더 없음」 → fix `vault_paths`.
+4. Say once: `/project-tools` picks the tools recorded in the vault that fit this project and connects them to the Gates. Do not run it from here.
 
 ### Step 7 — Generate the initial `session-dashboard.html`
 

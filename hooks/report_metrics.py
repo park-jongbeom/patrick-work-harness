@@ -15,7 +15,7 @@ from report_trend import TREND_MIN_CYCLES, _version_key, weekly_trend
 #: 문맥 비용에서 「하네스 몫」으로 셀 스킬 — skills/ 의 폴더 이름과 같아야 한다(시험이 대조한다).
 #: 설치본에는 skills/ 가 옆에 없어서 목록을 박아 둔다.
 HARNESS_SKILLS = {"gate-a", "gate-b", "gate-c", "gate-d", "gate-e", "audit", "doc-cleanup", "init", "harness-update",
-                  "harness-feedback", "commit-up", "vault-ref"}
+                  "harness-feedback", "commit-up", "vault-ref", "project-tools"}
 #: 위 이름은 보고서 본체의 문맥 셈도 쓴다 — 여럿이 쓰는 이름은 쓰는 가장 아래 모듈에 둔다(서로 가져오기를 피한다).
 GATE_B_ASKED = ("confirmed", "answered", "partial", "skipped", "unanswered")
 
@@ -558,6 +558,9 @@ METRICS = [
     ("화면은 만들지 않은 검토자가", None, None,
      "서버 대화 기록과 제품 프로젝트 아카이브 — 새 점검표가 실린 뒤 W7 이 켜진 회차 10개 가운데 새 검토자를 띄운 수(9 이상) · 다음 날까지 사용자가 "
      "그 화면을 다시 고치라고 한 수(3 이하, 결정 때 이틀에 5번) · 「막힘」이 사실이 아니었던 비율(3분의 1 이하)"),
+    ("기록해 둔 도구를 프로젝트에 맞게 고르고", _skill("project-tools"), 3,
+     "진행 표시 — /project-tools 실행 수(모든 PC). 서버 대화 기록 — 돌린 프로젝트에서 「기록된 도구를 체크해라」를 다시 친 수(0) · 이은 스킬이 그 뒤 "
+     "맞는 회차 5개 가운데 불린 수(4 이상) · 승인 전에 설치하거나 파일을 고친 수(0)"),
 ]
 
 

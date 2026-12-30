@@ -17,6 +17,7 @@ Not loaded with any skill. `hooks/companion_skills.py` holds the same names (eng
 | db | `supabase-postgres-best-practices` | `supabase/agent-skills` `skills/supabase-postgres-best-practices` (3천) | PostgreSQL 색인·잠금·RLS·스키마 규칙 | Gate C, 스키마나 질의를 쓰기 전 | MIT | `c9be0e9` |
 | deploy | `gha-security-review` | `getsentry/skills` `skills/gha-security-review` (1천) | GitHub Actions 를 실제 공격 경로가 있는 것만 짚는다 | Gate D I4 | Apache-2.0 | `c6bfe45` |
 
+이 표와 볼트의 도구 대장에서 이 프로젝트에 맞는 것을 고르고 설치하는 일은 `/project-tools` 가 한다.
 다른 스킬을 쓰거나 한 영역을 끄려면 프로젝트의 `.claude/harness-answers.yml` 에 적는다. 적은 영역은 위 표 대신 그 목록을 쓴다.
 부르는 때는 이름 뒤 괄호에 적는다 — 코드를 쓰기 전에 볼 규칙이면 `Gate C …`, 점검이면 `Gate D` 와 점검표의 행 ID. 적지 않으면 Gate D 가 그
 영역의 첫 행을 돌리기 전에 부른다. 플러그인의 스킬은 `플러그인:스킬` 로 적는다.

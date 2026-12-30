@@ -76,6 +76,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | `/harness-update` | Full upgrade — compare version → show CHANGELOG → 10-axis checklist → approve → batch update (HARNESS zone reconcile is Axis A) |
 | `/harness-feedback` | Send this PC's harness usage summary to the engine server over SSH — set the address once; a Stop hook then sends when due |
 | `/vault-ref` | In projects that receive the vault excerpt, find and read this topic's vault notes, judge staleness by each block's 「YYYY-MM-DD 기준」 date, and record a `### 볼트 참조` section — Gate A calls it; the vault is only read |
+| `/project-tools` | Pick the outside tools (skills, MCP servers, commands) that fit this project from your Obsidian tool register and the harness list, install the ones you approve, and connect them so the Gates call them — once per project |
 | `/init` | Initialize new project — create sentinel zones · stubs · wire hooks for a source copy |
 
 ---
@@ -288,6 +289,10 @@ installed, nothing printed. The Gate's own rules win over the skill's. The list,
 out (with reasons) are in [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md). To use your own skill for an area, add
 `companion_skills:` to `.claude/harness-answers.yml`.
 
+`/project-tools` does the picking for you. If your Obsidian vault has a table of the tools you use — a header row with `id`, `종류` (kind), `상태`
+(status), `확인` (check: `skill:<name>` or `command:<name>`), plus `무엇` (what), `출처` (source) and `판` (version) — it reads that too, shows what fits this project and
+what is already installed but never called, and writes the answer into the project so you do not have to ask again.
+
 #### Continuous run — hand work over until a set time
 
 Say it in one sentence with a clock time and 「계속」 or 「멈추지 말고」: 「내일 오전 10시까지 멈추지 말고 계속 진행해라」. Claude writes the end time at
@@ -447,6 +452,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `/harness-update` | 전체 업그레이드 — 버전 비교→CHANGELOG 표시→10 axis 체크리스트→승인→일괄 갱신 (HARNESS zone 갱신은 Axis A) |
 | `/harness-feedback` | 이 PC 의 하네스 사용 기록 요약을 SSH 로 엔진 서버에 보냄 — 주소를 한 번 넣으면 이후 응답 종료 훅이 조건이 찰 때 보냄 |
 | `/vault-ref` | 볼트 발췌를 받은 프로젝트에서 이 작업 주제의 볼트 노트를 찾아 읽고, 블록의 「YYYY-MM-DD 기준」 날짜로 낡음을 판정해 `### 볼트 참조` 로 남김 — Gate A 가 부른다, 볼트는 읽기만 |
+| `/project-tools` | 옵시디언의 도구 대장과 하네스 목록에서 이 프로젝트에 맞는 도구(스킬·MCP·명령)를 골라, 승인한 것만 설치하고 Gate 가 부르게 이음 — 프로젝트마다 한 번 |
 | `/init` | 신규 프로젝트 초기화 — sentinel 2구역·stub 생성·소스 사본의 hook 배선 |
 
 ---
@@ -652,6 +658,10 @@ Anthropic·Vercel·Supabase·Sentry 등이 공개한 스킬을 Gate 안에서 �
 설치한 것이 없으면 아무것도 나오지 않습니다. 스킬의 지시가 Gate 규칙과 다르면 Gate 규칙을 따릅니다. 목록·출처·설치 명령과,
 인기 있지만 잇지 않은 스킬의 이유는 [`skills/gate-b/COMPANIONS.md`](skills/gate-b/COMPANIONS.md) 에 있습니다. 자기 스킬을
 쓰려면 `.claude/harness-answers.yml` 에 `companion_skills:` 를 적습니다.
+
+고르는 일은 `/project-tools` 가 합니다. 옵시디언 볼트에 쓰는 도구를 적은 표가 있으면 — 머리에 `id` · `종류` · `상태` · `확인`(`skill:이름` 이나 `command:이름`)
+칸이 있고, `무엇` · `출처` · `판` 칸도 읽습니다 — 그것까지 보고 이 프로젝트에 맞는 것과 설치돼 있는데 한 번도 불리지 않는 것을 보여 줍니다. 승인한 것은
+프로젝트 파일에 적혀, 작업마다 「기록해 둔 도구를 확인해라」라고 다시 말하지 않아도 됩니다.
 
 #### 연속 작업 — 시각을 정해 맡기기
 
