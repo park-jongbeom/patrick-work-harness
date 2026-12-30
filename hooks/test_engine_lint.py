@@ -166,6 +166,8 @@
      0으로 내린다 (2026-12-30, AUDIT-EVIDENCE-1 — 4번이 「이번 세션에 쓴 코드」만 보라고 해서 앞 세션이 넣은 금지 주소를 통과시켰다)
  67. `/harness-update` 의 점검표 줄마다 고치는 절(`### Axis X`)이 있고, 프로젝트의 스킬 사본을 새 판으로 바꾸는 항목(K)이 먼저 돈다 —
      사본을 두고 판 번호만 올리지 않는다 (2026-12-30, SKILL-COPY-STALE-1 — 점검표에 스킬 사본이 없었는데 CHANGELOG 는 바뀐다고 적었다)
+ 68. 시킨 작업이 없으면 Gate A 가 묻지 않고 하나를 골라 계획하고, 고른 까닭과 다른 후보를 승인 자리에서 보인다. 앞 회차는 `next_action` 에
+     시작할 수 있는 작업을 남긴다 (2026-12-30, NEXT-TASK-PICK-1 — 21번 물어 20번이 첫째 안이었고, 한 번은 163분을 기다렸다)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -866,6 +868,20 @@ class EngineLint(unittest.TestCase):
         found = [f"{c} — {m}" for c in commands for m in re.findall(r"(?<!')<[^<>]+>(?!')", c)]
         self.assertEqual(found, [], "볼트에서 온 이름은 작은따옴표로 감싼다 — 큰따옴표 안의 `$(…)`·백틱은 셸이 실행한다:\n"
                          + "\n".join(found))
+
+    def test_gate_a_picks_the_task_and_shows_the_others_at_approval(self):
+        read = lambda name: (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        gate_a = read("gate-a")
+        start, end = gate_a.find("#### 0-Task"), gate_a.find("#### 0-Direction")
+        self.assertTrue(0 <= start < end, "gate-a 에 방향을 묻기보다 앞선 `0-Task` 단계가 없음")
+        step = gate_a[start:end]
+        needed = ("do not ask", "`next_action`", "can start now", "`- **고른 작업**:", "`- **다른 후보**:", "Ask only when")
+        self.assertEqual([n for n in needed if n not in step], [], "`0-Task` 에 빠진 것")
+        final = read("gate-b").split("## Final output", 1)[1]
+        self.assertTrue("**고른 작업**" in final and "**다른 후보**" in final, "gate-b 의 승인 요청이 다른 후보를 보이지 않는다")
+        for name in ("gate-e", "commit-up"):
+            line = next((l for l in read(name).splitlines() if "`next_action`" in l and "Replace the whole value" in l), "")
+            self.assertIn("a task that can start now", line, f"{name} 가 `next_action` 에 시작할 수 있는 작업을 남기게 하지 않는다")
 
     def test_gate_a_asks_direction_before_the_plan(self):
         gate_a = (ROOT / "skills" / "gate-a" / "SKILL.md").read_text(encoding="utf-8")

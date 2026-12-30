@@ -11,7 +11,6 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
 0-A. **Load the plan document** (tier-aware — see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`) — `plan_tier: "2"` (or field absent) → `<master_plan_file>`; `plan_tier: "1"` → `<single_plan_file>`
    - Check §2 priority · §3 active tracks · §4 next action (or the equivalent priority/active-track/next-action sections under `plan_tier: "1"`)
    - Check **§5 handoff notes**: if 「즉시 처리 대상」·「의존 대기」·「조건부」 has items, review whether they can be reflected when forming this Gate A plan
-   - If such an item is incorporated into this session's scope, delete it from §5 at Gate E
 
 0-B. **Stale-index check** — for the session or track this plan touches, compare a ⏸/⏳/🟡 mark in the index with `${SESSION_INDEX_FILE}` and the latest archive. `final_status: ✅E` in the archive, or `✅E` in `${SESSION_INDEX_FILE}`, means the index is stale: add an index-correction Step to this plan, or register it in §5 when it is out of scope.
 
@@ -19,7 +18,7 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
 
 !`python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py "${CLAUDE_PROJECT_DIR}"`
 
-   - Once you know this session's task, run the lookup once more with 2~4 core keywords from the user's request (pre-approved by this skill's `allowed-tools`): `python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<키워드>"`. It shows at most 2 entries — more retrieved memories made agents worse, not better.
+   - Once you know this session's task, run the lookup once more with 2~4 core keywords from the user's request: `python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<키워드>"`. It shows at most 2 entries.
    - Record the result as a `### 교훈 조회` section in the Gate A block: the query used, then one line per shown entry — `- [YYYY-MM-DD] 세션ID — 적용: <반영한 Step>` or `- [YYYY-MM-DD] 세션ID — 해당 없음: <이유>` — or `- 일치 없음 (질의: …)`.
    - A lesson is a hypothesis from one past run, not a rule. If it contradicts the current code or the user's request, say so and mark it 해당 없음 rather than following it. If the same lesson shows up again for a recurrence, propose turning it into a hook or test in this plan.
 
@@ -43,8 +42,11 @@ allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/lessons_lookup.py *)
 
 Look for what already exists before planning something new, and record the paths under 「기존 구현 참조 경로」 ("없음" if none).
 
-- `Grep` / `Glob` — search for similar features·same naming·already-existing helpers
-- If needed, `gh search code` or external-library documentation check
+- `Grep` / `Glob` for similar features·naming·helpers
+
+#### 0-Task. The request names no task
+
+Choose it yourself, do not ask: the task `next_action` names if it can start now — no answer, device or login needed from the user first — else the best one that can (handoff notes, unfinished rows, what you just measured). A `next_action` that leaves the pick open names none. The user decides at the approval. Put two lines on top of `### 방향`: `- **고른 작업**: … — {까닭}` and `- **다른 후보**: …` (up to 3) — Gate B shows them. Ask only when every candidate waits on the user, or none is worth doing.
 
 #### 0-Direction. Ask which way before planning
 
@@ -54,7 +56,7 @@ After reading the files, list the ways to do this that end in a **different resu
 - **One way, or already settled** → do not ask.
 - **After 「자율 레인 승인」** (`§Lane Loop` included) → do not ask; use that section's choice rule.
 
-Questions about which task to do next, or a missing fact, are separate. Record the way as `### 방향`, right before `### 변경 파일`: `- **고른 길**: … — 근거: 사용자 답 | {기록 출처} | 길이 하나 | 자율 레인` and, if there were others, `- **고르지 않은 길**: … — {이유}`.
+A question about a missing fact is separate. Record the way as `### 방향`, right before `### 변경 파일`: `- **고른 길**: … — 근거: 사용자 답 | {기록 출처} | 길이 하나 | 자율 레인` and, if there were others, `- **고르지 않은 길**: … — {이유}`.
 
 #### 0-Fitness. System fitness check
 
@@ -64,7 +66,6 @@ After reading all related files, check that the change does not conflict with th
 
 > **When**: after the plan's sentences exist, before Step 2 writes them to the document.
 > **Why · where it pays off · known limit** → `../SKILL_DETAIL.md §Claim↔Evidence Cross-Check Background`
-> (not auto-loaded — `Read` it only if the rationale is in question).
 
 For **each factual claim** in the plan — file/line counts, existing behavior, blast radius, "N occurrences of X", "already handled by Y", cited insertion points — tag it:
 
@@ -109,7 +110,6 @@ When (1) holds, `Read` `../SKILL_DETAIL.md §Lane Routing`, check (2) there and 
      | `- **되돌리는 법**:` | What exactly to revert, what state/data is left behind, and anything that cannot be undone |
 
      Write for a reader who has not read the rest of the plan: plain Korean, 2~4 sentences per item (1 for a trivial plan), no session IDs, rule numbers, claim tags (ⓐⓑⓒ) or bare `파일:줄` lists — name a file only when the reader needs it, and say what it does. Each item holds something a person could check; 「안정성을 높인다」 does not.
-     Why: this is what the reader sees first — the top card of the session dashboard.
    - **레인 판정** — the 0-Lane result, right after the briefing (only when the lane is enabled; see 0-Lane)
    - Changed-file list (number·path·change type)
    - Per-file detailed change content: current code structure → post-change structure, key decisions
@@ -146,21 +146,20 @@ When (1) holds, `Read` `../SKILL_DETAIL.md §Lane Routing`, check (2) there and 
    > | Verification | `### Gate D 예상` | 1 line |
    > | Past lessons | `### 교훈 조회` | query + one line per entry: `- [날짜] 세션ID — 적용: …` / `해당 없음: …` (see 0-C) |
    >
-   > Keep the ⓐ/ⓑ/ⓒ tags from `0-Claim` in the plan text — the panel counts ⓒ and flags it amber,
-   > which is the one number a reviewer should check first.
+   > Keep the ⓐ/ⓑ/ⓒ tags from `0-Claim` in the plan text — the panel counts ⓒ and flags it amber.
 
 3. **Gate B in this same response** — invoke `/gate-b` (plan verification). It reads the plan from `${CURRENT_SESSION_FILE}`, so run it only after Step 2 wrote the file; it runs the area, hard-to-undo and fresh-review scripts and ends the response with the approval request. No Skill tool → `Read` `gate-b/SKILL.md` and follow it.
 
-4. STOP — Gate B's final output asks for the approval; do not start gate-c before it
+4. STOP — Gate B's final output asks for the approval; no gate-c before it
 
 ### Layer 2 documents
 
-Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.md DOC_INDEX.md 2>/dev/null` at the target repo root — a condition passed over from memory left six such docs stale through Gate D. Any found → a `### Layer 2` section in the plan, separate from the changed-file list: one line per file, the Gate that updates it or 「해당 없음 — 이유」. Then `../SKILL_DETAIL.md §Layer 2 Documents`.
+Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.md DOC_INDEX.md 2>/dev/null` at the target repo root. Any found → a `### Layer 2` section in the plan, separate from the changed-file list: one line per file, the Gate that updates it or 「해당 없음 — 이유」. Then `../SKILL_DETAIL.md §Layer 2 Documents`.
 
 ## Gate A Approval Interpretation
 
 - 「진행」「다음 작업」 alone are not interpreted as Gate A approval
-- Explicit phrases recognized as approval: 「Gate A 승인」「계획대로 구현」「위 Gate A대로 구현해」 etc. 「-a 만 승인」 approves that part of a proposed split (`gate-c/SKILL.md` Step 0 cuts the plan to it)
+- Phrases recognized as approval: 「Gate A 승인」「계획대로 구현」「위 Gate A대로 구현해」 etc. 「-a 만 승인」 approves that part of a proposed split (`gate-c/SKILL.md` Step 0 cuts the plan to it)
 - 「자율 레인 승인」 approves an autonomous-lane plan; continue in the autonomous-lane procedure (`gate-c/SKILL.md`); with 「…: Phase N 까지」 it loops to that Phase (`../SKILL_DETAIL.md §Lane Loop`). 「Gate A 승인」 on the same plan means the review lane. 「자율 레인 승인」 on a review-lane plan is **not** approval — say which trigger keeps it in review and wait.
 
 ## Dashboard fields

@@ -44,7 +44,7 @@ One request closes the work: documents → audit check → commits → report.
 
 - Only after the work commit went in, or when there was no work group — records alone would say ✅E for work that is not committed.
 - Note the work commit's short hash in one place: a `**커밋**: <해시>` line on this work's WORKLOG entry (`<worklog_path>/YYYY-Www.md`). Do not copy it into the session documents as well. No entry yet (work outside a Gate cycle) → add one: date, one-line summary, hash. No `worklog_path` → skip the note.
-- Bring `next_action` in `${SESSION_INDEX_FILE}` (and 「다음 행동」 in `${CURRENT_SESSION_FILE}`, if present) to the state **after** the commit. Replace the whole value with what comes next — drop finished items, including the commit just made; a 「커밋 필요」 left behind costs another edit and another commit.
+- Bring `next_action` in `${SESSION_INDEX_FILE}` (and 「다음 행동」 in `${CURRENT_SESSION_FILE}`, if present) to the state **after** the commit. Replace the whole value with what comes next, first a task that can start now (all that is left waits on something → the best open handoff note; none → 「열린 일 없음」) — drop finished items, including the commit just made; a 「커밋 필요」 left behind costs another edit and another commit.
 - The next work starts in a new conversation that will not see this one. A decision the user gave here that the next work depends on and that no document holds yet → add it to `next_action` in one line.
 - Make these edits with the editing tool, not a one-off script.
 - If git tracks `session-dashboard.html`, redraw it right before staging — the hook redraws only when the response ends, after this commit: `CLAUDE_PROJECT_DIR="<the folder that holds CURRENT_SESSION.md>" python3 "${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py" </dev/null`.
@@ -68,7 +68,7 @@ End the response with this block — one 「커밋」 line per commit.
   커밋      : <해시> <제목> (파일 N개)
   남긴 파일 : 없음 / <경로> — <이유>
   push      : 하지 않음 (<원격보다 N 앞섬 / 원격 없음>)
-  다음 작업 : 새 대화(`/clear`)에서 `/gate-a` — 이어 갈 일은 next_action 에 있다
+  다음 작업 : <next_action 의 작업 한 줄> — 새 대화(`/clear`)에서 「Gate A 시작」. 다른 작업이면 그 이름을 함께
 ────────────────────────────────────────────
 ```
 

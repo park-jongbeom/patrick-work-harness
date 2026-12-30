@@ -88,6 +88,7 @@ End the response with this block:
 Inside the block, before 다음 단계, add only what applies:
 
 - **The verification changed the plan** (files, execution order, rollback, or a 올림): `**검증이 바꾼 것**: <one line each>` — first, so the user sees it before approving.
+- **Gate A chose the task** (`**고른 작업**` in `### 방향`): `**이 작업을 고른 까닭**: … · **다른 후보**: … — 다른 것을 원하시면 그 이름을 말씀해 주세요`.
 - **Hard-to-undo 발동**: `**되돌리기 어려운 변경**: <reason>`, under it `**가장 깨지기 쉬운 곳**: <the briefing item in one sentence>`, and end the 다음 단계 line with 「구현 뒤 검증 전에 한 번 멈춥니다」 — Gate C stops there after 「Gate A 승인」 (the autonomous lane does not; its card shows it).
 - **The plan proposes a split** (`### Gate A 범위 점검`): `**나눌 수 있음**: -a … / -b … — 「-a 만 승인」이면 그 부분만 구현하고 나머지는 다음 작업으로 남깁니다`.
 - **A ● row is 검증 못 함 in plan** (the environment cannot run it): `**사람이 확인할 것**: <ID> — <the check>`.

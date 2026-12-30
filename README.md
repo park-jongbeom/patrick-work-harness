@@ -246,7 +246,8 @@ When starting new work:
 Claude Code automatically reads `00_MASTER_PLAN.md` · `SESSION_INDEX.md` · `CURRENT_SESSION.md` and builds a change plan.  
 **Gate A tells Claude to stop and wait for your approval before changing code** — a procedure, not a hard block: no hook
 stops an early edit (see the design note above). When two or more ways would end in a different result for you and nothing
-settles which, it asks you which way to take before writing the plan. In the same response Gate B verifies the plan —
+settles which, it asks you which way to take before writing the plan. If you did not name a task, it picks one that can start now,
+plans it, and lists the other candidates at the approval. In the same response Gate B verifies the plan —
 the work areas it touches, the checks those turn on, and a fresh-context review when one is due — and then asks for the approval.
 
 How to approve:
@@ -617,7 +618,8 @@ cd patrick-work-harness
 
 Claude Code가 자동으로 `00_MASTER_PLAN.md`·`SESSION_INDEX.md`·`CURRENT_SESSION.md`를 읽고 변경 계획을 수립합니다.  
 **Gate A 는 코드를 바꾸기 전에 멈추고 사용자 승인을 기다리라고 Claude 에게 지시합니다** — 절차이며, 이른 편집을 막는 훅은
-없습니다(위 설계 원칙 참고). 결과가 달라지는 길이 둘 이상이고 정해진 것이 없으면, 계획을 쓰기 전에 어느 길로 갈지 먼저 묻습니다. 같은 응답에서
+없습니다(위 설계 원칙 참고). 결과가 달라지는 길이 둘 이상이고 정해진 것이 없으면, 계획을 쓰기 전에 어느 길로 갈지 먼저 묻습니다. 어떤 작업인지 말하지 않았으면
+지금 시작할 수 있는 작업을 골라 계획하고, 승인을 요청할 때 다른 후보를 함께 보입니다. 같은 응답에서
 Gate B 가 계획을 검증하고(닿는 작업 영역·그 영역이 켜는 점검 항목·필요할 때 새 문맥 검토) 승인을 요청합니다.
 
 승인 방법:
