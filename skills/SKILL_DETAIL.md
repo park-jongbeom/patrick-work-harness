@@ -321,7 +321,7 @@ slides (md/html), a guide or checklist someone follows. Session documents (`CURR
 **Machine checks**
 
 - If a document-verification skill with check scripts is installed (`~/.claude/skills/doc-verification/scripts/`, standard
-  library only), put them in the Gate D test plan as the execution command instead of writing `grep` checks again in each
+  library only), run them in Gate D as the execution command instead of writing `grep` checks again in each
   session. Exit code 0 = nothing found, 1 = something found, 2 = input error.
   - `egress_scan.py <files…> --forbid <list file>` — what must not leave with the document: credentials, local paths, and
     the names this project forbids (people, vendors, internal wording). The script does not know the project's names —

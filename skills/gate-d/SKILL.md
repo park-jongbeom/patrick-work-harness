@@ -1,6 +1,6 @@
 ---
 name: gate-d
-description: "Verification after Gate C implementation (test plan + execution + FIX-B/DEP + optional refactor). Use on 'Gate D', '검증', '테스트', 'Gate D 시작', 'D~E 일괄', etc."
+description: "Verification after Gate C implementation (execution + FIX-B/DEP + Gate B checks + optional refactor). Use on 'Gate D', '검증', '테스트', 'Gate D 시작', 'D~E 일괄', etc."
 allowed-tools: Bash(python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py *)
 ---
 
@@ -12,17 +12,12 @@ At the start, consult `CLAUDE_DETAIL.md §Permanent DEP Ledger` (a project file 
 - If the current failure matches a ledger entry → no new investigation needed, classify as DEP immediately
 - If a dependent session has reached ✅E completion → re-verify it, then update the entry
 
-## 3-A. Test Plan·Execution·Failure Classification
+## 3-A. Execution·Failure Classification
 
-1. **After reading all files changed in Gate C**, write the test plan into the Gate D block:
-   - Test file list (new/modified distinction, paths)
-   - Per-file test cases: state input·condition·expected result at the `describe` / `it` unit
-   - Mocking strategy (mock target·return value·reason)
-   - Coverage goal — classify each case as happy / edge / error. **Failure·error-path tests come from the Gate B rows C2·C3** (and the area rows that name a failure); a unit with no failure path gets a 1-line N/A reason
-   - Execution command (the `CLAUDE.md §Build·Test` command verbatim — see §Execution Commands)
-   - **Past lessons** — after writing the plan, before running it: `python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<2~4 words: what this run starts·stops·drives — server, browser, DB, test runner>"`. One line per entry in the Gate D block: `- 교훈 조회 (질의: …): [날짜] 세션ID — 적용: … / 해당 없음: …`, or `일치 없음` / `조회 실패`. Same rules as `gate-a` 0-C
+1. **Look up past lessons before you run anything**, in a call of its own — read after the run, a lesson cannot change it: `python3 ${CLAUDE_SKILL_DIR}/../gate-a/lessons_lookup.py "${CLAUDE_PROJECT_DIR}" --query "<2~4 words: what this run starts·stops·drives — server, browser, DB, test runner>"`. One line per entry in the Gate D block: `- 교훈 조회 (질의: …): [날짜] 세션ID — 적용: … / 해당 없음: …`, or `일치 없음` / `조회 실패`. Same rules as `gate-a` 0-C
+   - Then read the files changed in Gate C that you have not seen in this conversation
 
-2. **Run the tests·build with that command**
+2. **Run the tests·build** with the `CLAUDE.md §Build·Test` command verbatim (§Execution Commands). Write no separate test plan: Gate C wrote the tests, and a case still missing is a FIX-B. One line with the result: `- 시험: <new·changed test files> · 가짜: <what stood in for the real thing, or 없음> · 명령: <command>`
    - Markdown-only repositories (planning or docs-only repositories) need no Docker — verify with Bash commands such as `grep`/`ls`. A document a reader outside this session will get → `../SKILL_DETAIL.md §Deliverable Document Checks`
    - Long output → send it to a file and read the summary and the failures (`… > /tmp/test.log 2>&1; tail -40 /tmp/test.log`)
 
@@ -93,7 +88,7 @@ If `TEST_PLAN.md`, `ERROR_HANDLING.md` or `DECISION_LOG.md` exists at the target
 6. Update the plan document(s) (status: `D (확인 대기)`, write the Gate D block)
    - Plan document(s) — tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
-   - `${CURRENT_SESSION_FILE}` — record the full test plan + execution result + FIX-B·DEP items
+   - `${CURRENT_SESSION_FILE}` — record the execution result + FIX-B·DEP items
 
 7. STOP — await user document review·confirmation. **Batch exception** (`gate-c/SKILL.md` §Batch runs): if the user authorized 「C~E 일괄」 or 「D~E 일괄」, the session is not high-risk, and this Gate ended with every test and build passing and no FIX-B/DEP item, continue to `/gate-e` instead of stopping. Any failure → STOP and report; never run Gate E on a failing verification
 

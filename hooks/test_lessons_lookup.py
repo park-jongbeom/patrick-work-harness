@@ -193,7 +193,7 @@ class LessonsLookup(unittest.TestCase):
 
 
 class GateDLookup(unittest.TestCase):
-    """Gate D 도 검증 계획을 쓴 뒤 교훈을 조회한다 (GATE-D-LESSON-1, 2026-12-09).
+    """Gate D 도 시험을 돌리기 전에 교훈을 조회한다 (GATE-D-LESSON-1, 2026-12-09 · 순서는 GATE-D-NOPLAN-1, 2026-12-30).
 
     조회 스크립트는 gate-a 폴더에 있어 gate-d 는 `${CLAUDE_SKILL_DIR}/../gate-a/` 로 부른다. 미리 허용 규칙과
     본문 명령이 같은 경로를 가리키지 않으면 Gate D 마다 권한 확인 창이 뜬다(자율 레인에서는 멈춤).
@@ -221,6 +221,15 @@ class GateDLookup(unittest.TestCase):
         for call in calls:
             self.assertIn("--query", call, "Gate D 조회는 검증 낱말 질의로만 — 세션 문서 자동 질의는 재발 10건 중 0건을 띄웠다")
         self.assertNotIn("!`python3", self.body, "스킬을 펼칠 때 자동으로 도는 조회는 두지 않는다")
+
+    def test_lookup_comes_before_the_run_and_no_plan_stands_between(self):
+        """조회가 「시험 계획을 쓴 뒤」에 붙어 있을 때는 계획을 결과와 함께 나중에 쓰면서 조회도 밀렸다 — 조회한 22번 중 결과를 읽고 나서 시험을 돌린 것은 2번."""
+        look, run = self.body.find("lessons_lookup.py"), self.body.find("**Run the tests")
+        self.assertTrue(0 <= look < run, "교훈 조회가 시험 실행 단계보다 앞에 있지 않다")
+        step = self.body[self.body.rfind("\n1. ", 0, look):run]
+        self.assertIn("before you run anything", step)
+        self.assertIn("in a call of its own", step, "시험과 한 명령에 묶으면 조회 결과가 그 시험을 바꾸지 못한다")
+        self.assertNotRegex(self.body, r"(?i)write the test plan|mocking strategy", "시험은 Gate C 가 쓴다 — Gate D 에 시험 계획을 되살리지 않는다")
 
 
 if __name__ == "__main__":

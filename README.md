@@ -56,7 +56,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | A | **Plan** | Per-file change plan — scope, steps, risks. No code until approved. |
 | B | **Plan verification** | Runs in Gate A's response, before the approval — area checks from `skills/gate-b/CHECKLIST.md`, each answered in the plan with what Gate D will run; conditional fresh-context review. Stops only for the approval. |
 | C | **Implement** | Code implementation — follow the Gate A plan, run only the new or changed tests, then go on to Gate D. |
-| D | **Verify** | Test plan · execution · failure classification, and each Gate B check run with evidence (or marked 「검증 못 함」). Fills the `## Verification Checklist` marker Gate C leaves. |
+| D | **Verify** | Test execution · failure classification, and each Gate B check run with evidence (or marked 「검증 못 함」). Fills the `## Verification Checklist` marker Gate C leaves. |
 | E | **Record** | WORKLOG + long-form archive. Flip all 3 docs to ✅E. |
 
 ---
@@ -68,7 +68,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | `/gate-a` | Build a change plan — inspect files · steps · scope, then wait for approval |
 | `/gate-b` | Plan verification before the approval — area checks, hard-to-undo verdict, conditional fresh-context review |
 | `/gate-c` | Implement code — follow the Gate A plan exactly, then go on to `/gate-d` |
-| `/gate-d` | Verify — test plan · execution · failure classification (FIX-B / DEP) · Gate B checks |
+| `/gate-d` | Verify — test execution · failure classification (FIX-B / DEP) · Gate B checks |
 | `/gate-e` | Session wrap-up — create WORKLOG · archive · flip 3 docs to ✅E, then go on to `/commit-up` for the local commit (see Usage for when it stops first). Never pushes |
 | `/commit-up` | Close the work in one request — slim over-threshold session documents, run the audit only when it is due, commit work and records by explicit path, report. Never pushes |
 | `/audit` | Direction check — 10-item review: priority · Gate process · doc sync |
@@ -261,7 +261,7 @@ or
 
 ```
 /gate-c   ← implement (exactly per Gate A plan) — starts on the approval, then goes on to Gate D by itself
-/gate-d   ← verify (test plan · execution · failure classification), then stops for you
+/gate-d   ← verify (test execution · failure classification), then stops for you
 /gate-e   ← record (WORKLOG + archive), then document cleanup and the local commit
 ```
 
@@ -439,7 +439,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `/gate-a` | 변경 계획 수립 — 파일·Step·범위 점검·승인 대기 |
 | `/gate-b` | 승인 전 계획 검증 — 영역별 점검 항목·되돌리기 판정·조건부 새 문맥 검토 |
 | `/gate-c` | 코드 구현 — Gate A 계획 그대로 구현한 뒤 `/gate-d` 로 이어 간다 |
-| `/gate-d` | 검증 — 시험 계획·실행·실패 분류(FIX-B/DEP)·Gate B 항목 |
+| `/gate-d` | 검증 — 시험 실행·실패 분류(FIX-B/DEP)·Gate B 항목 |
 | `/gate-e` | 세션 정리 — WORKLOG·archive 생성·3문서 ✅E 갱신 뒤 `/commit-up` 으로 이어 로컬 커밋까지(먼저 멈추는 경우는 사용법 참고). 푸시는 하지 않음 |
 | `/commit-up` | 한 마디로 마무리 — 임계값 넘은 세션 문서 정리, 차례가 됐을 때만 audit, 작업과 기록을 경로 지정해 커밋, 결과 보고. 푸시는 하지 않음 |
 | `/audit` | 방향성 점검 — 우선순위·Gate 프로세스·문서 동기화 10항목 |
@@ -627,7 +627,7 @@ Gate A 승인
 
 ```
 /gate-c   ← 구현 (Gate A 계획 그대로) — 승인하면 시작하고 Gate D 로 스스로 이어 간다
-/gate-d   ← 검증 (시험 계획·실행·실패 분류) 뒤 확인을 기다린다
+/gate-d   ← 검증 (시험 실행·실패 분류) 뒤 확인을 기다린다
 /gate-e   ← 기록 (WORKLOG + archive) 뒤 문서 정리와 로컬 커밋까지
 ```
 
