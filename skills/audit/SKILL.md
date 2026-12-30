@@ -27,18 +27,24 @@ Additionally if needed:
 - `plan_tier: "2"` only → `<detail_plan_file>` §7 (session table)
 - Each repository's `CLAUDE.md` guardrail section
 
+**The change range** — everything since the previous audit, whichever conversation wrote it; not only what this conversation did. Find the commit that recorded that audit (`git log --format='%h %ad %s' -S'last_audit_date: "<date>"' -- ${SESSION_INDEX_FILE}`, or the oldest commit that holds its §5 entry when two audits share a date), then read the code diff from it once: `git diff <commit> -- <code paths>`, plus new files git does not track yet, from `git status --short`. Items 3, 4 and 10 are judged from this diff. Too long to read whole → read it file by file, added lines first, and say which files you did not reach. No previous audit or no git → take the ✅E sessions the counter covers, from their archives.
+
 ---
 
 ## Step 2. 10-item check
 
-Check each item in the table below in order and record the verdict (✅ PASS / ⚠️ WARN / ❌ FAIL).
+Check each item in the table below in order and record the verdict (✅ PASS / ⚠️ WARN / ❌ FAIL / ➖ 확인 못 함).
+
+**✅ means this round looked.** Its one-line reason names what was opened or run and covers the whole range. Remembering that a session went well is not looking. An item you did not look at is `➖ 확인 못 함 — <why>`, never ✅ with 「열지 않음」 or 「세지 않음」 beside it. A condition that cannot apply (no ledger file; item 8 in a project with under six months of records) stays ✅ 「해당 없음」.
+
+> **Why** (2026-12-30): with an address the project forbids planted in an earlier session's commit, one run in six wrote ✅ for item 4 after looking only at its own one-line change, reset the counter and committed. One real audit counted table rows, wrote no result and reset the counter.
 
 | # | Check item | Check content | Verdict criterion |
 |---|------------|---------------|-------------------|
 | 1 | **Priority consistency** | Does the current active session match the P0 work in the plan document's priority section (`<master_plan_file> §2` under `plan_tier: "2"`, or `<single_plan_file>`'s equivalent priority section under `plan_tier: "1"`) | Work outside P0 scope in progress = FAIL |
 | 2 | **Declared-order forcing violation** | Was the declared order (MVP Phase 1~4 / a chain like P0-NEW-1~5 / sub-sessions `-a→-b→-c`) not regressed | Order violation = FAIL |
 | 3 | **Gate process adherence** | Any code change without Gate A approval, Gate skipping, or retroactive after-the-fact recording | PROC violation found = FAIL |
-| 4 | **Prohibited-pattern violation** | Was no code violating per-repo CLAUDE.md prohibitions written in the current session | Violation found = WARN (fixable immediately) / FAIL (already committed) |
+| 4 | **Prohibited-pattern violation** | Does the diff of the change range (Step 1) hold no code that violates a per-repo CLAUDE.md prohibition — go through the prohibitions one by one | Violation found = WARN (fixable immediately) / FAIL (already committed) |
 | 5 | **Document sync** | `plan_tier: "2"` (or field absent) → do `<detail_plan_file>` §7 session status + ${SESSION_INDEX_FILE} + ${CURRENT_SESSION_FILE} (3 locations) agree; `plan_tier: "1"` → does `<single_plan_file>`'s Phase-section status + ${SESSION_INDEX_FILE} + ${CURRENT_SESSION_FILE} (2 locations — no separate index-vs-detail leg) agree | Mismatch = WARN |
 | 6 | **Missing handoffs** | Is there an unprocessed FIX-B/DEP in §5 that is being ignored by the current session | Omission = WARN |
 | 7 | **Permanent DEP Ledger mandatory re-verification** | (N/A if your project has no `CLAUDE_DETAIL.md`) Among `CLAUDE_DETAIL.md §Permanent DEP Ledger` items, was one re-verified at the first Gate D after its dependent session reached ✅E | Mandatory re-verification not done = FAIL |
@@ -71,7 +77,7 @@ docker exec ${PYTHON_REPO_CONTAINER} radon cc src -a 2>/dev/null || echo "radon 
 
 ## Step 3. Verdict-result output
 
-Output in the following format:
+Output in the following format (`➖ 확인 못 함` is allowed on every line; with one of those the result is not ALL PASS):
 
 ```
 ── /audit 점검 결과 ──────────────────────────
@@ -91,7 +97,7 @@ Output in the following format:
   9. consolidation 후보 식별 : ✅ / ⚠️ / ❌  — {1줄 근거}
  10. 유지보수성 delta        : ✅ / ⚠️ / ❌  — {1줄 근거 (중복/churn/복잡도 증감 + 도구 실행 여부)}
 ──────────────────────────────────────────────
-  종합: {ALL PASS / N건 WARN / N건 FAIL}
+  종합: {ALL PASS / N건 WARN / N건 FAIL}{ · 확인 못 함 N건}
   권장 조치: {없음 / 구체적 조치 1~3줄}
 ──────────────────────────────────────────────
 ```
@@ -101,6 +107,8 @@ Output in the following format:
 ---
 
 ## Step 4. audit history record (SESSION_INDEX YAML single source)
+
+Only after the Step 3 block is written in your response — a counter at 0 says the check was done, and no later session looks again. No block → leave both fields as they are.
 
 Update the 2 fields in the `${SESSION_INDEX_FILE}` YAML header:
 

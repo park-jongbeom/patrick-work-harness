@@ -162,6 +162,8 @@
      CLAUDE-MD-SIZE-1 — 한 프로젝트에서 6주 만에 4KB 가 83KB 가 됐는데 144줄이라 드러나지 않았다. 대화를 열 때마다 통째로 실린다).
  65. 화면 점검은 자판이 올라온 높이를 찍고(W1), 화면을 만들지 않은 검토자에게 사용자의 말과 캡처만 준다(W7) — 가리키는 절이 있고, 그 절이 한 번만
      돌게 한다 (2026-12-30, SCREEN-TASK-1)
+ 66. audit 은 앞 audit 뒤의 변경 전부를 diff 로 보고 판정하며, 보지 않은 항목은 ✅ 가 아니라 「확인 못 함」으로 적고, 결과를 적은 뒤에만 횟수를
+     0으로 내린다 (2026-12-30, AUDIT-EVIDENCE-1 — 4번이 「이번 세션에 쓴 코드」만 보라고 해서 앞 세션이 넣은 금지 주소를 통과시켰다)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -662,6 +664,25 @@ class EngineLint(unittest.TestCase):
             self.assertIn(needle, item9, "CLAUDE.md 크기를 재고 옮길 곳을 말하는 문장이 빠짐")
         adds = [ln.strip()[:100] for ln in text.splitlines() if re.search(r"\badd 1 \S* ?line\b|add 1 recommended-action line", ln)]
         self.assertEqual(adds, [], "회차마다 한 줄을 더하라는 옛 말이 남음:\n" + "\n".join(adds))
+
+    def test_audit_judges_the_whole_range_and_only_what_it_looked_at(self):
+        text = (ROOT / "skills" / "audit" / "SKILL.md").read_text(encoding="utf-8")
+
+        def step(n):
+            m = re.search(rf"\n## Step {n}\..*?(?=\n## |\Z)", text, re.S)
+            self.assertIsNotNone(m, f"Step {n} 이 없음")
+            return m.group(0)
+
+        for needle in ("everything since the previous audit", "`git diff <commit> -- <code paths>`", "Items 3, 4 and 10 are judged from this diff"):
+            self.assertIn(needle, step(1), "앞 audit 뒤의 변경 전부를 본다는 말이 빠짐")
+        item4 = next(ln for ln in text.splitlines() if ln.startswith("| 4 |"))
+        self.assertNotIn("current session", item4, "금지 패턴을 이번 세션의 코드에서만 찾음")
+        self.assertIn("change range", item4, "금지 패턴을 어디서 찾는지가 빠짐")
+        for n in (2, 3):
+            self.assertIn("➖ 확인 못 함", step(n), f"Step {n}: 보지 않은 항목을 적는 말이 없음")
+        record = step(4)
+        order = record.find("Only after the Step 3 block is written")
+        self.assertTrue(0 <= order < record.index("sessions_since_audit: 0"), "결과를 적기 전에 횟수를 0으로 내릴 수 있음")
 
     def test_screen_checks_look_at_the_keyboard_and_ask_someone_who_did_not_build_it(self):
         rows = {ln.split("|")[1].strip(): ln for ln in (ROOT / "skills" / "gate-b" / "CHECKLIST.md").read_text(encoding="utf-8").splitlines()
