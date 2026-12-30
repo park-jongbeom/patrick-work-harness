@@ -160,6 +160,8 @@
      (2026-12-30, AUDIT-ONE-ENTRY-1 — 회차마다 줄을 더하기만 해 한 프로젝트에 13개가 쌓였고, 9번 경고 21번 중 16번이 그 줄이었다).
  64. audit 9번은 `CLAUDE.md` 의 크기를 글자 수로 재고, 넘으면 `paths:` 가 달린 `.claude/rules/` 로 옮기게 한다 (2026-12-30,
      CLAUDE-MD-SIZE-1 — 한 프로젝트에서 6주 만에 4KB 가 83KB 가 됐는데 144줄이라 드러나지 않았다. 대화를 열 때마다 통째로 실린다).
+ 65. 화면 점검은 자판이 올라온 높이를 찍고(W1), 화면을 만들지 않은 검토자에게 사용자의 말과 캡처만 준다(W7) — 가리키는 절이 있고, 그 절이 한 번만
+     돌게 한다 (2026-12-30, SCREEN-TASK-1)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -660,6 +662,19 @@ class EngineLint(unittest.TestCase):
             self.assertIn(needle, item9, "CLAUDE.md 크기를 재고 옮길 곳을 말하는 문장이 빠짐")
         adds = [ln.strip()[:100] for ln in text.splitlines() if re.search(r"\badd 1 \S* ?line\b|add 1 recommended-action line", ln)]
         self.assertEqual(adds, [], "회차마다 한 줄을 더하라는 옛 말이 남음:\n" + "\n".join(adds))
+
+    def test_screen_checks_look_at_the_keyboard_and_ask_someone_who_did_not_build_it(self):
+        rows = {ln.split("|")[1].strip(): ln for ln in (ROOT / "skills" / "gate-b" / "CHECKLIST.md").read_text(encoding="utf-8").splitlines()
+                if re.match(r"\| W\d+ \|", ln)}
+        self.assertIn("390×400", rows["W1"], "글을 쓰는 휴대폰 화면을 자판이 올라온 높이로 찍는다는 말이 빠짐")
+        self.assertIn("W7", rows, "화면을 만들지 않은 검토자 항목이 없음")
+        for needle in ("화면을 만들지 않은 Agent", "§Screen Task Check", "그 말과 캡처만"):
+            self.assertIn(needle, rows["W7"], "누가 무엇만 보고 하는지가 빠짐")
+        detail = (ROOT / "skills" / "SKILL_DETAIL.md").read_text(encoding="utf-8")
+        self.assertIn("\n## §Screen Task Check", detail, "W7 이 가리키는 절이 없음")
+        section = detail.split("\n## §Screen Task Check", 1)[1].split("\n## ", 1)[0]
+        for needle in ("not the plan, your answers, or what you suspect", "right after sending", "**One round.**", "검증 못 함"):
+            self.assertIn(needle, section, "검토자에게 줄 것 · 찍을 것 · 멈추는 때가 빠짐")
 
     def test_commit_up_stays_narrow_and_agrees_with_its_neighbours(self):
         text = (ROOT / "skills" / "commit-up" / "SKILL.md").read_text(encoding="utf-8")

@@ -301,6 +301,21 @@ to Gate C and Gate D. The skills it knows, where they come from and how to insta
 > Why (2026-12-21, COMPANION-SKILL-1): the checklist told Gate D to use the document-verification skill, but Gate D reads the session
 > document, not the checklist. Across the first 6 cycles with document rows on, the installed skill was called 0 times.
 
+## §Screen Task Check (Gate D — W7)
+
+The session that built a screen knows where everything is. It checks that the screen works, not whether someone can use it.
+
+1. Take the captures after the last edit, at the size the user uses, with data that looks like theirs (long names, several items, one of
+   each state): the first screen, each step of the task, right after sending, and after the answer arrives. Reuse the W1·W2 captures.
+2. Start **one** Agent that did not build the screen. Give it the capture paths with one line each on when it was taken, and the user's own
+   words about what they do there — not the plan, your answers, or what you suspect. It changes nothing. For each task in those words it writes: what tells me the
+   current state · what I press (the label as shown) · is that inside the capture · what tells me it worked. Having to guess is 「막힘」;
+   slower or confusing is 「불편」. It ends with at most five lines, worst first.
+3. Look at the capture for each 「막힘」 yourself. True and inside the plan → fix it and take that capture again. True but outside the plan → FIX-B, and
+   tell the user in the Gate D summary. 「불편」 → the count goes in the row, and at most three reach the user.
+4. **One round.** Do not send the fixed screen to another reviewer: a reviewer finds four or five things on any screen, so 「없음」 never comes.
+5. Evidence in the row: `새 검토자 1회 · 막힘 a(고침 b · 보고 c) · 불편 d`. No Agent or no captures → 검증 못 함.
+
 ## §Deliverable Document Checks (Gate D — a document someone else will read)
 
 For a session that changes a document with a reader outside this conversation — a plan for sign-off, a report, shared

@@ -54,12 +54,13 @@ Printed by area in `gate-b/SKILL.md` Step 1 (`hooks/gate_areas.py --checks`). No
 
 | ID | 항목 | 계획에 적을 것 | Gate D 검증 | 적용 조건 | 검토자 | 근거 |
 |---|---|---|---|---|---|---|
-| W1 | 실제 흐름 한 번 | 바뀌는 사용자 흐름 하나와 실패 경로 하나. 휴대폰 브라우저 화면이면 짧은 탭·연타·나갔다 들어오기 | Playwright 로 흐름과 실패 경로 실행, 트레이스·스크린샷, `console.error`·`pageerror` 0. 해당하면 모바일 뷰포트 | 화면·상호작용 변경 | — | Playwright trace · 자체: 헤드리스가 못 본 화면 나뉨, 짧은 탭 미인식 |
+| W1 | 실제 흐름 한 번 | 바뀌는 사용자 흐름 하나와 실패 경로 하나. 휴대폰 브라우저 화면이면 짧은 탭·연타·나갔다 들어오기, 글 칸이 있으면 자판이 올라온 높이 | Playwright 로 흐름과 실패 경로 실행, 트레이스·스크린샷, `console.error`·`pageerror` 0. 해당하면 모바일 뷰포트. 휴대폰에서 글을 쓰는 화면은 글 칸을 맨 위에 두고 390×400(자판이 올라온 높이)으로도 찍는다 → 보내는 단추가 그 안에 있음 | 화면·상호작용 변경 | — | Playwright trace · 자체: 헤드리스가 못 본 화면 나뉨, 짧은 탭 미인식, 자판에 가린 보내기 단추 |
 | W2 | 상태와 표시 | 로딩·빈·오류·부분 상태의 모습, 오류 화면에 원문을 보이지 않는 방식, 잘못된 ID → 404, 날짜·시간대 표시 | `page.route` 로 지연·500·빈 배열 주입 후 각 상태 스크린샷, 잘못된 ID 진입, 다른 시간대 표시 | 데이터를 불러오는 화면 | — | React docs · 자체: 오류 원문 노출, UTC 로 하루 앞당김 |
 | W3 | 연타와 늦은 응답 | 상태를 바꾸는 버튼의 진행 중 비활성화와 서버 멱등 수단. 검색·필터·탭에서 늦게 온 응답을 버리는 방식 | 빠른 2회 클릭 → 요청·레코드 1개. 첫 요청을 늦추고 입력을 바꿔 최종 화면이 마지막 입력의 결과인지 | 생성·결제·전송 버튼, 요청이 겹치는 화면 | ● | React useEffect(응답 순서 역전) · B4 와 짝 |
 | W4 | XSS·토큰·URL | 사용자·외부 데이터가 HTML 로 렌더링되는 곳과 살균, 토큰 저장 위치, 사용자 URL 스킴 허용목록, postMessage origin 비교 | diff 와 새 파일에서 `{ git diff HEAD; git ls-files -o --exclude-standard -z | xargs -0 cat; } | grep -anE 'dangerouslySetInnerHTML|v-html|innerHTML|bypassSecurityTrust|localStorage\.setItem\(.*[Tt]oken'` — 나온 줄마다 넣는 값이 사용자·외부 데이터이면 살균이 있어야 하고, 토큰 저장은 계획에 적은 것뿐이어야 한다. `<img src=x onerror=…>` 입력이 실행되지 않음 | 사용자·외부 데이터 렌더링, 인증 흐름, 새 `message` 리스너 | ● | OWASP XSS·HTML5 · Veracode(XSS 방어 실패 86%) |
 | W5 | 접근성 | 대비, 라벨, 키보드 포커스와 가림, 타깃 24×24 CSS px, 드래그 대안 | axe 검사, Tab 순회 스크린샷, `boundingBox()` 측정 | 상호작용 요소 추가·변경 | — | WCAG 2.2 · 자체: 대비·aria-label FIX-B 반복 |
 | W6 | 첫 화면 성능 | 새 이미지·폰트·큰 의존성 | Lighthouse 로 LCP·CLS·TBT 전후 비교. INP 는 현장 지표라 배포 뒤 확인으로 남김 | 랜딩·첫 화면·긴 목록 | — | web.dev Web Vitals |
+| W7 | 시킨 일이 되나 | 사용자가 이 화면에서 하겠다고 한 일(그 말 그대로)과, 일마다 누를 것 · 지금 상태를 아는 표시 · 됐다는 표시 | **새 검토자**(화면을 만들지 않은 Agent — `SKILL_DETAIL.md §Screen Task Check`)가 그 말과 캡처만 보고 일마다 끝까지 해 본다 → 「막힘」이 0이거나 사용자에게 보고됨 | 새 화면이거나 배치·상태 표시·누를 것을 바꾸고, 사용자가 그 화면에서 할 일을 말했을 때 | — | 자체: 통과한 화면을 사용자가 열자마자 고쳐 말한 5건 |
 
 ## mobile — 모바일 앱
 
