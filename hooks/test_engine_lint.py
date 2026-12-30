@@ -158,6 +158,8 @@
      명령 없이 적은 줄도 본다(같은 날, XSS-NEWFILE-1).
  63. audit 은 인수인계 절에 자기 항목을 하나만 두고 남은 조치를 옮긴다 — Step 4-b · 정리 후보(9번) · 허용 범위 목록이 같은 말을 한다
      (2026-12-30, AUDIT-ONE-ENTRY-1 — 회차마다 줄을 더하기만 해 한 프로젝트에 13개가 쌓였고, 9번 경고 21번 중 16번이 그 줄이었다).
+ 64. audit 9번은 `CLAUDE.md` 의 크기를 글자 수로 재고, 넘으면 `paths:` 가 달린 `.claude/rules/` 로 옮기게 한다 (2026-12-30,
+     CLAUDE-MD-SIZE-1 — 한 프로젝트에서 6주 만에 4KB 가 83KB 가 됐는데 144줄이라 드러나지 않았다. 대화를 열 때마다 통째로 실린다).
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -654,6 +656,8 @@ class EngineLint(unittest.TestCase):
             self.assertIn(needle, step, "옛 조치를 옮기거나 뺀 것을 알리는 말이 빠짐")
         item9 = next(ln for ln in text.splitlines() if ln.startswith("| 9 |"))
         self.assertIn("not the audit's own §5 entry", item9, "정리 후보가 audit 자신의 항목을 다시 짚음")
+        for needle in ("`wc -m CLAUDE.md`", "40,000 characters", "`.claude/rules/<area>.md` with a `paths:` list"):
+            self.assertIn(needle, item9, "CLAUDE.md 크기를 재고 옮길 곳을 말하는 문장이 빠짐")
         adds = [ln.strip()[:100] for ln in text.splitlines() if re.search(r"\badd 1 \S* ?line\b|add 1 recommended-action line", ln)]
         self.assertEqual(adds, [], "회차마다 한 줄을 더하라는 옛 말이 남음:\n" + "\n".join(adds))
 
