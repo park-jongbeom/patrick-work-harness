@@ -39,6 +39,19 @@ tmp=$(mktemp -d) && git clone -q https://github.com/vercel-labs/agent-skills "$t
   && mkdir -p ~/.claude/skills && cp -r "$tmp/repo/skills/web-design-guidelines" ~/.claude/skills/
 ```
 
+`systematic-debugging` 은 `SKILL.md` 의 두 줄(177·189행)이 같은 플러그인의 다른 스킬(`superpowers:test-driven-development`,
+`superpowers:verification-before-completion`)을 부른다. 폴더 하나만 복사하면 없는 스킬이라, 복사하면서 그 두 줄을 할 일로 바꾼다.
+새 판으로 다시 복사하면 원래대로 돌아가므로 이 명령을 다시 쓴다. 표의 나머지 여섯 개에는 다른 스킬을 부르는 줄이 없다(2026-12-30, 표의 커밋).
+
+```bash
+tmp=$(mktemp -d) && git clone -q https://github.com/obra/superpowers "$tmp/repo" && git -C "$tmp/repo" checkout -q 522986d \
+  && mkdir -p ~/.claude/skills && cp -r "$tmp/repo/skills/systematic-debugging" ~/.claude/skills/ \
+  && sed -e 's/Use the `superpowers:test-driven-development` skill.*/Run it before the fix: it must fail for the reported reason, not for a typo or a missing setup/' \
+         -e 's/Use the `superpowers:verification-before-completion` skill.*/Re-run the failing case and read its output before claiming success/' \
+         "$tmp/repo/skills/systematic-debugging/SKILL.md" > ~/.claude/skills/systematic-debugging/SKILL.md
+grep -rn 'superpowers:' ~/.claude/skills/systematic-debugging   # 아무것도 나오지 않아야 한다
+```
+
 표의 커밋이 아닌 판을 넣을 때는 먼저 읽는다 — 스킬은 모델에게 주는 지시이고 스크립트도 함께 온다.
 
 - 머리말의 `hooks:` 와 본문의 `` !`명령` `` 은 묻지 않고 실행된다.
