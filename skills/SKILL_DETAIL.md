@@ -241,8 +241,10 @@ Why it runs at the end of Gate C, not in Gate D (2026-12-15): Gate D treats test
 A passing test shows the code works; it does not show the test would notice if the code stopped working. Check that while tests can still be written.
 
 1. **Copy the working tree** (uncommitted changes included, without `.git` and dependency folders where the tests allow it) to a folder
-   outside the repository. Run the new tests there unbroken first — a copy that fails by itself proves nothing (some tests refuse `/tmp`;
-   use another folder). Never break the working tree: a forgotten break ships.
+   outside the repository. Python: delete the copy's `__pycache__` and start every command that runs tests there with
+   `export PYTHONDONTWRITEBYTECODE=1` (it does not carry over to the next Bash call, and `-B` on your own script does not reach the tests it
+   starts) — two breaks of the same size within one second otherwise run the earlier one's compiled code, and caught and missed come out wrong.
+   Run the new tests there unbroken first — a copy that fails by itself proves nothing (some tests refuse `/tmp`; use another folder). Never break the working tree: a forgotten break ships.
    **Then run them 16 at once, twice** (`T` = a new temp folder for the logs):
    `for r in 1 2; do for i in $(seq 16); do (<test command> > "$T/$r.$i.log" 2>&1 || echo "실패 $r.$i") & done; wait; done`
    A test that passes alone and fails here leans on timing: it checks something the server does after it answers, or sends the next request
@@ -250,6 +252,7 @@ A passing test shows the code works; it does not show the test would notice if t
    Failing at every run is a fixed port or a shared file, not timing. Skip it when one run takes over ~5 seconds or starts a browser, a
    container or a database.
 2. **One break at a time, one per behavior the new tests promise** — usually 3 to 10. Run only the new and changed tests, restore the file, go on.
+   After the last one run them once more: they must pass, or the counts above cannot be trusted.
    Start with the breaks that tests miss most:
    - a caller stops passing the new optional argument (the default hides it)
    - an argument is ignored, and the test passes because its value equals the default (a fixed date that happens to be today)
@@ -270,6 +273,8 @@ Delete the copy afterwards. In the autonomous lane the same holds; adding a case
 > approval to add the test and 3 left it to the next session.
 > Why 16 at once (2026-12-29, RUN-AT-ONCE-1): two timing defects of one project passed Gate C and failed sessions later. Rebuilt, both passed
 > 40 of 40 runs one at a time; in 16 at once they showed in 6 and 5 of 8 rounds, about 1.4 seconds each.
+> Why no compiled code (2026-12-30, STALE-PYC-1): wrong counts twice in one project. Rebuilt with tests that take 0.1 second, 30 of 50 verdicts
+> were wrong; with the setting, 0 of 50.
 
 ## §Companion Skills (Gate C·D — outside skills the user installed)
 

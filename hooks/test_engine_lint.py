@@ -146,6 +146,7 @@
  60. 새 시험이 코드의 잘못을 알아채는지는 Gate C 에서 일부러 망가뜨려 본다 — gate-c 가 `SKILL_DETAIL.md`
      `§Breaking the Code on Purpose` 를 가리키고 기록 줄을 남기며, 그 절은 사본에서만 망가뜨리고 있던 기대값은 바꾸지 않게 한다.
      새 시험을 한꺼번에 여러 번 돌리는 명령도 그 절에 있고, 적힌 그대로 돌려 실패한 시험의 기록이 남는다(같은 날, RUN-AT-ONCE-1).
+     사본에서는 파이썬의 컴파일 결과를 끈다 — 앞의 망가뜨린 코드로 판정하지 않게(2026-12-30, STALE-PYC-1).
      Gate 스킬이 다른 Gate 에 맡긴다고 적은 일은 맡은 쪽에도 있어야 한다 (2026-12-29, BREAK-IN-C-1 — gate-c 는 「변이는
      Gate D 에 남는다」고 했는데 gate-d 에는 한 글자도 없었고, Gate D 는 시험을 못 고쳐 찾은 구멍 6건이 모두 뒤로 밀렸다).
  61. 스킬이 가리키는 참고 글은 스킬 폴더에서 바로 열린다 — `skills/<이름>/SKILL.md` 는 공용 상세를 `../SKILL_DETAIL.md` 로 적고, 뒤에
@@ -884,6 +885,19 @@ class EngineLint(unittest.TestCase):
         self.assertTrue(section, "SKILL_DETAIL 의 `§Breaking the Code on Purpose` 절을 못 찾음")
         for needle in ("Never break the working tree", "unbroken first", "Do not change\n   an existing expectation", "Delete the copy"):
             self.assertIn(needle, section[1])
+        # 파이썬은 원본의 수정 시각(초)과 크기만 보고 앞의 컴파일 결과를 다시 쓴다(STALE-PYC-1) — 적힌 설정이 정말 막는지 본다
+        setting = re.search(r"`export (PYTHONDONTWRITEBYTECODE)=(1)`", section[1])
+        self.assertTrue(setting, "사본에서 파이썬 컴파일 결과를 끄라는 줄이 없음")
+        self.assertLess(setting.start(), section[1].index("unbroken first"), "첫 실행부터 꺼야 앞의 결과가 남지 않는다")
+        for env, seen in (({}, "1"), ({setting[1]: setting[2]}, "2")):
+            with tempfile.TemporaryDirectory() as tmp:
+                code, base = pathlib.Path(tmp, "broken_copy.py"), {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
+                for value in "12":          # 같은 초에 같은 크기로 바꾼 것
+                    code.write_text(f"print({value})\n", encoding="utf-8")
+                    os.utime(code, (1_700_000_000, 1_700_000_000))
+                    out = subprocess.run([sys.executable, "-c", "import broken_copy"], cwd=tmp, env={**base, **env},
+                                         capture_output=True, text=True, timeout=60).stdout.strip()
+                self.assertEqual(out, seen, "컴파일 결과를 끈 설정" if env else "이 파이썬은 옛 결과를 다시 쓰지 않는다 — 규칙이 아직 필요한지 본다")
         # 시각에 기대는 시험은 하나씩 돌리면 통과한다(RUN-AT-ONCE-1). 적힌 명령을 그대로 돌려 실패한 시험의 기록이 남는지 본다
         self.assertIn("동시 실패 F/N", gate_c)
         command = re.search(r"`(for r in 1 2; do for i in \$\(seq 16\); do .*?; done)`", section[1])
