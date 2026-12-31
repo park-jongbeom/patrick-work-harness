@@ -722,7 +722,7 @@ def _progress_phase(phase, mark, is_current, show_goal):
         done, total = phase["rows_done"], phase["rows_total"]
         counts.append(f"세션 {total}" + (f"(끝 {done})" if done != total else ""))
     num = "Phase 밖" if phase["num"] is None else phase["num"]
-    head = f'{mark} <strong>{num}{(" " + _esc(title)) if title else ""}</strong>'
+    head = f'{mark} <strong>{" ".join(filter(None, (str(num), _esc(title))))}</strong>'
     if counts:
         head += f' <span class="progress-count">{" · ".join(counts)}</span>'
     goal = f'<span class="progress-goal">{_esc(phase["goal"])}</span>' if phase["goal"] else ""
@@ -777,8 +777,9 @@ def render_plan_progress(progress):
     ratio = f'<span class="progress-ratio">{" · ".join(ratios)}</span>' if ratios else ""
     if now:
         title = _PHASE_ORIGIN.sub("", now["title"])
-        html += (f'            <div class="progress-head">Phase {now["num"]} / {len(phases)}'
-                 f'{(" · " + _esc(title)) if title else ""}{ratio}</div>\n')
+        # 이름만 있는 Phase 는 몇 번째인지 말하지 않는다 — 적힌 자리가 순서라는 뜻이 아니다
+        place = f'{now["num"]} / {len(phases)}{" · " if title else ""}' if now["num"] != "" else ""
+        html += f'            <div class="progress-head">Phase {place}{_esc(title)}{ratio}</div>\n'
         guess = _PROGRESS_GUESS.get(progress.get("current_by"))
         if guess:
             html += f'            <div class="progress-guess">추정 — {_esc(guess)}</div>\n'

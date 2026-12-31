@@ -377,7 +377,7 @@ def loop_verdict(repo, target, entries):
         return "멈춤", "설정에 plan_tier 1 계획 문서(single_plan_file)가 없음 — 목표를 판정할 수 없음", []
     text = read(os.path.join(repo, rel))
     progress = parse_plan_progress(text)
-    phases = [p for p in progress.get("phases") or [] if p["num"] <= target]
+    phases = [p for p in progress.get("phases") or [] if p["num"] != "" and p["num"] <= target]     # 이름만 있는 Phase 는 목표가 될 수 없다
     if not any(p["num"] == target for p in phases):
         return "멈춤", f"계획 문서 {rel} 에 Phase {target} 이 없음", []
     empty = [str(p["num"]) for p in phases if not p["criteria_total"]]

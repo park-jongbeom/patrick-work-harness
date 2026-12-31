@@ -6,6 +6,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -431,6 +432,15 @@ class TestNext(LoopCase):
     def test_stops_when_the_target_phase_is_missing(self):
         _, out, _ = self.next(7)
         self.assertStopped(out, "Phase 7 이 없음")
+
+    def test_stops_when_the_phases_have_names_only(self):
+        with open(os.path.join(self.repo, "docs/PLAN.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.write("docs/PLAN.md", re.sub(r"^## Phase \d+", "## Phase 이름", text, flags=re.M))
+        self.commit("named phases")
+        rc, out, err = self.next(2)
+        self.assertEqual((rc, err), (0, ""))
+        self.assertStopped(out, "Phase 2 이 없음")
 
     def test_stops_on_a_phase_without_criteria(self):
         self.edit_doc("- [ ] 사용법을 적는다", "사용법을 적는다")

@@ -1310,6 +1310,36 @@ class TestParsePlanProgress(unittest.TestCase):
         p = sdp.parse_plan_progress(newer, "OPS-3")
         self.assertEqual((p["current"], p["current_by"], p["outside"]), (0, "latest_row", None))
 
+    #: Phase 를 숫자 없이 이름으로만 적은 계획 문서 — 실제 문서의 꼴(PHASE-NAME-1)
+    PLAN_NAMED = (
+        "## Phase 운영 — 서버 옮기기\n| 세션 | 내용 | Gate |\n|---|---|---|\n| S-261230-01 | 계정 | ✅E (2026-12-30) |\n\n"
+        "## Phase 근거 반영 — 수업에 넣기\n| 세션 | 내용 | Gate |\n|---|---|---|\n| S-261230-02 | 복습 | ✅E (2026-12-30) |\n"
+        "| S-261231-01 | 다시 말하기 | A (승인 대기, 2026-12-31) |\n\n## Phase 규칙\n\n앞 Phase 를 끝내고 연다.\n\n## 넘긴 일\n- 없음\n")
+
+    def test_phases_with_a_name_only_are_read(self):
+        """숫자가 없다고 진행 칸이 통째로 사라졌다."""
+        p = sdp.parse_plan_progress(self.PLAN_NAMED, "S-261231-01")
+        self.assertEqual((p["present"], p["current"], p["current_by"]), (True, 1, "session"))
+        self.assertEqual([(x["num"], x["title"], x["rows_done"], x["rows_total"]) for x in p["phases"]],
+                         [("", "운영 — 서버 옮기기", 1, 1), ("", "근거 반영 — 수업에 넣기", 1, 2)])    # 설명뿐인 「Phase 규칙」은 뺀다
+        self.assertEqual(sdp.parse_plan_progress(self.PLAN_NAMED, "")["current"], 1)
+
+    def test_a_named_phase_beside_numbered_ones_changes_nothing(self):
+        numbered = "## Phase 1 — 가\n\n| 세션 ID | 제목 | 상태 |\n|---|---|---|\n| APP-1 | 첫째 | ✅E (2026-12-20) |\n\n"
+        p = sdp.parse_plan_progress(numbered + self.PLAN_NAMED, "APP-1")
+        self.assertEqual([x["num"] for x in p["phases"]], [1])
+
+    def test_only_explaining_named_sections_is_no_plan(self):
+        self.assertEqual(sdp.parse_plan_progress("## Phase 규칙\n\n차례로 한다.\n"), {"present": False})
+
+    def test_named_phase_is_drawn_without_a_place_number(self):
+        from session_dashboard_renderer import render_plan_progress
+
+        html = render_plan_progress(sdp.parse_plan_progress(self.PLAN_NAMED, "S-261231-01"))
+        self.assertIn('<div class="progress-head">Phase 근거 반영 — 수업에 넣기</div>', html)
+        self.assertIn("☐ <strong>운영 — 서버 옮기기</strong>", html)
+        self.assertNotIn("Phase 밖", html)
+
     #: 세션 이름을 날짜로 시작하는 계획 문서 — 같은 날의 회차가 두 Phase 에 나뉘어 적혀 있다
     PLAN_DATE_FIRST = (
         "## Phase 1 — 가\n\n| Session ID | 제목 | Gate |\n|---|---|---|\n"

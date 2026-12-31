@@ -1078,6 +1078,8 @@ def scope_gauges(checks):
 # ─────────────────────────────────────────────────────────────────────
 
 _PHASE_HEAD = re.compile(r"^##[ \t]+Phase[ \t]+(\d+)\b[ \t]*[—–:\-]?[ \t]*(.*)$", re.M)
+#: 숫자 없이 이름만 붙인 Phase(`## Phase 결제 — …`) — 숫자 Phase 가 하나도 없는 문서에서만 본다(PHASE-NAME-1)
+_NAMED_PHASE_HEAD = re.compile(r"^##[ \t]+Phase[ \t]+()(\S.*)$", re.M)
 _ANY_H2 = re.compile(r"^##[ \t]+\S", re.M)
 #: 완료 기준 한 줄 — 상태와 글. 레인 카드의 `lane_card.CRITERION` 과 같은 식이다(갈라지면 시험이 실패한다)
 _CHECKBOX = re.compile(r"^[ \t]*[-*][ \t]+\[([ xX])\][ \t]*(.*?)[ \t]*$", re.M)
@@ -1103,7 +1105,8 @@ def parse_plan_progress(plan_text, session_id="", work_topic=""):
     지금 Phase 는 ① 지금 세션 ID 가 든 절 ② 없으면 세션 행의 가장 최근 날짜가 가장 늦은 Phase(같으면 뒤 자리, 날짜가
     하나도 없으면 마지막 자리 — 세션 행은 끝날 때 붙는다, 추정)
     ③ 그것도 없으면 완료 기준이 남은 첫 Phase 순으로 찾고, 찾은 방법을 `current_by` 로 돌려준다. ①·② 로 찾은 절이
-    Phase 가 아니면(「운영 보완」처럼 세션 표만 있는 `##` 절) `current` 는 None 이고 그 절을 `outside` 로 준다. Phase 머리가 없거나
+    Phase 가 아니면(「운영 보완」처럼 세션 표만 있는 `##` 절) `current` 는 None 이고 그 절을 `outside` 로 준다. 숫자 Phase 가 없으면
+    `## Phase 이름` 가운데 세션 행이나 완료 기준이 있는 것을 Phase 로 보고 `num` 을 빈 글로 둔다. Phase 머리가 없거나
     읽다가 실패하면 `{"present": False}` — 대시보드의 다른 패널처럼 틀린 값보다 빈칸이 낫다.
     """
     try:
@@ -1213,10 +1216,14 @@ def _outside_sections(text, h2, phase_starts, spans):
 
 def _parse_plan_progress(text, session_id, work_topic):
     heads = _outside_fences(list(_PHASE_HEAD.finditer(text)), text)
+    named = not heads
+    if named:
+        heads = _outside_fences(list(_NAMED_PHASE_HEAD.finditer(text)), text)
     if not heads:
         return {"present": False}
     h2 = [m.start() for m in _outside_fences(list(_ANY_H2.finditer(text)), text)]
     spans = _fence_spans(text)
+    shown = []
     phases, newest, in_table = [], [], []               # in_table: 지금 세션의 행이 이 Phase 의 표에 있나. newest: Phase 마다 세션 행의 가장 늦은 날짜("" = 날짜 없음)
     for m in heads:
         end = next((p for p in h2 if p > m.start()), len(text))
@@ -1226,11 +1233,14 @@ def _parse_plan_progress(text, session_id, work_topic):
         live = [ln for ln, at in _lines_with_offset(body, base) if not any(a <= at < b for a, b in spans)]
         boxes = [c for ln in live for c in _CHECKBOX.findall(ln)]
         rows = _table_session_rows(live)
+        if named and not rows and not boxes:            # 「## Phase 규칙」 같은 설명 절
+            continue
+        shown.append(m)
         ids = {_strip_md(r[0]) for r in rows}
         newest.append(max((d for r in rows for d in _ROW_DATE.findall(" ".join(r))), default=""))
         in_table.append(session_id in ids)
         phases.append({
-            "num": int(m.group(1)),
+            "num": int(m.group(1)) if m.group(1) else "",
             "title": _strip_md(m.group(2)),
             "criteria_done": sum(1 for state, _ in boxes if state in "xX"),
             "criteria_total": len(boxes),
@@ -1240,6 +1250,9 @@ def _parse_plan_progress(text, session_id, work_topic):
                                                  or re.search(rf"(?<![\w-]){re.escape(session_id)}(?![\w-])", body) is not None),
             **_phase_details(live, boxes, rows),
         })
+    if not phases:
+        return {"present": False}
+    heads = shown
     current, how, outside = None, None, None
     others = _outside_sections(text, h2, {m.start() for m in heads}, spans)
     if session_id and not any(in_table):

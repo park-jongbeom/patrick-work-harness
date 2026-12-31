@@ -14,6 +14,7 @@
 ### Fixed
 
 - **세션 문서에 세션 ID 줄이 없으면 Gate B 가 바로 알린다** (`hooks/gate_areas.py`, `skills/gate-a/SKILL.md`, `skills/gate-b/SKILL.md`, `skills/harness-update/SKILL.md`) — 훅은 세션을 `> **세션 ID**: …` 줄로만 찾는데, 그 이름을 `/init` 만 알려 주었다. ID 를 표 칸에만 적은 프로젝트에서는 문서 누락을 막는 가드들이 말없이 지나갔고, 세션 원장에는 이름 없는 줄만 쌓였으며, 대시보드는 하는 중인 작업을 「마지막으로 끝낸 작업」으로 보였다. 이제 Gate A 가 그 줄을 쓰고, 빠지면 `gate_areas.py` 가 맨 먼저 알리며, `/harness-update` 는 이미 있는 문서에 그 줄을 넣는다. 이름 없이 쌓인 옛 원장 줄은 고치지 않는다.
+- **숫자 없이 이름만 붙인 Phase 도 대시보드의 「전체 계획 중 지금」에 나온다** (`hooks/session_dashboard_parsers.py`, `hooks/session_dashboard_renderer.py`, `hooks/lane_card.py`) — `## Phase 1` 처럼 숫자를 붙여야만 읽어서, `## Phase 결제` 처럼 적은 계획 문서에서는 그 칸이 통째로 사라졌다. 이제 숫자 Phase 가 하나도 없는 문서면 이름으로 읽어 지금 Phase 와 최근 세션을 보인다. 숫자가 있는 문서의 화면은 그대로다. 자율 레인의 「Phase N 까지」는 전처럼 숫자가 있어야 한다.
 
 ## [2.16.9] - 2026-12-30
 
