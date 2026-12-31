@@ -73,7 +73,7 @@ and `skills/SKILL_DETAIL.md` §Lane Loop.
 | `/commit-up` | Close the work in one request — slim over-threshold session documents, run the audit only when it is due, commit work and records by explicit path, report. Never pushes |
 | `/audit` | Direction check — 10-item review: priority · Gate process · doc sync |
 | `/doc-cleanup` | Slim documents — migrate completed sessions to archive |
-| `/harness-update` | Full upgrade — compare version → show CHANGELOG → 11-axis checklist → approve → batch update (HARNESS zone reconcile is Axis A) |
+| `/harness-update` | Full upgrade — compare version → show CHANGELOG → 12-axis checklist → approve once → batch update and local commit (HARNESS zone reconcile is Axis A) |
 | `/harness-feedback` | Send this PC's harness usage summary to the engine server over SSH — set the address once; a Stop hook then sends when due |
 | `/vault-ref` | In projects that receive the vault excerpt, find and read this topic's vault notes, judge staleness by each block's 「YYYY-MM-DD 기준」 date, and record a `### 볼트 참조` section — Gate A calls it; the vault is only read |
 | `/project-tools` | Pick the outside tools (skills, MCP servers, commands) that fit this project from your Obsidian tool register and the harness list, install the ones you approve, and connect them so the Gates call them — once per project |
@@ -363,7 +363,7 @@ Reviews 10 items including priority alignment · Gate process · document sync, 
 /harness-update
 ```
 
-Compares the current `_engine_version` with the latest, shows the CHANGELOG, and batch-updates 11 axes (the project's skill copies first, then HARNESS zone, hooks, dashboard, stubs, Layer 2 docs, lesson store, settings) after user approval. Skills are copied per project while hooks are one set per PC; when the copies lag behind, the top line of the dashboard says so.
+Compares the current `_engine_version` with the latest, shows the CHANGELOG, and batch-updates 12 axes (the project's skill copies first, then HARNESS zone, hooks, dashboard, stubs, Layer 2 docs, lesson store, settings, old Gate descriptions the project wrote itself) after one approval, then commits the changed files locally — it never pushes; add 「커밋 없이」 to the approval to skip the commit. Skills are copied per project while hooks are one set per PC; when the copies lag behind, the top line of the dashboard says so.
 
 ```
 /harness-update --check   ← checklist only, no file changes
@@ -450,7 +450,7 @@ AI 코딩 도구(Claude Code)를 사용할 때 발생하는 공통 문제를 구
 | `/commit-up` | 한 마디로 마무리 — 임계값 넘은 세션 문서 정리, 차례가 됐을 때만 audit, 작업과 기록을 경로 지정해 커밋, 결과 보고. 푸시는 하지 않음 |
 | `/audit` | 방향성 점검 — 우선순위·Gate 프로세스·문서 동기화 10항목 |
 | `/doc-cleanup` | 문서 슬림화 — 완료 세션 archive 이관·임계값 초과 정리 |
-| `/harness-update` | 전체 업그레이드 — 버전 비교→CHANGELOG 표시→11 axis 체크리스트→승인→일괄 갱신 (HARNESS zone 갱신은 Axis A) |
+| `/harness-update` | 전체 업그레이드 — 버전 비교→CHANGELOG 표시→12 axis 체크리스트→승인 한 번→일괄 갱신과 로컬 커밋 (HARNESS zone 갱신은 Axis A) |
 | `/harness-feedback` | 이 PC 의 하네스 사용 기록 요약을 SSH 로 엔진 서버에 보냄 — 주소를 한 번 넣으면 이후 응답 종료 훅이 조건이 찰 때 보냄 |
 | `/vault-ref` | 볼트 발췌를 받은 프로젝트에서 이 작업 주제의 볼트 노트를 찾아 읽고, 블록의 「YYYY-MM-DD 기준」 날짜로 낡음을 판정해 `### 볼트 참조` 로 남김 — Gate A 가 부른다, 볼트는 읽기만 |
 | `/project-tools` | 옵시디언의 도구 대장과 하네스 목록에서 이 프로젝트에 맞는 도구(스킬·MCP·명령)를 골라, 승인한 것만 설치하고 Gate 가 부르게 이음 — 프로젝트마다 한 번 |
@@ -730,7 +730,7 @@ Anthropic·Vercel·Supabase·Sentry 등이 공개한 스킬을 Gate 안에서 �
 /harness-update
 ```
 
-현재 `_engine_version`과 최신 버전을 비교해 CHANGELOG를 보여주고, 사용자 승인 후 11 axis를 일괄 갱신합니다. 스킬은 프로젝트마다 사본이라 먼저 새 판으로 바꿉니다 — 훅만 새 판이고 스킬이 옛 판이면 대시보드 맨 윗줄에 「이 프로젝트의 스킬은 옛 판」이라고 나옵니다.
+현재 `_engine_version`과 최신 버전을 비교해 CHANGELOG를 보여주고, 승인을 한 번 받아 12 axis를 일괄 갱신하고 바뀐 파일을 로컬에 커밋합니다(push 는 하지 않음, 커밋이 싫으면 승인에 「커밋 없이」를 덧붙임). 프로젝트가 직접 쓴 README·`CLAUDE.md` 의 옛 Gate 설명도 함께 고칩니다. 스킬은 프로젝트마다 사본이라 먼저 새 판으로 바꿉니다 — 훅만 새 판이고 스킬이 옛 판이면 대시보드 맨 윗줄에 「이 프로젝트의 스킬은 옛 판」이라고 나옵니다.
 
 ```
 /harness-update --check   ← 파일 변경 없이 체크리스트만 확인

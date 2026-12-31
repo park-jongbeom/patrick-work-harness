@@ -5,21 +5,21 @@ description: "Upgrade an existing harness-initialized repo to the latest engine 
 
 # /harness-update Skill — Harness Full Upgrade
 
-> Implements the full harness upgrade path: version check → CHANGELOG → checklist → approval → apply.
+> Implements the full harness upgrade path: version check → CHANGELOG → checklist → one approval → apply and commit.
 > Analogous to `npm update` / `brew upgrade` — upgrades the entire installed harness, not just `CLAUDE.md`.
 > Prerequisite: `/init` has been run (`.claude/harness-answers.yml` exists).
 
 ## When to Use
 
 - After a new harness release is available (patrick-work-harness tag bump)
-- When `session-dashboard.html` is missing, Stop hooks are unwired, or session stubs are absent on an existing init'd repo
+- When the dashboard, hook wiring or session stubs are missing on an existing init'd repo
 - To verify whether a repo is fully up to date without applying changes (`--check` mode)
 
 ## Invocation Modes
 
 | Mode | How to invoke | Effect |
 |------|---------------|--------|
-| **Default (upgrade)** | `/harness-update` | Steps 1→6 — check, report, await approval, apply |
+| **Default (upgrade)** | `/harness-update` | Steps 1→7 — check, report, await one approval, apply, commit locally |
 | **Check only** | `/harness-update --check` | Steps 1→3 only — report without writing |
 
 ---
@@ -91,13 +91,16 @@ If `CHANGELOG.md` is absent or the section is empty, output "변경 내역 없�
 
 ## Step 3 — Checklist: what needs applying
 
-Inspect the current repo state across 11 axes (A–K). Mark each ✅ (ok) or ❌ (needs update):
+The project holds skill copies older than `latest` (Axis K) → first read that release's own version of this skill and use its checklist, or an axis it added needs a second approval after K:
+`https://raw.githubusercontent.com/park-jongbeom/patrick-work-harness/v{latest}/skills/harness-update/SKILL.md` (no network → `git -C <clone> show v{latest}:skills/harness-update/SKILL.md`).
+
+Inspect the current repo state across 12 axes (A–L). Mark each ✅ (ok) or ❌ (needs update):
 
 | # | Axis | Check | Needs update condition |
 |---|------|-------|------------------------|
-| A | **HARNESS zone** | `CLAUDE.md` contains `<!-- HARNESS:START v{latest} -->` and the zone's `Chat replies =` line matches `reply_language` in `harness-answers.yml` | Version tag differs from `latest`, or the language line differs — the user switched `reply_language` |
+| A | **HARNESS zone** | `CLAUDE.md` contains `<!-- HARNESS:START v{latest} -->` and the zone's `Chat replies =` line matches `reply_language` in `harness-answers.yml` | Version tag differs from `latest`, or the language line differs — the user switched `reply_language`. No `HARNESS:START` line at all → ➖, not ❌: Axis L covers that file |
 | B | **Hook wiring** | Plugin or `install.sh` install (`${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py` exists): the project's `.claude/settings.json` has no entry containing `${CLAUDE_PLUGIN_ROOT}`. Source copy: the Stop array has `session-dashboard-sync.py` (first), `gate-e-sync-guard.py`, `error-topics-guard.py` with absolute paths (`error-topics-guard.py` optional when `harness-answers.yml` has neither `code_repos` nor `error_topics_path`) | A `${CLAUDE_PLUGIN_ROOT}` entry exists in the project settings, a source copy is missing a required guard, or `.claude/settings.json` or `.claude/settings.local.json` wires a retired hook (listed below) |
-| C | **session-dashboard.html** | File exists at repo root | Absent |
+| C | **session-dashboard.html** | File exists at repo root, and git tracks it or ignores it (`git ls-files session-dashboard.html`, `git check-ignore session-dashboard.html`) | Absent, or neither tracked nor ignored — the hook redraws it, so it stays in every `git status` |
 | D | **Session stubs** | `${SESSION_INDEX_FILE}` and `${CURRENT_SESSION_FILE}` exist at repo root | Either absent AND `session_docs: true` in harness-answers.yml |
 | E | **Layer 2 docs status** | No `DOC_INDEX.md`, or every Layer 2 row in it shows `Skeleton` or better (not `Pending`) | `DOC_INDEX.md` exists and a Layer 2 row still shows `Pending` — no `DOC_INDEX.md` means the project chose `--docs=minimal/none`, which is ✅ |
 | F | **Lesson store** | `harness-answers.yml` sets `error_topics_path` or `code_repos`, and that folder has `README.md` (`/init` Step 4-b) | Neither field set, or the folder is absent — the Gate A lesson lookup and `error-topics-guard.py` then find nothing and stay silent |
@@ -106,6 +109,7 @@ Inspect the current repo state across 11 axes (A–K). Mark each ✅ (ok) or ❌
 | I | **Verify areas setting** | `harness-answers.yml` has a `verify_areas:` block | Block absent — Gate B then recognises only docs·db·deploy·native mobile folders and lists the rest as 미분류 |
 | J | **Retired skills** | Neither `.claude/skills/` nor `~/.claude/skills/` holds a harness copy of a retired skill (Axis J list) | One is there — `install.sh` never deletes a skill, so the old copy keeps loading and answers requests meant for the current ones |
 | K | **Project skill copies** (apply first) | No `.claude/skills/gate-a/SKILL.md` (a plugin install), or `_engine_version` as first read in Step 1 equals `latest` | The copies are from an older release — every Gate in this project still follows it, whatever version the hooks are |
+| L | **The project's own Gate text** | Outside the HARNESS zone, no line of the project's rule files and guides contradicts the Gate table in `/init` Step 4 (Axis L command) | A line still describes an older flow — approval before Gate B, Gate B as a comprehension check or a notice, a wait for the user after Gate C |
 
 Then count where each harness hook is registered, from the repo root:
 
@@ -128,20 +132,23 @@ Output the checklist table with ✅/❌ per row, then:
 
 Output:
 ```
-위 {N}항목을 적용하겠습니다.
-「harness-update 승인」으로 응답하면 실행합니다.
+위 {N}항목을 적용하고, 바뀐 파일을 이 저장소에 로컬 커밋하겠습니다 (push 하지 않음).
+「harness-update 승인」으로 응답하면 실행합니다. 뺄 항목은 번호로, 커밋을 빼려면 「커밋 없이」라고 덧붙여 주세요.
 ```
+
+Everything this run will change belongs in this one approval, with the old and new wording of each line — a leftover named only in the closing report costs the user another request and another commit.
 
 **STOP — await user response before any file writes.**
 
 Recognized approval phrases: 「harness-update 승인」「승인」「적용」「진행」.
-On any other response, abort with "갱신을 취소했습니다."
+An approval that leaves items out → apply the rest. On any other response, abort with "갱신을 취소했습니다."
 
 ---
 
 ## Step 5 — Apply updates (checklist-driven, conditional per axis)
 
 Execute only the axes marked ❌ in Step 3. Axes already ✅ are skipped silently. K goes first: the other axes use the templates it brings.
+Before the first write keep the output of `git status --short` — Step 7 needs to know what was already changed.
 
 ### Axis K — Project skill copies
 
@@ -153,7 +160,7 @@ Execute only the axes marked ❌ in Step 3. Axes already ✅ are skipped silentl
    ```
    No network → a local clone checked out at that tag: `<clone>/install.sh --source <clone> --target "$PWD" --no-hooks`.
    A release newer than `latest` exists → say so. Moving to it means running the installer without `--no-hooks`, which changes the hooks of every project; the user decides.
-3. `git diff --stat -- .claude/skills` must list files (`git status --short` shows the new files a release added). Then `Read` the new `.claude/skills/harness-update/SKILL.md` and go on with its axes.
+3. `git diff --stat -- .claude/skills` must list files (`git status --short` shows the new files a release added). Then go on with the axes of the new `.claude/skills/harness-update/SKILL.md`, already read in Step 3.
 
 ### Axis A — HARNESS zone reconcile
 
@@ -165,7 +172,7 @@ Reconcile the HARNESS zone:
 - Update version tag to `<!-- HARNESS:START v{latest} -->`
 - Everything after `<!-- PROJECT-OWNED below -->` is never touched
 
-If sentinels are absent: output "⚠️ HARNESS sentinel 없음 — `/init`을 먼저 실행하세요." and skip this axis.
+If sentinels are absent: the project wrote its own `CLAUDE.md`. Do not add a zone and do not send the user to `/init` (it is for new repos); say 「HARNESS 구역 없음 — L 로 확인」 and let Axis L correct the lines that contradict the current flow.
 
 ### Axis B — Hook wiring (check, then fix)
 
@@ -209,6 +216,8 @@ CLAUDE_PROJECT_DIR=<repo root> python3 <source copy>/hooks/session-dashboard-syn
 ```
 
 Confirm `session-dashboard.html` exists at the repo root after execution.
+
+Neither tracked nor ignored → add `/session-dashboard.html` to the root `.gitignore`. Tracked → leave it; that project chose to commit it.
 
 ### Axis D — Create session stubs
 
@@ -304,6 +313,19 @@ descriptions still match everyday requests — `doc-update` answers 「하네스
 - List every folder and line in the Step 4 approval. Then: committed and unchanged in git → delete the folder, the history keeps it. Not in
   git, or changed since the last commit → move it to a `retired-skills/` folder beside that `skills/` folder and say where it went.
 
+### Axis L — The project's own Gate text
+
+Axis A rewrites only the zone. A Gate table the project wrote itself — in `README.md`, or in a `CLAUDE.md` without a zone — keeps telling readers the old flow.
+
+```bash
+git grep -nE 'Gate ?[A-E]\b|/gate-[a-e]|^\| *\**[A-E]\** *\|' -- CLAUDE.md AGENTS.md .claude/rules ':(glob)**/README*.md' ':(glob)**/CONTRIBUTING*.md'
+```
+
+- Compare each hit with the Gate table in `/init` Step 4, row by row, a table in another language or wording too: A's plan is approved after B has checked it, B checks the plan, C goes on to D, D waits for the user.
+- Put each old line and its new wording, in that file's language, in the Step 4 approval. Change those lines only.
+- A rule of the project's own about a Gate (which tests run where, an extra check) is not old flow → leave it. It cannot be followed together with the current flow → show it and ask.
+- Session documents, plans, WORKLOG, archives and decision logs record what happened then → never touch them.
+
 ---
 
 ## Step 6 — Update `_engine_version`
@@ -313,12 +335,23 @@ All other fields remain unchanged.
 
 ---
 
+## Step 7 — Commit locally
+
+The Step 4 approval covers this commit. Skip it when the user said 「커밋 없이」 or this is not a git repository, and say so.
+
+- Stage by explicit path: the files this run changed, plus what an earlier `install.sh` left uncommitted in `.claude/skills/` and `harness-answers.yml`. Never `git add -A`.
+- A file that already held someone's other uncommitted change before Step 5 → leave it unstaged and name it in the report; the work it belongs to commits it.
+- One commit in the project's message convention (default `chore(harness): {latest} 로 갱신`). Never push.
+- Report the hash, the files left out and why, and what changes for the user from the next Gate A. The update is then finished: do not close by asking for another edit or commit.
+
+---
+
 ## Verification Checklist (after /harness-update)
 
 - [ ] C1: `harness-answers.yml` → `_engine_version` equals latest engine version
-- [ ] C2: `CLAUDE.md` HARNESS zone version tag matches latest: `<!-- HARNESS:START v{latest} -->`, and its `Chat replies =` line matches `reply_language`
+- [ ] C2: `CLAUDE.md` HARNESS zone version tag matches latest: `<!-- HARNESS:START v{latest} -->`, and its `Chat replies =` line matches `reply_language` — or `CLAUDE.md` has no zone
 - [ ] C3: no settings file contains `${CLAUDE_PLUGIN_ROOT}`; a source copy has the 3 Stop guards with absolute paths, `session-dashboard-sync.py` first
-- [ ] C4: `session-dashboard.html` exists at repo root
+- [ ] C4: `session-dashboard.html` exists at repo root and is tracked or ignored
 - [ ] C5: Already-up-to-date repo exits cleanly at Step 1 with "✅ 이미 최신 버전"
 - [ ] C6: `--check` mode produces no file writes (read-only confirmed by grep)
 - [ ] C7: `harness-answers.yml` sets `error_topics_path` or `code_repos`, and the lesson store `README.md` exists
@@ -326,6 +359,8 @@ All other fields remain unchanged.
 - [ ] C9: `harness-answers.yml` has a `verify_areas:` block whose area names are all in the `/init` Step 2 list
 - [ ] C10: no harness copy of an Axis J skill is left in `.claude/skills/` or `~/.claude/skills/`, and no project rule file sends the reader to one
 - [ ] C11: with skill copies in the project, `git log -1 -- .claude/skills` or the working tree shows them changed by this run when Axis K was ❌
+- [ ] C12: the Axis L command finds no line that contradicts the Gate table in `/init` Step 4
+- [ ] C13: `git status --short` shows nothing this run changed, except the files named in the report
 
 ---
 
@@ -333,5 +368,4 @@ All other fields remain unchanged.
 
 - `/harness-update` is **explicit-invoke only** (D-4 decision). The SessionStart hook may detect version mismatch and *notify*, but reconciliation requires explicit invocation.
 - Idempotent: re-running when already up to date exits cleanly at Step 1 or reports all-✅ at Step 3.
-- **Scope**: `/harness-update` is the full upgrade path — skill copies + HARNESS zone + hooks + dashboard + stubs + retired skills in one run (HARNESS-zone reconcile is Axis A).
-- **Relation to `/init`**: `/init` is for new repos. `/harness-update` is for existing init'd repos. Never run `/init` on an existing repo to apply updates — use `/harness-update`.
+- **Relation to `/init`**: `/init` is for new repos. Never run it on an existing repo to apply updates.

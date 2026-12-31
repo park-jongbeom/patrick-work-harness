@@ -168,6 +168,9 @@
      사본을 두고 판 번호만 올리지 않는다 (2026-12-30, SKILL-COPY-STALE-1 — 점검표에 스킬 사본이 없었는데 CHANGELOG 는 바뀐다고 적었다)
  68. 시킨 작업이 없으면 Gate A 가 묻지 않고 하나를 골라 계획하고, 고른 까닭과 다른 후보를 승인 자리에서 보인다. 앞 회차는 `next_action` 에
      시작할 수 있는 작업을 남긴다 (2026-12-30, NEXT-TASK-PICK-1 — 21번 물어 20번이 첫째 안이었고, 한 번은 163분을 기다렸다)
+ 69. `/harness-update` 는 승인 한 번으로 끝난다 — 승인 문구가 로컬 커밋을 말하고, 마지막 단계가 이번에 바꾼 파일만 커밋하며, 프로젝트가 직접 쓴
+     옛 Gate 설명(L)과 git 이 추적도 제외도 하지 않는 대시보드(C)를 점검표가 본다. 구역이 없는 기존 저장소를 /init 으로 보내지 않는다
+     (2026-12-30, HUPD-ONE-GO-1 — 첫 실제 갱신에서 승인 뒤에 사용자가 다섯 번을 더 시켰다)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -326,6 +329,27 @@ class EngineLint(unittest.TestCase):
         self.assertIn("**Keep the field**", text, "훅의 판을 보고 스킬의 판 번호를 먼저 올림")
         step6 = text[text.index("## Step 6"):text.index("## Verification Checklist")]
         self.assertIn("only when Axis K is ✅ or was applied", step6, "사본을 바꾸지 않고 판 번호를 올릴 수 있음")
+
+    def test_update_finishes_with_one_approval(self):
+        text = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
+
+        def part(start, end):
+            self.assertIn(start, text, "절 이름이 바뀜 — 이 단언의 기준을 고친다")
+            return text[text.index(start):text.index(end, text.index(start))]
+
+        self.assertIn("v{latest}/skills/harness-update/SKILL.md", part("## Step 3", "## Step 4"), "새 판의 점검표를 승인 앞에서 읽지 않음")
+        self.assertIn("로컬 커밋하겠습니다 (push 하지 않음)", part("## Step 4", "## Step 5"), "승인 문구가 커밋을 말하지 않음")
+        self.assertIn("git status --short", part("## Step 5", "### Axis K"), "이미 바뀌어 있던 파일을 적어 두지 않음")
+        commit = part("## Step 7", "## Verification Checklist")
+        for needle in ("Never `git add -A`", "Never push", "leave it unstaged and name it"):
+            self.assertIn(needle, commit, "커밋 단계가 남의 변경이나 push 를 막지 않음")
+        axis_a = part("### Axis A", "### Axis B")
+        self.assertNotIn("먼저 실행하세요", axis_a, "구역이 없는 기존 저장소를 /init 으로 보냄")
+        self.assertIn("Axis L", axis_a, "구역이 없을 때 볼 항목을 가리키지 않음")
+        self.assertIn(".gitignore", part("### Axis C", "### Axis D"), "대시보드가 git status 에 계속 남음")
+        axis_l = part("### Axis L", "## Step 6")
+        for needle in ("git grep", "README*.md", "`/init` Step 4"):
+            self.assertIn(needle, axis_l, "프로젝트가 쓴 Gate 설명을 찾거나 견줄 기준이 빠짐")
 
     def test_update_axis_count_matches_the_checklist(self):
         update = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")
