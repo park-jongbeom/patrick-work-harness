@@ -28,6 +28,10 @@ Gate B 가 손으로 더한 영역은 `--add` 로 넘겨야 그 영역의 스킬
 점검표(27KB)에서 켜진 영역만 찍는 것은 `--checks` 다(CHECKS-PRINT-1, 2026-12-29). 통째로 읽으면 절반 넘게 이 계획과 상관없는 표가 대화가
 끝날 때까지 문맥에 남는다. 찍지 않은 영역은 항목 제목만 알린다 — 경로가 보여 주지 못한 항목을 놓치지 않게.
 
+세션 문서 머리에 `> **세션 ID**:` 줄이 없으면 맨 먼저 그것을 알린다(SESSION-ID-LINE-1, 2026-12-31). 가드 · 대시보드 · 원장은 그 줄로만 회차를
+찾고, 없으면 막지도 알리지도 않고 지나간다 — 제품 프로젝트 넷 중 둘이 ID 를 표 칸에만 적어 원장 20줄이 모두 이름 없이 남았다. 이 스크립트는
+계획을 문서에 쓴 바로 뒤에 매번 돌아서, 그 회차 안에 고칠 수 있다.
+
 사용:
   python3 gate_areas.py [CURRENT_SESSION.md 경로] [--add 영역,영역]
   python3 gate_areas.py --checks <CHECKLIST.md 경로> common [영역 ...]
@@ -294,6 +298,16 @@ def print_checks(argv):
     return 0
 
 
+def unnamed(content):
+    """세션 문서 머리에 훅이 읽는 세션 ID 줄이 없으면 알릴 줄 목록 — 읽는 식은 대시보드의 것이다."""
+    from session_dashboard_parsers import parse_current_session
+
+    if parse_current_session(content)["session_id"]:
+        return []
+    return ["먼저 고칠 것 — 세션 문서 머리에 `> **세션 ID**: <이 회차의 ID>` 줄이 없다(표 칸의 ID 는 읽지 않는다). 가드 · 대시보드 · 세션 원장이 이 회차를 "
+            "찾지 못한다. `> **현재 상태**:` 줄 위에 넣고 이어서 한다"]
+
+
 def _args(argv):
     """→ (세션 문서 경로, 더한 영역들). `--add` 뒤에 온 것은 모두 영역 이름이다."""
     at = next((i for i, a in enumerate(argv) if a.split("=")[0] == "--add"), len(argv))
@@ -315,7 +329,7 @@ def main(argv=None):
             content = f.read()
         if not os.environ.get("CLAUDE_PROJECT_DIR"):
             project = os.path.dirname(os.path.abspath(path))
-        lines = report(content, project, added)
+        lines = unnamed(content) + report(content, project, added)
     except OSError:
         lines = [f"판정 불가 — 읽지 못함: {path}"]
     except Exception as e:          # 고장을 「영역 없음」과 구별해 남긴다

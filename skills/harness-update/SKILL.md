@@ -101,7 +101,7 @@ Inspect the current repo state across 12 axes (A–L). Mark each ✅ (ok) or ❌
 | A | **HARNESS zone** | `CLAUDE.md` contains `<!-- HARNESS:START v{latest} -->` and the zone's `Chat replies =` line matches `reply_language` in `harness-answers.yml` | Version tag differs from `latest`, or the language line differs — the user switched `reply_language`. No `HARNESS:START` line at all → ➖, not ❌: Axis L covers that file |
 | B | **Hook wiring** | Plugin or `install.sh` install (`${CLAUDE_PLUGIN_ROOT}/hooks/session-dashboard-sync.py` exists): the project's `.claude/settings.json` has no entry containing `${CLAUDE_PLUGIN_ROOT}`. Source copy: the Stop array has `session-dashboard-sync.py` (first), `gate-e-sync-guard.py`, `error-topics-guard.py` with absolute paths (`error-topics-guard.py` optional when `harness-answers.yml` has neither `code_repos` nor `error_topics_path`) | A `${CLAUDE_PLUGIN_ROOT}` entry exists in the project settings, a source copy is missing a required guard, or `.claude/settings.json` or `.claude/settings.local.json` wires a retired hook (listed below) |
 | C | **session-dashboard.html** | File exists at repo root, and git tracks it or ignores it (`git ls-files session-dashboard.html`, `git check-ignore session-dashboard.html`) | Absent, or neither tracked nor ignored — the hook redraws it, so it stays in every `git status` |
-| D | **Session stubs** | `${SESSION_INDEX_FILE}` and `${CURRENT_SESSION_FILE}` exist at repo root | Either absent AND `session_docs: true` in harness-answers.yml |
+| D | **Session stubs** | `${SESSION_INDEX_FILE}` and `${CURRENT_SESSION_FILE}` exist at repo root, and the header of `${CURRENT_SESSION_FILE}` has a `> **세션 ID**:` line | Either absent AND `session_docs: true` in harness-answers.yml, or the line is missing (an ID in a table cell does not count) — every guard then passes in silence and the ledger rows have no name |
 | E | **Layer 2 docs status** | No `DOC_INDEX.md`, or every Layer 2 row in it shows `Skeleton` or better (not `Pending`) | `DOC_INDEX.md` exists and a Layer 2 row still shows `Pending` — no `DOC_INDEX.md` means the project chose `--docs=minimal/none`, which is ✅ |
 | F | **Lesson store** | `harness-answers.yml` sets `error_topics_path` or `code_repos`, and that folder has `README.md` (`/init` Step 4-b) | Neither field set, or the folder is absent — the Gate A lesson lookup and `error-topics-guard.py` then find nothing and stay silent |
 | G | **Autonomous-lane setting** | `harness-answers.yml` has an `autonomous_lane:` block | Block absent — every plan then takes the review lane, which is safe but leaves the setting invisible |
@@ -221,7 +221,9 @@ Neither tracked nor ignored → add `/session-dashboard.html` to the root `.giti
 
 ### Axis D — Create session stubs
 
-Only when `session_docs: true` in `harness-answers.yml` AND stub(s) are absent.
+The file exists without a `> **세션 ID**:` line → add it above `> **현재 상태**:` with the ID the document already gives (its table, else `(미정 — /gate-a로 시작)`); change nothing else in it.
+
+Create stubs only when `session_docs: true` in `harness-answers.yml` AND stub(s) are absent.
 
 Create missing stubs using the same templates as `/init` Step 5:
 

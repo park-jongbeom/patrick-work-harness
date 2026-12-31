@@ -164,6 +164,32 @@ class TestChecksPrint(unittest.TestCase):
         self.assertIn("점검표를 찍지 못함", self.printed())
 
 
+class TestSessionIdLine(ProjectCase):
+    """세션 ID 줄이 없으면 맨 먼저 알린다 (SESSION-ID-LINE-1) — 가드들은 그 줄이 없으면 조용히 지나간다."""
+
+    def out(self, head):
+        path = os.path.join(self.dir, "CURRENT_SESSION.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(head + "\n" + plan(["docs/a.md"]))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed), mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": self.dir}):
+            self.assertEqual(g.main([path]), 0)
+        return printed.getvalue().splitlines()
+
+    def test_an_id_in_a_table_cell_is_said_first(self):
+        for head in ("| **세션 ID** | A-B-1 |", "| 세션 | S-261231-01 |", "> **세션 ID**: (미정 — /gate-a로 시작)", ""):
+            with self.subTest(head):
+                lines = self.out("# 현재 세션\n\n> **현재 상태**: A (승인 대기)\n" + head)
+                self.assertTrue(lines[0].startswith("먼저 고칠 것 — "), lines)
+                self.assertIn("`> **세션 ID**:", lines[0])
+                self.assertTrue(lines[1].startswith("영역 — docs"), lines)
+
+    def test_the_header_line_is_enough(self):
+        for head in ("> **세션 ID**: A-B-1", "> **세션 ID**: 2026-12-31_ROLE-1 (주제)"):
+            with self.subTest(head):
+                self.assertTrue(self.out(head)[0].startswith("영역 — docs"))
+
+
 class TestUnreadable(ProjectCase):
 
     def test_missing_file_section_says_write_the_plan_first(self):

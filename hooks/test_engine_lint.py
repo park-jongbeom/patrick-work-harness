@@ -171,6 +171,9 @@
  69. `/harness-update` 는 승인 한 번으로 끝난다 — 승인 문구가 로컬 커밋을 말하고, 마지막 단계가 이번에 바꾼 파일만 커밋하며, 프로젝트가 직접 쓴
      옛 Gate 설명(L)과 git 이 추적도 제외도 하지 않는 대시보드(C)를 점검표가 본다. 구역이 없는 기존 저장소를 /init 으로 보내지 않는다
      (2026-12-30, HUPD-ONE-GO-1 — 첫 실제 갱신에서 승인 뒤에 사용자가 다섯 번을 더 시켰다)
+ 70. 훅은 세션을 `> **세션 ID**:` 줄로만 찾는다 — Gate A 가 그 줄을 쓰라 하고, Gate B 는 `gate_areas.py` 가 빠졌다고 알리면 먼저 고치며,
+     `/harness-update` D 가 이미 있는 문서에도 그 줄을 본다 (2026-12-31, SESSION-ID-LINE-1 — 줄의 이름을 /init 만 말해, 프로젝트 둘의 원장 20줄이
+     이름 없이 남고 가드가 모두 조용히 지나갔다)
 
 ENGINE_LINT_ROOT 로 다른 트리(예: `git archive` 로 푼 과거 커밋)를 검사할 수 있다.
 """
@@ -329,6 +332,19 @@ class EngineLint(unittest.TestCase):
         self.assertIn("**Keep the field**", text, "훅의 판을 보고 스킬의 판 번호를 먼저 올림")
         step6 = text[text.index("## Step 6"):text.index("## Verification Checklist")]
         self.assertIn("only when Axis K is ✅ or was applied", step6, "사본을 바꾸지 않고 판 번호를 올릴 수 있음")
+
+    def test_skills_ask_for_the_session_id_line(self):
+        read = lambda name: (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        label = "`> **세션 ID**:"
+        self.assertIn(label, read("gate-a"), "Gate A 가 세션 ID 줄을 쓰라고 하지 않음")
+        self.assertIn("`| 착수일 |`", read("gate-a"), "gate-a-sync-guard 가 찾는 칸을 말하지 않음 — 승인 요청 뒤에 응답이 하나 더 붙는다")
+        self.assertIn("먼저 고칠 것", read("gate-b"), "gate_areas.py 가 알린 것을 고치라고 하지 않음")
+        update = read("harness-update")
+        row = re.search(r"^\| D \| .*$", update, re.M)
+        axis_d = re.search(r"^### Axis D.*?(?=^### Axis E)", update, re.S | re.M)
+        self.assertTrue(row and axis_d, "/harness-update 의 D 를 못 찾음")
+        self.assertIn(label, row.group(0), "세션 문서가 있기만 하면 통과함")
+        self.assertIn(label, axis_d.group(0), "빠진 줄을 넣는 방법이 없음")
 
     def test_update_finishes_with_one_approval(self):
         text = (ROOT / "skills" / "harness-update" / "SKILL.md").read_text(encoding="utf-8")

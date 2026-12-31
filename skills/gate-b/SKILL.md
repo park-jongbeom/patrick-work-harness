@@ -10,7 +10,7 @@ description: "Plan verification before the Gate A approval — picks the plan's 
 
 ## Step 0. Areas
 
-Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" "${CURRENT_SESSION_FILE}"`. It reads the plan's changed files and the project's `verify_areas` (`.claude/harness-answers.yml`) and prints the areas, the 미분류 files, and 「선언 없음」 when nothing is declared.
+Run `python3 "${CLAUDE_PLUGIN_ROOT}/hooks/gate_areas.py" "${CURRENT_SESSION_FILE}"`. It reads the plan's changed files and the project's `verify_areas` (`.claude/harness-answers.yml`) and prints the areas, the 미분류 files, and 「선언 없음」 when nothing is declared. A 「먼저 고칠 것」 line → fix that in the document first.
 
 - An area the script matched stays on unless you write why it does not apply.
 - Add an area the paths cannot show (a front-end file that handles auth tokens → `backend` B1) with a one-line reason, then run the script again with `--add <area>` at the end: its 「보조 스킬 —」 line covers the added area too.

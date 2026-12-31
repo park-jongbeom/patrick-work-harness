@@ -133,7 +133,7 @@ When (1) holds, `Read` `../SKILL_DETAIL.md §Lane Routing`, check (2) there and 
    - Plan document(s) — tier-aware, see `../SKILL_DETAIL.md §Plan-Doc Update Pattern`
    - `${SESSION_INDEX_FILE}` YAML
    - `${CURRENT_SESSION_FILE}` dashboard + the full Gate A block
-     - In the header, write 2 lines in plain Korean — `> **세션 주제**: <평이 한 줄>` (banner title)·`> **작업 의도**: <무엇을 왜, 1~2문장>` (banner body). No jargon·filename dumps — the banner 「🎯 지금 하는 작업」 displays these 2 lines as-is (falls back to work_topic·priority_note if absent).
+     - In the header, `> **세션 ID**: <ID>` — hooks read only this line, not a table cell — and 2 lines in plain Korean: `> **세션 주제**: <평이 한 줄>` (banner title)·`> **작업 의도**: <무엇을 왜, 1~2문장>` (banner body). No jargon or filenames.
    > **The dashboard's plan panel reads these headings** (the parser matches loosely and silently omits what it cannot find — a missing risk section reads to a human as *"no risks"*):
    >
    > | Section | Write it as | Shape that parses best |
@@ -165,7 +165,7 @@ Run `ls FEATURE_SPEC.md API_SPEC.md TEST_PLAN.md ERROR_HANDLING.md DECISION_LOG.
 ## Dashboard fields
 
 Update at every Gate transition:
-- `| 현재 Gate |`, `| Gate 진행 |` (✅⏸☐), next action — keep these Korean labels; the guards and the dashboard parse them literally
+- `| 현재 Gate |`, `| Gate 진행 |` (✅⏸☐), `| 착수일 |`, next action — keep these Korean labels; hooks parse them literally
 - `| R/V/D 분해 |` — the 0-Score result, set once here (e.g. `R=0`)
 
 ---
